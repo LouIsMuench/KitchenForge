@@ -1,8 +1,10 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import BottomNav from '$lib/components/BottomNav.svelte';
+	import TimerDock from '$lib/components/TimerDock.svelte';
 	import ToastHost from '$lib/components/ToastHost.svelte';
 	import { applyTheme, loadTheme, online } from '$lib/stores/ui';
+	import { initTimerStore } from '$lib/stores/timer';
 	import { WifiOff } from 'lucide-svelte';
 
 	let { children } = $props();
@@ -16,6 +18,11 @@
 			registerSW({ immediate: true });
 		});
 	});
+
+	// SPEC.md sections 6.3 and 9.5: the timer store rehydrates persisted timers
+	// and owns the wall-clock ticking, so the dock survives navigation and a
+	// locked screen. Torn down when the layout unmounts.
+	onMount(() => initTimerStore());
 </script>
 
 <!-- SPEC.md section 9.0: content is max-w-2xl and centred, padded clear of the
@@ -35,5 +42,6 @@
 		{@render children()}
 	</main>
 	<BottomNav />
+	<TimerDock />
 	<ToastHost />
 </div>
