@@ -8,12 +8,15 @@
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
-	import { ArrowLeft, Clock, Minus, MoreVertical, Pencil, Plus, Users } from 'lucide-svelte';
+	import { ArrowLeft, Minus, MoreVertical, Pencil, Plus, Users } from 'lucide-svelte';
 	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
 	import MacroChips from '$lib/components/MacroChips.svelte';
 	import RecipeImage from '$lib/components/RecipeImage.svelte';
+	import TimerChips from '$lib/components/TimerChips.svelte';
 	import { ApiError, deleteRecipe, getRecipe, isOffline } from '$lib/api';
 	import { MAX_SCALE, MIN_SCALE, scaleMacros } from '$lib/macros';
+	import { stepTimerLabel } from '$lib/stores/timer';
+	import { findDurations } from '$lib/time';
 	import { online, pushToast } from '$lib/stores/ui';
 	import type { RecipeDetail } from '$lib/types';
 
@@ -94,11 +97,6 @@ function pieces(amountG: number, pieceWeight: number): number {
 
 function formatMacro(value: number): string {
 	return value.toLocaleString('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-}
-
-function formatDuration(seconds: number): string {
-	const minutes = Math.round(seconds / 60);
-	return `${minutes} Min`;
 }
 
 async function confirmRemoval() {
@@ -324,15 +322,14 @@ async function confirmRemoval() {
 							</span>
 							<p class="flex-1 text-sm leading-relaxed">{step.text}</p>
 						</div>
-						{#if step.duration_seconds}
-							<!-- TODO(ANNahme): SPEC.md section 9.2 turns recognised times
-							     into tappable timer chips that start a dock timer. The timer
-							     dock and store are phase 2 (section 12), so phase 1 shows the
-							     duration as a plain, non-interactive chip. -->
-							<p class="mt-2 ml-10 inline-flex items-center gap-1.5 rounded-full bg-zinc-100 px-2.5 py-1 text-xs font-medium text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
-								<Clock size={14} aria-hidden="true" />
-								{formatDuration(step.duration_seconds)}
-							</p>
+						{#if step.duration_seconds || findDurations(step.text).length > 0}
+							<!-- SPEC.md section 9.2: recognised times become timer chips
+							     that start a dock timer labelled "Schritt n – Rezept". -->
+							<TimerChips
+								text={step.text}
+								label={stepTimerLabel(step.position + 1, recipe.title)}
+								fallbackSeconds={step.duration_seconds}
+							/>
 						{/if}
 					</li>
 				{/each}
