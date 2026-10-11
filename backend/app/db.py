@@ -25,6 +25,10 @@ DEFAULT_DB_PATH = "/app/data/kitchenforge.db"
 
 DB_PATH = os.environ.get("KITCHENFORGE_DB_PATH", DEFAULT_DB_PATH)
 
+# SPEC.md section 2: the Docker volume is mounted on /app/data and holds both
+# the SQLite database and the uploaded recipe images.
+DATA_DIR = Path(DB_PATH).parent
+
 
 def db_url(db_path: str = DB_PATH) -> str:
     """Return the SQLAlchemy URL for a SQLite database file."""
