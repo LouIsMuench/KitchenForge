@@ -6,94 +6,105 @@ inventory, and pantry matching. Single household, single tenant.
 
 ## Project
 
-- **Status: spec-first, no code yet.** The repo currently contains only
-  `SPEC.md` (German, binding). Phase 0 (scaffold) is not built.
+- **Status: Phase 0 (scaffold) complete.** Backend, frontend, PWA and container
+  setup exist; no business logic yet. Phases 1–5 (SPEC §12) are not built.
 - `SPEC.md` is the **single source of truth** ("verbindlich"). Build nothing
-  that is not in it. On ambiguity: make an assumption, mark the code
-  `// TODO(ANNahme): ...`, and list it in the phase report.
+  that is not in it. On ambiguity: assume, mark the code `// TODO(ANNahme): …`
+  (keep that exact spelling so assumptions stay greppable), and list it in the
+  phase report.
 - Stack is **fixed** (SPEC §2): FastAPI + Pydantic v2 + SQLModel + Uvicorn,
   SQLite in WAL mode at `/app/data/kitchenforge.db`, SvelteKit + Tailwind +
-  `lucide-svelte`, `@vite-pwa/sveltekit`, Pillow→WebP for images, native
-  `BarcodeDetector` (no ZXing), Open Food Facts v2 for barcode lookup only.
-- No additional dependencies without a justification in the phase report.
-  Specifically excluded: other ORMs, Redis, Celery, extra state-management
-  frameworks (Svelte stores suffice).
+  `lucide-svelte`, `@vite-pwa/sveltekit`, Pillow→WebP, native `BarcodeDetector`
+  (no ZXing), Open Food Facts v2 for barcode lookup only. No extra dependencies
+  without justification; no other ORM, no Redis, no Celery, no state library.
 - Target hardware: Raspberry Pi 4 (ARM64) via Docker Compose, HTTPS through
   Tailscale Serve. Clients are Android phones in Chrome; desktop is secondary.
 
 ## Commands
 
-Nothing is runnable yet — these are the **target** commands from SPEC §12/§13
-per project layout (§3). Verify each against the real manifest once Phase 0
-lands; they are unverified guesses until then.
+Windows dev machine; **the shell PATH resets between tool calls**, so prepend
+node and call the venv python explicitly.
 
-- Backend dev: `uvicorn app.main:app --reload` (from `backend/`)
-- Backend tests: `python -m pytest`
-- Frontend dev / check / build: `npm run dev`, `npm run check`, `npm run build`
-- Full stack: `docker compose up`
+- Backend tests: `Set-Location backend; & ..\.venv\Scripts\python.exe -m pytest -q`
+- Backend dev server: `Set-Location backend; & ..\.venv\Scripts\python.exe -m uvicorn app.main:app --reload`
+- Frontend check: `$env:PATH = "C:\Program Files\nodejs;" + $env:PATH; Set-Location frontend; & npm.cmd run check`
+- Frontend build: same prefix, `& npm.cmd run build`
+- Full stack: `docker compose up --build` — **currently blocked, see Notes**
+- Validate compose without a daemon: `docker compose config`
 
-Reliability checks required after **every** phase (SPEC §13.2): frontend
-`npm run check` + build, backend `python -m pytest` or smoke tests; fix
-failures before reporting.
+Use `npm.cmd`, not `npm`: the `.ps1` shims are blocked by the PowerShell
+execution policy. Required after every phase (SPEC §13.2): `pytest` plus
+`npm run check` **and** `npm run build`.
 
 ## Architecture
 
-Layout is fixed by SPEC §3; the load-bearing pieces:
+Layout fixed by SPEC §3. What exists today:
 
-- `backend/app/main.py` — FastAPI app, static-file serving of the built
-  frontend (same-origin, so CORS is **off**).
-- `backend/app/db.py` — engine, WAL pragma, session.
-- `backend/app/models.py` — SQLModel entities; schema is specified verbatim in
-  SPEC §5 and is binding.
-- `backend/app/routers/` — one router per resource: recipes, ingredients,
-  tags, cook_sessions, batches, pantry, barcode, backup, settings.
-- `backend/app/services/` — pure domain logic, keep formulas here:
-  `macros.py`, `taxonomy.py`, `shelf_life.py`, `coverage.py`, `images.py`,
-  `off.py`.
-- `backend/app/seed.py` — idempotent seed data (SPEC §11).
-- `frontend/src/lib/stores/` — `timerStore`, `pantryStore` only.
-- `Dockerfile` — multi-stage: frontend build → backend serves the static bundle.
+- `backend/app/main.py` — FastAPI app, `/api/health`, StaticFiles mount of the
+  built frontend at `KITCHENFORGE_STATIC_DIR`. CORS is **off** (same-origin).
+  Lifespan creates the DB directory.
+- `backend/app/db.py` — engine with a connect listener applying
+  `PRAGMA journal_mode=WAL` and `foreign_keys=ON`; `get_session` dependency.
+  `ensure_db_dir()` is deliberately **not** called at import time.
+- `backend/tests/` — pytest smoke tests; `pythonpath = .` via `pytest.ini`.
+- `frontend/` — SvelteKit 2.x with `adapter-static` (`fallback: index.html`,
+  `prerender`/`ssr` off in `+layout.ts`), Tailwind v4 through
+  `@tailwindcss/vite` (no `tailwind.config.js` — tokens live in `app.css`),
+  `@vite-pwa/sveltekit` for the manifest + Workbox service worker.
+- `frontend/src/lib/components/BottomNav.svelte` — the 5-slot nav (FAB in the
+  centre); `src/routes/+page.svelte` — the §9.1 empty state.
+- `Dockerfile` — multi-stage: `node:22-slim` builds the frontend,
+  `python:3.12-slim` is the runtime; runs as non-root uid 10001.
+- Still to create in later phases: `models.py`, `schemas.py`, `routers/`,
+  `services/`, `seed.py`, `src/lib/stores/`, and the remaining routes.
 
 ## Conventions
 
-- **Language split:** UI strings in German; code, identifiers, and comments in
-  English.
-- **Units:** internal truth is always grams (`amount_g: float`). Piece-based UI
-  input is display-only and maps back to grams via `piece_weight_g`.
+- **Language split:** UI strings German; code, identifiers, comments English.
+- **Units:** internal truth is always grams (`amount_g: float`).
 - **Rounding:** kcal → integer, P/C/F → 0.1 g, amounts in 1 g steps.
-- **Macros:** frontend computes live (50 ms debounce in the editor) for
-  responsiveness, but the **backend is the authority** on save (SPEC §6.1).
-- **Implement SPEC §6 formulas exactly**, including thresholds (e.g. protein
-  source ≥ 20 g, carb base ≥ 15 g, coverage categories 🟢100 % / 🟡1–2 missing
-  / ⚪≥60 %).
-- **Volume limits:** servings ≥ 1 (enforced by Pydantic so divide-by-zero is
-  impossible); scale factor 0.5–10×; timers > 24 h rejected.
-- **Cook sessions are snapshots.** Overrides live in `CookSessionIngredient`
-  and must **never** mutate the base recipe.
-- **Delete protection:** deleting an ingredient used by recipes is blocked with
-  an error listing the recipes; deleting a recipe cascades to
-  RecipeIngredient/RecipeStep/RecipeTag but is blocked while active
+- **Macros:** the frontend computes live (50 ms debounce) but the **backend is
+  the authority** on save (SPEC §6.1).
+- **Implement SPEC §6 formulas exactly**, including thresholds (protein source
+  ≥ 20 g, carb base ≥ 15 g, coverage 🟢100 % / 🟡1–2 missing / ⚪≥60 %).
+- **Volume limits:** servings ≥ 1 (Pydantic, so no divide-by-zero); scale factor
+  0.5–10×; timers > 24 h rejected.
+- **Cook sessions are snapshots** — overrides never mutate the base recipe.
+- **Delete protection:** an ingredient used by recipes cannot be deleted (error
+  lists the recipes); deleting a recipe cascades but is blocked while active
   CookSessions exist.
-- `TODO(ANNahme)` is the established marker for assumptions — keep that exact
-  spelling so assumptions stay greppable.
-- UI rules: touch targets ≥ 44 px, content `max-w-2xl` centered, Tailwind dark
-  mode via `class` strategy, no emojis in components except the specifically
-  specified 🟢🟡🔴/❄️ markers.
+- **CSS:** `@theme static` in `app.css` — plain `@theme` gets tree-shaken when
+  no component uses a token yet. Dark mode is the `class` strategy via
+  `@custom-variant dark`. Every interactive target needs `min-h-[44px]`
+  (a base rule covers `button`/`[role=button]`, but **not** plain links).
+- **PWA:** `injectRegister` is disabled and the service worker is registered
+  explicitly in `+layout.svelte` via `virtual:pwa-register`, and the manifest is
+  linked explicitly in `app.html`. `adapter-static` rewrites `index.html` after
+  Vite's HTML transform, so the plugin's automatic head injection is lost.
 
 ## Notes
 
-- **Work phase-wise and stop after each phase** (SPEC §12): a short plan of at
-  most 10 bullets, implement, run the phase checks, then **STOP and report** —
-  what was built, how to test manually, assumptions made. Do not roll into the
-  next phase unprompted.
+- **Work phase-wise and stop after each phase** (SPEC §12): plan ≤ 10 bullets,
+  implement, run the phase checks, then **STOP and report** — what was built,
+  how to test manually, assumptions made. Don't roll into the next phase.
 - **Out of scope — do not build:** food diary / daily targets / deficit math,
-  iOS barcode support (hide the scanner button and show a hint on browsers
-  without `BarcodeDetector`, e.g. no `Secure Context`), offline *writes*
-  (PWA offline = read-only cache), multi-user management.
-- **`git` is not installed on this machine.** SPEC §13.4 asks for a
-  Conventional-Commit step per logical change, and Docker/Node are also
-  unavailable here, so Phase 0 scaffolding and its `docker compose up` /
-  PWA-installable DoD cannot be verified locally as written — flag this in the
-  phase report rather than silently skipping the checks.
+  iOS barcode support (hide the scanner and show a hint on browsers without
+  `BarcodeDetector`), offline *writes* (PWA offline = read-only cache),
+  multi-user management.
+- **Docker cannot run on this machine yet.** WSL2 is not installed and WSL
+  cannot be enabled without admin rights (`Elevated=False`); `wsl --install`
+  and an elevated DISM attempt both failed, Docker Desktop exits immediately and
+  the daemon never listens on `npipe:////./pipe/docker_engine`. The user must
+  run `wsl --install` as admin and reboot. Until then `docker compose up` is
+  unverifiable — `docker compose config` and `npm ci` are the stand-ins.
+- **This machine is amd64; the target is ARM64 (Pi 4).** A local compose run
+  would not prove the deployment.
+- **SPEC §2 conflict, resolved by the user:** `@vite-pwa/sveltekit` (max 1.1.0)
+  peers only `@sveltejs/kit ^1.3.1 || ^2.0.1`, which cannot coexist with
+  "newest stable" SvelteKit 3.x. SvelteKit is therefore pinned to the newest
+  2.x (2.70.3) so the named PWA package stays. Revisit if the plugin adds Kit 3
+  support.
+- `lucide-svelte@1.0.1` is deprecated upstream in favour of `@lucide/svelte`;
+  it is kept because SPEC §2 names it. Flagged as a future swap.
 - Auth is optional and minimal: only when `KITCHENFORGE_PASSCODE` is set
-  (HttpOnly cookie, 30 days). No user management.
+  (HttpOnly cookie, 30 days). No user management, and it is not implemented yet.
