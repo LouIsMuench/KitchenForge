@@ -22,7 +22,7 @@ from starlette.types import Scope
 from starlette.responses import Response
 
 from app.db import DB_PATH, engine, ensure_db_dir
-from app.routers import ingredients, recipes, tags
+from app.routers import container_profiles, cook_sessions, ingredients, recipes, tags
 from app.seed import run_seed
 from app.services import images
 
@@ -57,6 +57,9 @@ app = FastAPI(
 app.include_router(ingredients.router)
 app.include_router(recipes.router)
 app.include_router(tags.router)
+# Phase 3 (SPEC.md section 12): cook mode.
+app.include_router(cook_sessions.router)
+app.include_router(container_profiles.router)
 
 
 @app.get("/api/health")

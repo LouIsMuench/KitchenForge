@@ -16,6 +16,8 @@ from sqlmodel import Session, select
 
 from app.db import get_session
 from app.models import (
+    SESSION_ACTIVE,
+    CookSession,
     Ingredient,
     Recipe,
     RecipeIngredient,
@@ -24,8 +26,10 @@ from app.models import (
     Tag,
     utcnow,
 )
+from app.routers import cook_sessions
 from app.routers.tags import get_or_create_tag
 from app.schemas import (
+    CookSessionRead,
     ImageUploadRead,
     MacroRead,
     MacrosRead,
@@ -335,25 +339,60 @@ def update_recipe(
 def delete_recipe(recipe_id: int, session: Session = Depends(get_session)) -> None:
     """Delete a recipe and cascade to its lines, steps and tag links.
 
-    TODO(ANNahme): SPEC.md section 5 additionally blocks deletion while *active*
-    cook sessions exist. CookSession is a phase 3 entity, so no such check can
-    run yet; it is added together with the cook session endpoints.
+    SPEC.md section 5: deletion is blocked while *active* cook sessions exist,
+    so a running cooking run can never lose its recipe.
     """
     recipe = get_recipe_or_404(session, recipe_id)
+    active = cook_sessions.active_sessions_for_recipe(session, recipe_id)
+    if active:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                "Das Rezept kann nicht gelöscht werden, solange "
+                f"{len(active)} aktive Kochsession(en) existieren. "
+                "Brich die Sessions zuerst ab."
+            ),
+        )
     # Bulk DELETE statements are issued immediately and in order. Relying on
     # the session's unit of work would be unsafe here: without ORM
     # relationships declared on the models it has no dependency information and
     # may emit `DELETE FROM recipe` before the children, which the
     # foreign_keys=ON pragma (SPEC.md section 2) then rejects.
+    # Finished and cancelled sessions of this recipe go with it — an orphaned
+    # session without its recipe could never be finished (SPEC.md section 5).
     session.exec(delete(RecipeTag).where(RecipeTag.recipe_id == recipe_id))  # type: ignore[call-overload]
     session.exec(delete(RecipeStep).where(RecipeStep.recipe_id == recipe_id))  # type: ignore[call-overload]
     session.exec(delete(RecipeIngredient).where(RecipeIngredient.recipe_id == recipe_id))  # type: ignore[call-overload]
+    cook_sessions.delete_sessions_for_recipe(session, recipe_id)
     session.flush()
     stored_image = recipe.image_path
     session.delete(recipe)
     session.commit()
     # The image file is removed only after the database commit succeeded.
     images.delete(stored_image)
+
+
+@router.post(
+    "/{recipe_id}/cook-sessions",
+    response_model=CookSessionRead,
+    status_code=status.HTTP_201_CREATED,
+)
+def start_cook_session(
+    recipe_id: int, session: Session = Depends(get_session)
+) -> CookSessionRead:
+    """Start a cook session and snapshot the recipe's ingredients.
+
+    SPEC.md sections 6.4 and 7: the snapshot lives in `CookSessionIngredient`,
+    so later overrides never change the base recipe.
+    """
+    recipe = get_recipe_or_404(session, recipe_id)
+    if not _lines(session, recipe_id):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Dieses Rezept hat keine Zutaten.",
+        )
+    cook_session = cook_sessions.start_session(session, recipe)
+    return cook_sessions.build_read(session, cook_session, recipe)
 
 
 @router.post("/{recipe_id}/image", response_model=ImageUploadRead)
