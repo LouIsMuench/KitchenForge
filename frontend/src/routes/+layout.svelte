@@ -1,15 +1,17 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import BottomNav from '$lib/components/BottomNav.svelte';
+	import ToastHost from '$lib/components/ToastHost.svelte';
+	import { applyTheme, loadTheme, online } from '$lib/stores/ui';
+	import { WifiOff } from 'lucide-svelte';
 
 	let { children } = $props();
 
+	// SPEC.md section 9.0: dark mode is the class strategy, follows the system
+	// unless the settings screen (phase 4) overrides it.
 	onMount(() => {
-		// SPEC.md section 9.0 requires a service worker caching the app shell.
-		// The plugin generates sw.js during the build, but adapter-static writes
-		// the final index.html after Vite's HTML transform, so its automatic
-		// <script> injection never lands in the served document. Registering the
-		// generated worker here is the reliable path for this static setup.
+		const preference = loadTheme();
+		applyTheme(preference);
 		void import('virtual:pwa-register').then(({ registerSW }) => {
 			registerSW({ immediate: true });
 		});
@@ -19,8 +21,19 @@
 <!-- SPEC.md section 9.0: content is max-w-2xl and centred, padded clear of the
      bottom navigation on mobile and of the sidebar from md up. -->
 <div class="md:pl-56">
+	{#if !$online}
+		<!-- SPEC.md section 9.0: offline is read-only, so the banner says so. -->
+		<div
+			class="flex items-center justify-center gap-2 bg-amber-500 px-4 py-2 text-sm font-medium text-white"
+			role="status"
+		>
+			<WifiOff size={16} aria-hidden="true" />
+			Offline – schreibgeschützt
+		</div>
+	{/if}
 	<main class="mx-auto w-full max-w-2xl px-4 pt-4 pb-28 md:pb-8">
 		{@render children()}
 	</main>
 	<BottomNav />
+	<ToastHost />
 </div>

@@ -22,6 +22,14 @@
 	--color-status-error: var(--color-red-500);
 }
 
+/* SPEC.md section 9.0: the toast host and dialogs sit above the navigation.
+   Declared as theme z-index tokens so they are not tree-shaken away. */
+@theme static {
+	--z-index-dock: 50;
+	--z-index-toast: 60;
+	--z-index-modal: 70;
+}
+
 /* SPEC.md section 9.0: touch targets are at least 44 px. */
 @layer base {
 	html {
