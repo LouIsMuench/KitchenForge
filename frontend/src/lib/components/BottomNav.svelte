@@ -20,7 +20,7 @@
 
 	const items: NavItem[] = [
 		{ href: '/', label: 'Rezepte', icon: BookOpen },
-		{ href: '/vorrat', label: 'Vorrat', icon: Package, ready: false }
+		{ href: '/vorrat', label: 'Vorrat', icon: Package }
 	];
 
 	const trailing: NavItem[] = [

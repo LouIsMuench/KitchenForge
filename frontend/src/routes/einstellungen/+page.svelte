@@ -30,9 +30,11 @@
 	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
 	import {
 		ApiError,
+		EXPORT_URL,
 		createContainerProfile,
 		deleteContainerProfile,
 		fetchHealth,
+		importBackup,
 		isOffline,
 		listContainerProfiles,
 		updateContainerProfile
@@ -43,6 +45,11 @@
 	let theme = $state<ThemePreference>('system');
 	let health = $state<{ version: string; database: string; status: string } | null>(null);
 	let pingFailed = $state(false);
+
+	// --- Backup (SPEC.md section 9.9) --------------------------------------
+	/** The file chosen for import, held until the "Ersetzt alle Daten" confirm. */
+	let pendingImport = $state<File | null>(null);
+	let importing = $state(false);
 
 	// --- Tare profiles (SPEC.md section 9.9) -------------------------------
 	let profiles = $state<ContainerProfile[]>([]);
@@ -86,6 +93,48 @@
 		theme = preference;
 		storeTheme(preference);
 		applyTheme(preference);
+	}
+
+	/** SPEC.md section 9.9: "Export (JSON)" — a plain download of the dump. */
+	function exportBackup() {
+		// A full-page navigation to the export endpoint triggers the browser's
+		// download handling; the backend sets Content-Disposition (SPEC §9.9).
+		window.location.href = EXPORT_URL;
+	}
+
+	/** SPEC.md section 9.9: choosing a file opens the "Ersetzt alle Daten" dialog. */
+	function onImportFile(event: Event) {
+		const input = event.currentTarget as HTMLInputElement;
+		const file = input.files?.[0] ?? null;
+		// Reset so choosing the same file again still fires `change`.
+		input.value = '';
+		if (file) pendingImport = file;
+	}
+
+	async function confirmImport() {
+		if (!pendingImport) return;
+		importing = true;
+		try {
+			const result = await importBackup(pendingImport);
+			const { recipes } = result.summary;
+			pushToast(`Import abgeschlossen: ${recipes} Rezepte wiederhergestellt.`, 'success');
+			if (result.missing_images.length > 0) {
+				pushToast(
+					`${result.missing_images.length} Rezeptbild(er) fehlen auf diesem Server.`,
+					'info'
+				);
+			}
+			pendingImport = null;
+			// Everything on screen is now different; reload from the server.
+			window.location.reload();
+		} catch (error) {
+			pushToast(
+				error instanceof ApiError ? error.message : 'Import fehlgeschlagen.',
+				'error'
+			);
+		} finally {
+			importing = false;
+		}
 	}
 
 	const THEME_OPTIONS: { value: ThemePreference; label: string; icon: typeof Sun }[] = [
@@ -201,30 +250,31 @@
 		<span aria-hidden="true">›</span>
 	</a>
 
-	<!-- TODO(ANNahme): SPEC.md section 9.9 requires Export/Import buttons here;
-	     the /api/export and /api/import endpoints are phase 5 (section 12). -->
+	<!-- SPEC.md section 9.9: backup export/import. -->
 	<div class="mt-3 grid grid-cols-2 gap-2">
 		<button
 			type="button"
-			disabled
-			class="flex min-h-[44px] items-center justify-center gap-2 rounded-lg border border-zinc-300 px-3 py-2.5 font-medium opacity-50 dark:border-zinc-700"
-			title="Backup folgt in Phase 5"
+			class="flex min-h-[44px] items-center justify-center gap-2 rounded-lg border border-zinc-300 px-3 py-2.5 font-medium hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
+			onclick={exportBackup}
 		>
 			<Download size={16} aria-hidden="true" />
-			Export
+			Export (JSON)
 		</button>
-		<button
-			type="button"
-			disabled
-			class="flex min-h-[44px] items-center justify-center gap-2 rounded-lg border border-zinc-300 px-3 py-2.5 font-medium opacity-50 dark:border-zinc-700"
-			title="Backup folgt in Phase 5"
+		<label
+			class="flex min-h-[44px] cursor-pointer items-center justify-center gap-2 rounded-lg border border-zinc-300 px-3 py-2.5 font-medium hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
 		>
 			<Upload size={16} aria-hidden="true" />
 			Import
-		</button>
+			<input
+				type="file"
+				accept="application/json,.json"
+				class="sr-only"
+				onchange={onImportFile}
+			/>
+		</label>
 	</div>
 	<p class="mt-2 text-xs text-zinc-500 dark:text-zinc-400">
-		Export und Import (JSON) folgen in Phase 5.
+		Der Export lädt einen vollständigen JSON-Dump. Der Import ersetzt alle Daten.
 	</p>
 </section>
 
@@ -396,4 +446,16 @@
 	busy={deleting}
 	onconfirm={confirmDelete}
 	oncancel={() => (deleteTarget = null)}
+/>
+
+<!-- SPEC.md section 9.9: the import confirm dialog, "Ersetzt alle Daten". -->
+<ConfirmDialog
+	open={pendingImport !== null}
+	title="Backup einspielen?"
+	message="Alle vorhandenen Daten werden ersetzt. Rezepte, Zutaten, Vorrat und Inventar stammen danach ausschließlich aus der gewählten Datei."
+	confirmLabel="Ersetzt alle Daten"
+	danger={true}
+	busy={importing}
+	onconfirm={confirmImport}
+	oncancel={() => (pendingImport = null)}
 />

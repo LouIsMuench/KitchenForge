@@ -10,12 +10,14 @@
 	 */
 
 	import { onMount } from 'svelte';
-	import { ChefHat, Pencil, Plus, Search, Trash2 } from 'lucide-svelte';
+	import { ChefHat, Pencil, Plus, ScanLine, Search, Trash2 } from 'lucide-svelte';
+	import BarcodeScannerModal from '$lib/components/BarcodeScannerModal.svelte';
 	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
 	import IngredientModal from '$lib/components/IngredientModal.svelte';
 	import { ApiError, deleteIngredient, listIngredients } from '$lib/api';
+	import { isScanSupported, UNSUPPORTED_HINT } from '$lib/barcode';
 	import { pushToast } from '$lib/stores/ui';
-	import type { Ingredient } from '$lib/types';
+	import type { BarcodeProduct, Ingredient, IngredientWrite } from '$lib/types';
 
 	let ingredients = $state<Ingredient[]>([]);
 	let loading = $state(true);
@@ -24,8 +26,15 @@
 
 	let editorOpen = $state(false);
 	let editing = $state<Ingredient | null>(null);
+	/** Pre-fill for a create opened from a barcode scan (SPEC.md section 9.8). */
+	let draft = $state<Partial<IngredientWrite> | null>(null);
 	let pendingDelete = $state<Ingredient | null>(null);
 	let deleting = $state(false);
+
+	// SPEC.md sections 9.8 + 12: hide the scanner where BarcodeDetector is
+	// missing (iOS, most desktops) and show a hint instead.
+	const scannerSupported = isScanSupported();
+	let scannerOpen = $state(false);
 
 	onMount(async () => {
 		await load();
@@ -52,11 +61,34 @@
 
 	function openCreate() {
 		editing = null;
+		draft = null;
 		editorOpen = true;
 	}
 
 	function openEdit(ingredient: Ingredient) {
 		editing = ingredient;
+		draft = null;
+		editorOpen = true;
+	}
+
+	/** SPEC.md section 9.8: the scan pre-fills a new ingredient's fields. */
+	function onScanFound(product: BarcodeProduct) {
+		editing = null;
+		draft = {
+			name: product.product_name,
+			kcal_per_100g: product.kcal_per_100g ?? 0,
+			protein_per_100g: product.protein_per_100g ?? 0,
+			carbs_per_100g: product.carbs_per_100g ?? 0,
+			fat_per_100g: product.fat_per_100g ?? 0,
+			barcode: product.barcode
+		};
+		editorOpen = true;
+	}
+
+	/** SPEC.md section 9.8: "No hit → Manuell anlegen" opens an empty form. */
+	function onScanManual() {
+		editing = null;
+		draft = null;
 		editorOpen = true;
 	}
 
@@ -107,15 +139,35 @@
 
 <header class="mb-4 flex items-center justify-between gap-3">
 	<h1 class="text-2xl font-semibold tracking-tight">Zutaten</h1>
-	<button
-		type="button"
-		class="flex min-h-[44px] items-center gap-2 rounded-lg bg-amber-600 px-3 py-2.5 font-medium text-white"
-		onclick={openCreate}
-	>
-		<Plus size={18} aria-hidden="true" />
-		Neue Zutat
-	</button>
+	<div class="flex gap-2">
+		{#if scannerSupported}
+			<!-- SPEC.md section 9.8: the scanner button, hidden where the native
+			     BarcodeDetector is unavailable (section 12: no iOS support). -->
+			<button
+				type="button"
+				class="flex min-h-[44px] items-center gap-2 rounded-lg border border-zinc-300 px-3 py-2.5 font-medium hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
+				onclick={() => (scannerOpen = true)}
+			>
+				<ScanLine size={18} aria-hidden="true" />
+				<span class="hidden sm:inline">Scannen</span>
+			</button>
+		{/if}
+		<button
+			type="button"
+			class="flex min-h-[44px] items-center gap-2 rounded-lg bg-amber-600 px-3 py-2.5 font-medium text-white"
+			onclick={openCreate}
+		>
+			<Plus size={18} aria-hidden="true" />
+			Neue Zutat
+		</button>
+	</div>
 </header>
+
+{#if !scannerSupported}
+	<div class="mb-4 flex items-start gap-2 rounded-xl bg-sky-500/10 px-3 py-2.5 text-sm text-sky-800 dark:text-sky-300">
+		<p>{UNSUPPORTED_HINT}</p>
+	</div>
+{/if}
 
 <div class="relative mb-4">
 	<Search
@@ -236,11 +288,20 @@
 <IngredientModal
 	open={editorOpen}
 	ingredient={editing}
+	initial={draft}
 	onsaved={onSaved}
 	onclose={() => {
 		editorOpen = false;
 		editing = null;
+		draft = null;
 	}}
+/>
+
+<BarcodeScannerModal
+	open={scannerOpen}
+	onfound={onScanFound}
+	onmanual={onScanManual}
+	onclose={() => (scannerOpen = false)}
 />
 
 <ConfirmDialog

@@ -7,6 +7,8 @@
  */
 
 import type {
+	AuthStatus,
+	BarcodeProduct,
 	Batch,
 	BatchOverview,
 	BatchPatch,
@@ -19,8 +21,12 @@ import type {
 	CookSessionStatus,
 	HealthStatus,
 	ImageUploadResult,
+	ImportResult,
 	Ingredient,
 	IngredientWrite,
+	PantryItem,
+	PantryItemWrite,
+	RecipeCoverage,
 	RecipeDetail,
 	RecipeSort,
 	RecipeSummary,
@@ -335,4 +341,68 @@ export function updateBatch(id: number, payload: BatchPatch): Promise<Batch> {
 
 export function deleteBatch(id: number): Promise<void> {
 	return request<void>(`/api/batches/${id}`, { method: 'DELETE' });
+}
+
+/* ----------------------------------------------------------------- pantry */
+
+/** The stocked ingredients, soonest expiry first (SPEC.md sections 7, 9.7). */
+export function listPantry(): Promise<PantryItem[]> {
+	return request<PantryItem[]>('/api/pantry');
+}
+
+/**
+ * Put an ingredient in the pantry or update it (SPEC.md sections 7, 9.7).
+ * The backend upserts on `ingredient_id`, so this serves create and edit.
+ */
+export function savePantryItem(payload: PantryItemWrite): Promise<PantryItem> {
+	return request<PantryItem>('/api/pantry', { method: 'POST', ...json(payload) });
+}
+
+export function deletePantryItem(id: number): Promise<void> {
+	return request<void>(`/api/pantry/${id}`, { method: 'DELETE' });
+}
+
+/** All recipes ranked by pantry coverage (SPEC.md section 6.6). */
+export function matchRecipes(): Promise<RecipeCoverage[]> {
+	return request<RecipeCoverage[]>('/api/pantry/match');
+}
+
+/* ---------------------------------------------------------------- barcode */
+
+/**
+ * Look up a scanned barcode (SPEC.md sections 6.7, 9.8). A miss — unknown
+ * product or an unreachable Open Food Facts — comes back as a 404 `ApiError`,
+ * which the scanner UI turns into its "Manuell anlegen" offer.
+ */
+export function lookupBarcode(code: string): Promise<BarcodeProduct> {
+	return request<BarcodeProduct>(`/api/barcode/${encodeURIComponent(code)}`);
+}
+
+/* ----------------------------------------------------------------- backup */
+
+/** The download URL of the full JSON dump (SPEC.md sections 7, 9.9). */
+export const EXPORT_URL = '/api/export';
+
+/** Replace all data with an uploaded dump (SPEC.md sections 7, 9.9). */
+export async function importBackup(file: File): Promise<ImportResult> {
+	const body = new FormData();
+	body.append('file', file);
+	return request<ImportResult>('/api/import', { method: 'POST', body });
+}
+
+/* ------------------------------------------------------------------- auth */
+
+export function fetchAuthStatus(): Promise<AuthStatus> {
+	return request<AuthStatus>('/api/auth/status');
+}
+
+export function login(passcode: string): Promise<AuthStatus> {
+	return request<AuthStatus>('/api/auth/login', {
+		method: 'POST',
+		...json({ passcode })
+	});
+}
+
+export function logout(): Promise<AuthStatus> {
+	return request<AuthStatus>('/api/auth/logout', { method: 'POST' });
 }

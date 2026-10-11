@@ -1,13 +1,30 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
 	import BottomNav from '$lib/components/BottomNav.svelte';
 	import TimerDock from '$lib/components/TimerDock.svelte';
 	import ToastHost from '$lib/components/ToastHost.svelte';
+	import { fetchAuthStatus } from '$lib/api';
 	import { applyTheme, loadTheme, online } from '$lib/stores/ui';
 	import { initTimerStore } from '$lib/stores/timer';
 	import { WifiOff } from 'lucide-svelte';
 
 	let { children } = $props();
+
+	// SPEC.md section 10: when a passcode is configured and we are not past it,
+	// every route redirects to the login screen. With no passcode the check is a
+	// no-op (the API reports `required: false`).
+	onMount(async () => {
+		try {
+			const status = await fetchAuthStatus();
+			if (status.required && !status.authenticated && page.url.pathname !== '/login') {
+				await goto('/login');
+			}
+		} catch {
+			// An unreachable API must not block the offline-readable shell.
+		}
+	});
 
 	// SPEC.md section 9.0: dark mode is the class strategy, follows the system
 	// unless the settings screen (phase 4) overrides it.

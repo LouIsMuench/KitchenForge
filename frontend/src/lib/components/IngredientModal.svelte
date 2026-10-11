@@ -13,11 +13,20 @@
 		ingredient?: Ingredient | null;
 		/** Pre-fills the name field on create (e.g. a barcode result, phase 5). */
 		initialName?: string;
+		/** Pre-fills further fields on create, e.g. the nutrition of a scan. */
+		initial?: Partial<IngredientWrite> | null;
 		onsaved: (ingredient: Ingredient) => void;
 		onclose: () => void;
 	}
 
-	let { open, ingredient = null, initialName = '', onsaved, onclose }: Props = $props();
+	let {
+		open,
+		ingredient = null,
+		initialName = '',
+		initial = null,
+		onsaved,
+		onclose
+	}: Props = $props();
 
 	let form = $state<IngredientWrite>(blank());
 	let saving = $state(false);
@@ -58,7 +67,7 @@
 					is_carb_base: ingredient.is_carb_base,
 					barcode: ingredient.barcode
 				}
-			: blank(initialName);
+			: { ...blank(initialName), ...(initial ?? {}) };
 		error = null;
 	});
 

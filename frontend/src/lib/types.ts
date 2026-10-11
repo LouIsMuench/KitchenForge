@@ -254,3 +254,84 @@ export interface BatchOverview {
 	ingredients: Ingredient[];
 	batches: Batch[];
 }
+
+/* ------------------------------------------------- pantry + barcode (phase 5) */
+
+/** One ingredient currently in stock (SPEC.md section 5). */
+export interface PantryItem {
+	id: number;
+	ingredient_id: number;
+	/** Optional: "Salz ist da" is complete without an amount (SPEC §9.7). */
+	quantity_g: number | null;
+	/** Optional MHD (SPEC.md section 9.7). */
+	expires_at: string | null;
+	updated_at: string;
+	ingredient: Ingredient;
+}
+
+/** Body of POST /api/pantry (SPEC.md sections 7 and 9.7). */
+export interface PantryItemWrite {
+	ingredient_id: number;
+	quantity_g?: number | null;
+	expires_at?: string | null;
+}
+
+/** One relevant ingredient a recipe is missing (SPEC.md section 6.6). */
+export interface MissingIngredient {
+	id: number;
+	name: string;
+}
+
+/** SPEC.md section 6.6 traffic light: 🟢 green | 🟡 yellow | ⚪ white | hidden. */
+export type CoverageLevel = 'green' | 'yellow' | 'white' | 'hidden';
+
+/** The pantry coverage of one recipe (SPEC.md section 6.6). */
+export interface RecipeCoverage {
+	recipe_id: number;
+	title: string;
+	image_url: string | null;
+	servings: number;
+	coverage_percent: number;
+	total_relevant: number;
+	matched: number;
+	missing: MissingIngredient[];
+	level: CoverageLevel;
+	/** The stocked ingredient to use up first, for the "verbraucht …" badge. */
+	priority_ingredient: string | null;
+}
+
+/** An Open Food Facts lookup result (SPEC.md sections 6.7 and 9.8). */
+export interface BarcodeProduct {
+	barcode: string;
+	product_name: string;
+	kcal_per_100g: number | null;
+	protein_per_100g: number | null;
+	carbs_per_100g: number | null;
+	fat_per_100g: number | null;
+	/** "cache" when SQLite answered, "off" when Open Food Facts did. */
+	source: 'cache' | 'off';
+}
+
+/** Row counts reported by an export/import (SPEC.md sections 7 and 9.9). */
+export interface BackupSummary {
+	ingredients: number;
+	recipes: number;
+	tags: number;
+	container_profiles: number;
+	cook_sessions: number;
+	batches: number;
+	pantry_items: number;
+	barcode_cache: number;
+}
+
+/** Answer of POST /api/import (SPEC.md sections 7 and 9.9). */
+export interface ImportResult {
+	summary: BackupSummary;
+	missing_images: string[];
+}
+
+/** Whether a passcode protects this instance (SPEC.md section 10). */
+export interface AuthStatus {
+	required: boolean;
+	authenticated: boolean;
+}
