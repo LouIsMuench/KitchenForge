@@ -9,6 +9,14 @@
 		"skipLibCheck": true,
 		"sourceMap": true,
 		"strict": true,
-		"moduleResolution": "bundler"
+		"moduleResolution": "bundler",
+		// The timer tests import with an explicit ".ts" extension because Node's
+		// own resolver runs them directly (`npm test`); this flag lets the type
+		// checker accept that form (valid because the project is noEmit).
+		"allowImportingTsExtensions": true,
+		// Node's type definitions back the `node:test` runner used by `npm test`
+		// (frontend/tests). The `types` list is explicit so ambient globals stay
+		// intentional instead of being discovered from node_modules at random.
+		"types": ["node"]
 	}
 }
