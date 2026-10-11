@@ -1,0 +1,492 @@
+# KitchenForge – System Specification (verbindlich)
+
+> Diese Datei ist die einzige Quelle der Wahrheit. Arbeite phasenweise
+> (siehe Abschnitt 12). Halte dich strikt an diese Spezifikation. Baue
+> nichts, was hier nicht steht. Bei Unklarheit: triff eine Annahme,
+> markiere sie als `// TODO(ANNahme): ...` und liste sie im Abschlussbericht.
+
+## 1. Mission & Scope
+
+KitchenForge ist eine mobile-first, selbst-gehostete PWA für präzise
+Rezept-Nährwertberechnung, Live-Skalierung, einen aktiven Kochmodus mit
+Roh-vs-Gekocht-Kalkulation, Mealprep-/Tiefkühl-Inventar und Pantry-Matching.
+
+- Nutzer: 1–2 Personen, ein Haushalt, Single-Tenant, gemeinsame SQLite-DB.
+- Zielhardware: Raspberry Pi 4 (ARM64), Docker Compose, HTTPS via Tailscale Serve.
+- Endgeräte: ausschließlich Android-Smartphones (Chrome). Desktop-Ansicht
+  funktioniert, ist aber zweitrangig.
+- UI-Sprache: Deutsch. Code, Identifier, Kommentare: Englisch.
+
+OUT OF SCOPE (nicht bauen):
+- Kein Kalorientagebuch / Food Diary, keine Defizit- oder Tageszielberechnung.
+- Keine iOS-Unterstützung für den Barcode-Scanner (BarcodeDetector ist
+  Chrome/Android-only; auf anderen Browsern Scanner-Button ausblenden und
+  Hinweis anzeigen).
+- Kein Offline-Schreiben. PWA-Offline = nur lesender Cache.
+- Keine Mehrbenutzerverwaltung.
+
+## 2. Tech-Stack (fixiert)
+
+- Backend: FastAPI, Python 3.11+, Pydantic v2, SQLModel (SQLAlchemy 2.0), Uvicorn.
+- DB: SQLite, WAL-Modus (`PRAGMA journal_mode=WAL;`), Datei unter
+  `/app/data/kitchenforge.db`, Docker-Volume auf `/app/data`.
+- Frontend: SvelteKit (neueste stabile Version) + Tailwind CSS + `lucide-svelte`.
+- PWA: `@vite-pwa/sveltekit` (Service Worker, Manifest).
+- Bilder: Pillow → WebP, max. Breite 1200 px, Qualität 80, EXIF entfernen.
+- Barcode: native `BarcodeDetector` API (kein ZXing).
+- Externe API: Open Food Facts v2 (nur Barcode-Lookup, mit SQLite-Cache).
+- Keine weiteren State-Management-Frameworks (Svelte Stores genügen).
+- Kein ORM außer SQLModel, kein Redis, kein Celery.
+
+## 3. Projektstruktur
+
+```
+kitchenforge/
+├── SPEC.md
+├── docker-compose.yml
+├── Dockerfile                  # Multi-Stage: Frontend-Build -> Backend serviert Static
+├── backend/
+│   ├── app/
+│   │   ├── main.py             # FastAPI-App, Static Files, CORS (same-origin: aus)
+│   │   ├── db.py               # Engine, WAL, Session
+│   │   ├── models.py           # SQLModel-Entities (Abschnitt 5)
+│   │   ├── schemas.py          # Pydantic-Request/Response
+│   │   ├── routers/            # recipes, ingredients, tags, cook_sessions,
+│   │   │                       # batches, pantry, barcode, backup, settings
+│   │   ├── services/           # macros.py, taxonomy.py, shelf_life.py,
+│   │   │                       # coverage.py, images.py, off.py
+│   │   └── seed.py             # Seed-Daten (Abschnitt 11), idempotent
+│   └── requirements.txt
+└── frontend/
+    ├── src/routes/             # siehe Abschnitt 9 (UI)
+    ├── src/lib/components/
+    ├── src/lib/stores/         # timerStore, pantryStore
+    └── ...
+```
+
+## 4. Einheiten, Mengen & Portionen
+
+- Interne Wahrheit ist IMMER Gramm (`amount_g: float`).
+- Zutaten können ein optionales Stückgewicht haben (`piece_weight_g`). Im UI
+  kann dann zwischen Eingabe in `g` und `Stück` umgeschaltet werden;
+  gespeichert wird immer Gramm. Anzeige bei Stück: `× 2 (110 g)`.
+- Eier: als drei getrennte Zutaten geseedet: `Ei (S)` = 45 g,
+  `Ei (M)` = 55 g, `Ei (L)` = 65 g (Netto ohne Schale, editierbar).
+- Portionen: Jedes Rezept hat `servings: int >= 1`. Eine Portion ist
+  Gesamtergebnis geteilt durch `servings`. Keine weitere Portionseinheit.
+- Detailseite hat einen Skalierungs-Stepper (Faktor 0,5×–10× in
+  Portions-Schritten), der alle Mengen und Makros live multipliziert.
+- Rundung: kcal auf ganze Zahl, P/C/F auf 0,1 g, Mengen-Eingabe in 1-g-Schritten.
+
+## 5. Datenmodell (SQLModel, verbindlich)
+
+```python
+class Ingredient(SQLModel, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+    name: str = Field(index=True, unique=True)      # z.B. "Hähnchenbrust, roh"
+    kcal_per_100g: float
+    protein_per_100g: float
+    carbs_per_100g: float
+    fat_per_100g: float
+    piece_weight_g: float | None = None             # Stückgewicht (optional)
+    shelf_life_fridge_days: int | None = None       # Haltbarkeit Kühlschrank
+    shelf_life_freezer_months: int | None = None    # Haltbarkeit TK
+    freezer_suitability: str | None = None          # "green" | "yellow" | "red"
+    is_staple: bool = False                         # Salz, Pfeffer, Öl, Mehl, Wasser
+    is_carb_base: bool = False                      # Sättigungsbeilage (Pasta, Reis, ...)
+    barcode: str | None = None
+    source: str = "manual"                          # "seed" | "manual" | "off"
+
+class Tag(SQLModel, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+    name: str = Field(unique=True)                  # case-insensitive eindeutig
+
+class RecipeTag(SQLModel, table=True):
+    recipe_id: int = Field(foreign_key="recipe.id", primary_key=True)
+    tag_id: int = Field(foreign_key="tag.id", primary_key=True)
+
+class Recipe(SQLModel, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+    title: str
+    description: str | None = None
+    servings: int                                   # >= 1
+    image_path: str | None = None                   # /app/data/images/{uuid}.webp
+    auto_protein_source: str | None = None          # Zutatenname (Abschnitt 6.2)
+    auto_carb_base: str | None = None               # Zutatenname
+    created_at: datetime
+    updated_at: datetime
+
+class RecipeIngredient(SQLModel, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+    recipe_id: int = Field(foreign_key="recipe.id", index=True)
+    ingredient_id: int = Field(foreign_key="ingredient.id")
+    amount_g: float
+    is_optional: bool = False
+    position: int                                   # Reihenfolge
+
+class RecipeStep(SQLModel, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+    recipe_id: int = Field(foreign_key="recipe.id", index=True)
+    position: int
+    text: str
+    duration_seconds: int | None = None             # optional explizit
+
+class CookSession(SQLModel, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+    recipe_id: int = Field(foreign_key="recipe.id")
+    status: str = "active"                          # "active" | "completed" | "cancelled"
+    cookware_profile_id: int | None = Field(default=None, foreign_key="containerprofile.id")
+    raw_total_weight_g: float                       # Summe der Ist-Mengen
+    cooked_weight_g: float | None = None            # Netto-Endgewicht (brutto - Tara)
+    started_at: datetime
+    finished_at: datetime | None = None
+
+class CookSessionIngredient(SQLModel, table=True):  # Override-Snapshot, nie Basisrezept ändern
+    id: int | None = Field(default=None, primary_key=True)
+    session_id: int = Field(foreign_key="cooksession.id", index=True)
+    ingredient_id: int = Field(foreign_key="ingredient.id")
+    amount_g: float
+
+class ContainerProfile(SQLModel, table=True):       # Tara-Profile
+    id: int | None = Field(default=None, primary_key=True)
+    name: str                                       # z.B. "Glasbox 1L", "Topf groß"
+    tare_weight_g: float
+    kind: str                                       # "cookware" | "storage"
+
+class BatchContainer(SQLModel, table=True):         # Eingelagerte Vorratsdose
+    id: int | None = Field(default=None, primary_key=True)
+    cook_session_id: int = Field(foreign_key="cooksession.id", index=True)
+    container_profile_id: int = Field(foreign_key="containerprofile.id")
+    fill_weight_g: float                            # Netto-Inhalt
+    storage: str                                    # "fridge" | "freezer"
+    produced_at: datetime
+    expires_at: date                                # berechnet (Abschnitt 6.5)
+    consumed: bool = False
+
+class PantryItem(SQLModel, table=True):
+    id: int | None = Field(default=None, primary_key=True)
+    ingredient_id: int = Field(foreign_key="ingredient.id", unique=True)
+    quantity_g: float | None = None
+    expires_at: date | None = None
+    updated_at: datetime
+
+class BarcodeCache(SQLModel, table=True):
+    barcode: str = Field(primary_key=True)
+    product_name: str
+    kcal_per_100g: float | None
+    protein_per_100g: float | None
+    carbs_per_100g: float | None
+    fat_per_100g: float | None
+    raw_json: str
+    fetched_at: datetime                            # TTL: 90 Tage
+```
+
+Regeln:
+- Löschen einer Zutat, die in Rezepten verwendet wird: blockieren, Fehlermeldung.
+- Löschen eines Rezepts: kaskadiert auf RecipeIngredient, RecipeStep, RecipeTag.
+- CookSessions bleiben nach Rezept-Löschung erhalten? Nein: Rezept-Löschung
+  wird blockiert, solange aktive CookSessions existieren.
+
+## 6. Fachlogik
+
+### 6.1 Makroberechnung (Frontend live, Backend als Wahrheit beim Speichern)
+
+$$Makro_{gesamt} = \sum_i \left( \frac{amount\_g_i}{100} \times Makro_{100g,i} \right)$$
+
+Pro Portion: $Makro_{Portion} = \frac{Makro_{gesamt}}{servings}$.
+Debounce im Editor: 50 ms. Die Sticky Macro-Bar zeigt: kcal gesamt, kcal/Portion,
+P/C/F gesamt (farbcodiert).
+
+### 6.2 Auto-Taxonomie beim Speichern (Backend, `services/taxonomy.py`)
+
+1. `auto_protein_source`: Zutat mit dem höchsten absoluten Proteinbeitrag
+   $ProteinAnteil_i = amount\_g_i \times \frac{protein_{100g,i}}{100}$,
+   nur wenn dieser Beitrag >= 20 g beträgt. Gespeichert wird der Zutatenname.
+2. `auto_carb_base`: unter Zutaten mit `is_carb_base = True` diejenige mit dem
+   höchsten Carb-Beitrag, nur wenn >= 15 g. Sonst `None`.
+
+### 6.3 Timer
+
+- Zeiten im Schritttext per Regex erkennen:
+  `(\d+(?:[.,]\d+)?)\s*(Minuten?|min|Sekunden?|sek|s|Stunden?|h)` → Button `[⏱ 12 Min]`.
+- Sleep-Resilience: Timer speichern
+  $\text{targetTimestamp} = \text{Date.now}() + dauerSekunden \times 1000$.
+  Restanzeige bei `visibilitychange` und `focus` neu berechnen, niemals durch
+  Intervall-Zählung akkumulieren.
+- Ablauf: Web-Audio-API-Signalton (3× Beep), `navigator.vibrate([200,100,200])`,
+  Dock visuell alarmieren (rot/pulsierend) bis manuell quittiert.
+- Pause: verbleibende Restms speichern; Fortsetzen: neuer targetTimestamp.
+
+### 6.4 Kochmodus (Session-Isolation & Schwund)
+
+- Session-Start: Snapshot aller RecipeIngredients in CookSessionIngredients.
+  Overrides ändern NIEMALS das Basisrezept.
+- `raw_total_weight_g` = Summe der Ist-Mengen (inkl. Overrides).
+- Fertigstellung: Nutzer wählt Kochgeschirr-Profil (kind="cookware") und gibt
+  Bruttogewicht ein:
+  $cooked\_weight\_g = brutto - tare\_weight\_g$.
+  Validierung: Ergebnis muss > 0 sein, sonst Fehlermeldung.
+- Gekochte Nährwerte:
+  $$Naehrwert_{gekocht\_100g} = \frac{Naehrwert_{roh\_gesamt}}{cooked\_weight\_g} \times 100$$
+- Teller-Rechner: Eingabe Gramm → kcal/Makros = $gekocht_{100g} \times \frac{g}{100}$.
+
+### 6.5 Mealprep / MHD (schwächstes Glied)
+
+- Kühlschrank: $expires\_at = produced\_at + \min_i(shelf\_life\_fridge\_days_i)$
+- TK: $expires\_at = produced\_at + \min_i(shelf\_life\_freezer\_months_i)$
+  (Monate als dateutil-relativedelta).
+- Zutaten ohne Haltbarkeitswert werden ignoriert; haben alle keinen Wert →
+  `expires_at = None`, Anzeige "unbekannt".
+- Hat eine Zutat `freezer_suitability = "red"` und der Nutzer wählt TK:
+  Blockade-Warnung "⚠️ {Zutat} ist nicht zum Einfrieren geeignet", Speichern
+  erst nach explizitem Bestätigen.
+- Batch-Aufteilung: Summe der `fill_weight_g` darf `cooked_weight_g` nicht
+  überschreiten (UI zeigt Restmenge live; Überschreitung = Speichern blockiert).
+
+### 6.6 Pantry-Matcher
+
+- Staples (`is_staple = True`) und optionale Zutaten blockieren nie.
+- $Z_{relevant} = Z_{Rezept} \setminus (Z_{Staples} \cup Z_{optional})$
+- $Coverage = \frac{|Z_{relevant} \cap Z_{Pantry}|}{|Z_{relevant}|} \times 100\%$
+- Kategorien: 🟢 100 % | 🟡 1–2 Zutaten fehlen | ⚪ ≥ 60 % | (unter 60 %: ausgeblendet)
+- Sortierung: Coverage absteigend; innerhalb gleicher Kategorie Rezepte zuerst,
+  die Pantry-Items mit dem frühesten `expires_at` verwerten (Badge "verbraucht {Zutat}").
+
+### 6.7 Open Food Facts (Barcode-Lookup)
+
+- Endpoint: `GET https://world.openfoodfacts.org/api/v2/product/{barcode}.json`
+  mit `fields=product_name,nutriments` und Header
+  `User-Agent: KitchenForge/1.0 (self-hosted, private use)`.
+- Zuerst BarcodeCache prüfen (TTL 90 Tage), dann API. API-Fehler/Timeout
+  (5 s) → 404-artige Antwort "Produkt nicht gefunden / offline", UI bietet
+  manuelles Anlegen an.
+- Nutriments: `energy-kcal_100g`, `proteins_100g`, `carbohydrates_100g`, `fat_100g`.
+- Max. 1 Request/Sekunde (einfacher Server-seitiger Throttle genügt).
+
+## 7. API-Endpunkte (Prefix `/api`, JSON)
+
+| Methode | Pfad | Zweck |
+|---|---|---|
+| GET/POST | `/ingredients` | Liste (Suche `?q=`) / anlegen |
+| GET/PATCH/DELETE | `/ingredients/{id}` | Detail / editieren / löschen (geschützt) |
+| GET/POST | `/recipes` | Liste (`?tag=`, `?q=`, `?sort=`) / anlegen |
+| GET/PUT/DELETE | `/recipes/{id}` | Detail (inkl. Zutaten, Schritte, Tags) |
+| POST | `/recipes/{id}/image` | Multipart-Upload → WebP-Pipeline |
+| GET/POST | `/tags` | Liste / anlegen |
+| POST | `/recipes/{id}/cook-sessions` | Session starten (Snapshot) |
+| GET/PATCH | `/cook-sessions/{id}` | Status / Overrides, cooked_weight, finish |
+| POST | `/cook-sessions/{id}/batches` | Dosen-Aufteilung speichern |
+| GET | `/batches` | Inventar (Sortierung: expires_at asc) |
+| PATCH | `/batches/{id}` | consumed=true / löschen |
+| GET/POST/DELETE | `/pantry` | Vorrat verwalten |
+| GET | `/pantry/match` | Coverage-Liste aller Rezepte |
+| GET | `/barcode/{code}` | Cache → OFF-Fallback |
+| GET/POST/PATCH/DELETE | `/container-profiles` | Tara-Profile CRUD |
+| GET | `/export` | Vollständiger JSON-Dump (Download) |
+| POST | `/import` | JSON-Dump einspielen (ersetzt DB, Confirm) |
+
+## 8. Edge Cases (alle behandeln)
+
+- `cooked_weight_g <= 0` oder fehlend → Fehlermeldung, kein Crash.
+- Rezept ohne Zutaten oder Titel → Speichern blockiert (Button disabled + Hinweis).
+- Kein Bild → Placeholder (generierte SVG-Kachel mit Initialen des Rezepts).
+- Bild-Upload: max 10 MB, nur jpeg/png/webp; sonst 422 mit Meldung.
+- OFF-API nicht erreichbar → Cache nutzen; sonst freundliche Fehlermeldung.
+- Tag-Namen: case-insensitive Duplikaterkennung, Trim.
+- Timer > 24 h → ablehnen.
+- Skalierungs-Faktor-Grenzen 0,5–10 durchsetzen.
+- Division durch `servings = 0` unmöglich (Validierung >= 1, Pydantic).
+
+## 9. UI-Spezifikation
+
+### 9.0 Design-System & globale Regeln
+
+- Tailwind; Dark Mode per `class`-Strategie, folgt System, Toggle in Einstellungen.
+- Farben: Primary `amber-600` (Aktionen), Hintergrund `zinc-50`/`zinc-950`.
+  Makro-Farben: Protein `sky-500`, Carbs `amber-500`, Fett `rose-400`.
+  Status: Erfolg `green-500`, Warnung `amber-500`, Fehler `red-500`.
+- Touch-Targets >= 44 px. Content max. `max-w-2xl`, zentriert.
+- Icons: lucide-svelte. Keine Emojis in UI-Komponenten außer 🟢🟡🔴/❄️ wo spezifiziert.
+- Navigation Mobile: Bottom-Nav (fixed) mit 5 Slots:
+  `Rezepte` | `Vorrat` | `+` (FAB, Neues Rezept, hervorgehoben) | `Mealprep` | `Einstellungen`.
+  Ab `md`: linke Sidebar mit denselben Einträgen.
+- Timer-Dock: fixed unten rechts über der Bottom-Nav, z-50, nur sichtbar wenn
+  >= 1 Timer aktiv (globale Komponente `TimerDock.svelte` + `timerStore`).
+- Toasts für Erfolg/Fehler (eigene kleine Toast-Komponente).
+- Loading: Skeletons; leere Listen: Empty-State mit CTA.
+- Offline: Banner "Offline – schreibgeschützt" wenn API nicht erreichbar;
+  Service Worker cached App-Shell + GET-API (NetworkFirst) + Bilder (CacheFirst).
+
+### 9.1 Rezeptübersicht `/`
+
+- Header: App-Name, Suchfeld (live, filtert Titel + Tags).
+- Darunter horizontal scrollbare Filter-Chips (Tags, Mehrfachauswahl),
+  Dropdowns für Proteinquelle/Carb-Basis (aus vorhandenen Werten),
+  Sortierung: Neueste | Name | kcal/Portion.
+- Karten-Grid (1 Spalte mobile, 2 ab `sm`, 3 ab `lg`). Karte:
+  Hero-Bild 16:9 lazy-loaded, Titel, groß `kcal/Portion`,
+  drei Makro-Chips (P/C/F farbcodiert), Tag-Badges, Portionen-Icon + Zahl.
+- Tap → Detail. Empty-State: "Noch keine Rezepte" + Button "Erstes Rezept anlegen".
+
+### 9.2 Rezept-Detail `/rezepte/[id]`
+
+- Full-bleed Hero-Bild, darauf Zurück-Pfeil, Edit-Stift, Overflow-Menü (Löschen
+  mit Confirm-Dialog).
+- Titel, Tag-Badges, Auto-Badges: "🥩 {auto_protein_source}", "🍚 {auto_carb_base}".
+- Portionen-Stepper `[−] n Portionen [+]` (skaliert Faktor 0,5–10×);
+  alle Mengen + Makros aktualisieren sofort.
+- Makro-Panel: kcal groß, P/C/F-Chips; darunter klein "gesamt: ...".
+- Zutatenliste: Checkboxen (nur visuell, localStorage), Menge (g oder ×Stück),
+  optional-Badge "(optional)".
+- Schritte nummeriert; erkannte Zeiten als Timer-Chips `[⏱ 12 Min]` →
+  startet Timer im Dock mit Label "Schritt n – {Rezepttitel}".
+- Sticky Bottom-CTA: primär "Kochmodus starten", sekundär "Mealprep einräumen"
+  (öffnet `/mealprep?recipe={id}`).
+
+### 9.3 Rezept-Editor `/rezepte/neu`, `/rezepte/[id]/bearbeiten`
+
+- Single-Page-Formular (kein Wizard), vertikal scrollend, Abschnitte als Cards.
+- Sticky Macro-Bar direkt unter dem Header (kcal gesamt | kcal/Portion | P/C/F),
+  aktualisiert mit 50-ms-Debounce bei jeder Mengen-/Zutatenänderung.
+- Abschnitt Foto: Upload-Zone (Tap → Galerie/Kamera), 16:9-Vorschau mit
+  "Ersetzen"/"Entfernen", Progress-Bar, Hinweis "Wird als WebP optimiert".
+- Abschnitt Basis: Titel (Pflicht), Beschreibung, Portionen (int ≥ 1).
+- Abschnitt Tags: Chip-Input – Enter legt neuen Tag an, Autocomplete schlägt
+  bestehende vor, × entfernt.
+- Abschnitt Zutaten: Zeilen mit [Autocomplete-Zutatenfeld mit Option
+  "+ Neue Zutat anlegen" (Modal mit allen Ingredient-Feldern)], Mengenfeld,
+  Einheiten-Toggle `g | Stück` (nur wenn `piece_weight_g` vorhanden; Anzeige
+  "× 2 (110 g)"), Optional-Switch, Löschen-Icon. Unten "+ Zutat hinzufügen".
+- Abschnitt Schritte: nummerierte, auto-resizende Textareas; erkannte Dauer
+  als Chip-Vorschau unter dem Feld; optionales explizites Dauerfeld (Minuten);
+  Sortieren per Drag-Handle (mobile: Hoch/Runter-Buttons); "+ Schritt".
+- Sticky Footer: "Speichern" (disabled ohne Titel/≥1 Zutat) + "Abbrechen" (Confirm).
+- Nach Speichern: Toast "Gespeichert. Erkannt: Proteinquelle {x}, Basis {y}".
+
+### 9.4 Kochmodus `/kochen/[sessionId]`
+
+- Header: Rezepttitel, Badge "LIVE", Button "Beenden" (Confirm → status=cancelled).
+- Card "Zutaten (Ist-Mengen)": Zeilen mit Originalmenge (bei Abweichung
+  durchgestrichen) + editierbarem Ist-Wert + Reset-Icon pro Zeile. Hinweistext:
+  "Änderungen gelten nur für diese Session."
+- Card "Schritte": große nummerierte Karten, aktueller Schritt hervorgehoben,
+  Checkbox hakt ab und aktiviert nächsten; Timer-Chips 56 px hoch.
+  Abhak-Status in localStorage (Key: session-id).
+- Card "Fertigstellung" (aktiv nach letztem Schritt oder Button "Gericht ist fertig"):
+  1. Select Kochgeschirr (Tara-Profil kind="cookware", zeigt Leergewicht).
+  2. Eingabe "Bruttogewicht inkl. Topf (g)" → zeigt Netto-Endgewicht live.
+  3. Anzeige "Pro 100 g gekocht:" kcal + P/C/F.
+  4. Teller-Rechner: Eingabe Gramm → sofort kcal/Makros.
+  5. Buttons: "Session abschließen" (status=completed) und
+     "Als Mealprep einräumen" → `/mealprep?session={id}`.
+
+### 9.5 Timer-Dock (global)
+
+- Minimiert: Pill "⏱ n" + kürzeste Restzeit. Tap → expandiert.
+- Expandiert: Liste: Label, Restzeit `mm:ss`, Buttons Pause/Fortsetzen, +1 Min, ×.
+- Abgelaufen: rot pulsierend, Alarm (Sound + Vibration) bis Quittieren-Tap.
+- Implementierung strikt nach Abschnitt 6.3.
+
+### 9.6 Mealprep `/mealprep` (Tabs: "Einräumen" | "Inventar")
+
+Tab "Einräumen" (Query-Param `?session=` bevorzugt, sonst Auswahl):
+- Quelle: abgeschlossene/aktive Session wählen → Endgewicht vorbefüllt
+  (oder manuell: Rezept + Gewicht).
+- MHD-Vorschau: "Kühlschrank haltbar bis {d}" / "TK haltbar bis {d}"
+  (schwächstes Glied), Zutatenliste mit 🟢🟡🔴-Icons.
+- Aufteilungs-Zeilen: [Dosen-Profil (kind="storage"), Bruttogewicht → Netto
+  live, Toggle Kühlschrank/TK]. "+ Dose". Footer: "Verteilt: x g von y g"
+  (rot + Speichern blockiert bei Überschreitung). 🔴-Warnung nach 6.5.
+
+Tab "Inventar":
+- Liste aller nicht-verbrauchten Dosen, Sortierung expires_at aufsteigend:
+  Rezeptname, Nettogewicht, Icon ❄️ (TK) / Kühlschrank-Icon, "Haltbar bis"
+  mit Farb-Countdown (grün > 2 Tage, amber ≤ 2 Tage, rot abgelaufen).
+- Aktionen pro Zeile: "Verbraucht" (consumed=true), Löschen (Confirm).
+
+### 9.7 Vorrat `/vorrat` (Tabs: "Vorrat" | "Was kann ich kochen?")
+
+Tab "Vorrat":
+- Liste: Zutat, Menge (optional), MHD (optional, Farbcode wie Inventar),
+  Edit/Löschen. "+ Hinzufügen" (Autocomplete). Hinweisbox: "Grundzutaten
+  (Salz, Öl, ...) gelten immer als vorhanden."
+
+Tab "Was kann ich kochen?":
+- Rezeptliste mit Coverage-Badge: 🟢 "Sofort kochbar", 🟡 "Es fehlen: {Chips
+  der fehlenden Zutaten}", ⚪ "Inspiration (x %)". < 60 % ausgeblendet.
+- Badge "verbraucht {Zutat}" bei MHD-Priorisierung. Tap → Rezept-Detail.
+
+### 9.8 Zutatenverwaltung `/zutaten`
+
+- Erreichbar über Einstellungen-Link. Suchbare Liste: Name, kcal/100g, P/C/F,
+  Badges (Staple, Basis), Stückgewicht, Haltbarkeiten, Gefrier-Score.
+- "+ Neue Zutat" / Edit: Formular mit allen Ingredient-Feldern.
+- "📷 Barcode scannen" (nur sichtbar wenn `BarcodeDetector` verfügbar UND
+  Secure Context): Fullscreen-Modal mit Kamerabild + Zielrahmen; bei Erkennung:
+  kurze Vibration, Overlay "Gefunden: {Produktname}", Buttons "Übernehmen"
+  (Felder vorbefüllt) / "Erneut scannen". Kein Treffer → "Manuell anlegen".
+- Löschschutz: bei Verwendung in Rezepten Fehlermeldung mit Rezeptliste.
+
+### 9.9 Einstellungen `/einstellungen`
+
+- Dark Mode: System | Hell | Dunkel.
+- Tara-Profile: Liste + CRUD (Name, Leergewicht g, Typ Kochgeschirr/Vorratsdose).
+- Link zur Zutatenverwaltung.
+- Backup: Button "Export (JSON)" (Download), "Import" (Upload + Confirm-Dialog
+  "Ersetzt alle Daten").
+- Info: App-Version, DB-Pfad, API-Status (Ping).
+
+## 10. Auth (minimal)
+
+- Optionale Umgebungsvariable `KITCHENFORGE_PASSCODE`. Wenn gesetzt: einfache
+  Passcode-Seite, Backend-Middleware prüft Cookie (HttpOnly, 30 Tage).
+  Wenn nicht gesetzt: kein Login. Kein User-Management.
+
+## 11. Seed-Daten (idempotent, `seed.py`)
+
+- Mind. 50 deutsche Grundzutaten mit realistischen Nährwerten/100 g
+  (BLS/USDA-orientiert), u. a. zwingend: Ei (S/M/L), Hähnchenbrust roh,
+  Magerquark, Reis (roh), Pasta (roh), Kartoffeln, Haferflocken, Quinoa,
+  Olivenöl, Mehl, Salz, Pfeffer, Wasser, Zucker, Butter, Zwiebel, Knoblauch,
+  Tomaten, Brokkoli, Linsen, Kidneybohnen, Hackfleisch gemischt, Lachs, Tofu.
+- Staples (`is_staple=True`): Salz, Pfeffer, Wasser, Olivenöl, Mehl, Zucker.
+- Carb-Basen (`is_carb_base=True`): Pasta, Reis, Kartoffeln, Quinoa,
+  Haferflocken, Brot, Couscous.
+- Sinnvolle Haltbarkeiten + Gefrier-Scores für alle Seeds.
+- 3 Beispielrezepte mit Schritten und Timer-Texten:
+  "Hähnchen-Reis-Bowl", "Overnight Oats mit Magerquark", "Chili con Carne".
+- 4 ContainerProfile: "Topf groß" (cookware, 1200 g), "Pfanne" (cookware, 900 g),
+  "Glasbox 1L" (storage, 450 g), "Glasbox 500ml" (storage, 320 g).
+
+## 12. Phasenplan (strikt nacheinander, nach jeder Phase STOPPEN + Bericht)
+
+- Phase 0 – Scaffold: Repo, FastAPI-Hello, SvelteKit+Tailwind+PWA-Setup,
+  SQLite+WAL, Dockerfile + docker-compose.yml, README mit Startbefehlen.
+  DoD: `docker compose up` lokal startet, `/api/health` → 200, PWA installierbar.
+- Phase 1 – Rezept-Kern: Datenmodell (ohne CookSession/Batch/Pantry/Barcode),
+  Seed, Zutatenverwaltung, Rezept-Editor komplett (Sticky Bar, Tags, Bild-Upload,
+  Schritte), Übersicht + Detail, Auto-Taxonomie, Skalierung.
+  DoD: Beispielrezept anlegbar, Makros live korrekt, Bild als WebP < 300 KB.
+- Phase 2 – Timer: Regex-Erkennung, TimerChips, TimerDock, Sleep-Resilience,
+  Sound+Vibration. DoD: 2 parallele Timer überleben 30 s Bildschirmsperre.
+- Phase 3 – Kochmodus: Session-Start/Snapshot, Overrides, Fertigstellung mit
+  Tara + Schwund, Teller-Rechner. DoD: kompletter Durchlauf mit korrekten
+  gekocht/100g-Werten; Basisrezept unverändert.
+- Phase 4 – Mealprep: Tara-Profile-UI, MHD-Berechnung, Batch-Aufteilung,
+  Inventar mit Countdowns, 🔴-Warnung. DoD: Chili einfrieren → 4 Dosen,
+  korrekte MHDs, "verbraucht" funktioniert.
+- Phase 5 – Pantry & Barcode: Pantry CRUD, Coverage-Matcher, OFF-Lookup mit
+  Cache, Scanner-Modal, Backup Export/Import, optionaler Passcode.
+  DoD: 🟢/🟡-Kategorisierung korrekt, Scan befüllt Zutat, Export→Import-Roundtrip.
+
+## 13. Arbeitsregeln für den Agenten
+
+1. Vor jeder Phase: kurzer Plan (max. 10 Bullet Points), dann umsetzen.
+2. Nach jeder Phase: Checks ausführen (Frontend: `npm run check` + Build;
+   Backend: `python -m pytest` bzw. Smoke-Tests), Fehler selbst fixen.
+3. Nach jeder Phase STOPPEN und berichten: Was wurde gebaut, wie manuell testen,
+   getroffene Annahmen.
+4. Git: initialisieren, ein Commit pro logischem Schritt (Conventional Commits).
+5. Keine neuen Dependencies ohne Begründung im Bericht.
+6. Keine Features außerhalb dieser SPEC. Keine Platzhalter-Funktionen.
+7. Formeln/Regeln aus Abschnitt 6 exakt implementieren (inkl. Schwellenwerte).
