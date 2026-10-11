@@ -1,0 +1,794 @@
+<script lang="ts">
+	/**
+	 * SPEC.md section 9.3 recipe editor: a single-page form (no wizard) with the
+	 * sticky macro bar, photo upload, base data, tag chips, ingredient rows with
+	 * unit toggle and the numbered step list. Used by both `/rezepte/neu` and
+	 * `/rezepte/[id]/bearbeiten`.
+	 */
+
+	import { onMount } from 'svelte';
+	import { goto } from '$app/navigation';
+	import {
+		Camera,
+		ChevronDown,
+		ChevronUp,
+		Clock,
+		Plus,
+		Trash2,
+		Upload
+	} from 'lucide-svelte';
+	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
+	import IngredientPicker from '$lib/components/IngredientPicker.svelte';
+	import IngredientModal from '$lib/components/IngredientModal.svelte';
+	import MacroBar from '$lib/components/MacroBar.svelte';
+	import RecipeImage from '$lib/components/RecipeImage.svelte';
+	import TagInput from '$lib/components/TagInput.svelte';
+	import {
+		ApiError,
+		createRecipe,
+		deleteRecipeImage,
+		getRecipe,
+		listIngredients,
+		updateRecipe,
+		uploadRecipeImageWithProgress
+	} from '$lib/api';
+	import { computeMacros, type MacroLine } from '$lib/macros';
+	import { pushToast } from '$lib/stores/ui';
+	import { firstDuration, findDurations } from '$lib/time';
+	import type {
+		Ingredient,
+		RecipeDetail,
+		RecipeIngredientWrite,
+		RecipeStepWrite,
+		RecipeWrite
+	} from '$lib/types';
+
+	interface Props {
+		/** Absent for a new recipe, set when editing an existing one. */
+		recipeId?: number;
+	}
+
+	let { recipeId }: Props = $props();
+
+	interface IngredientRow {
+		key: number;
+		ingredient: Ingredient | null;
+		amount_g: number;
+		/** "g" or "piece"; only switchable when the ingredient has a piece weight. */
+		unit: 'g' | 'piece';
+		pieces: number;
+		is_optional: boolean;
+	}
+
+	interface StepRow {
+		key: number;
+		text: string;
+		duration_seconds: number | null;
+	}
+
+	let catalog = $state<Ingredient[]>([]);
+	let loading = $state(true);
+	let loadError = $state<string | null>(null);
+	let saving = $state(false);
+
+	let title = $state('');
+	let description = $state('');
+	let servings = $state(2);
+	let tags = $state<string[]>([]);
+	let rows = $state<IngredientRow[]>([newRow()]);
+	let steps = $state<StepRow[]>([newStep()]);
+
+	/** Existing image (URL) plus a freshly picked file, if any. */
+	let imageUrl = $state<string | null>(null);
+	let pendingFile = $state<File | null>(null);
+	let pendingPreview = $state<string | null>(null);
+	let uploadProgress = $state(0);
+	let removeExistingImage = $state(false);
+
+	let modalRowKey = $state<number | null>(null);
+	let confirmCancel = $state(false);
+
+	let keyCounter = 0;
+	function nextKey(): number {
+		return ++keyCounter;
+	}
+
+	function newRow(): IngredientRow {
+		return { key: nextKey(), ingredient: null, amount_g: 100, unit: 'g', pieces: 1, is_optional: false };
+	}
+
+	function newStep(): StepRow {
+		return { key: nextKey(), text: '', duration_seconds: null };
+	}
+
+	onMount(async () => {
+		try {
+			catalog = await listIngredients();
+			if (recipeId !== undefined) {
+				const recipe = await getRecipe(recipeId);
+				applyRecipe(recipe);
+			}
+		} catch (caught) {
+			loadError = caught instanceof ApiError ? caught.message : 'Rezept konnte nicht geladen werden.';
+		} finally {
+			loading = false;
+		}
+	});
+
+	function applyRecipe(recipe: RecipeDetail) {
+		title = recipe.title;
+		description = recipe.description ?? '';
+		servings = recipe.servings;
+		tags = recipe.tags.map((tag) => tag.name);
+		imageUrl = recipe.image_url;
+		rows =
+			recipe.ingredients.length > 0
+				? recipe.ingredients.map((line) => ({
+						key: nextKey(),
+						ingredient: line.ingredient,
+						amount_g: line.amount_g,
+						unit: 'g' as const,
+						pieces: line.ingredient.piece_weight_g
+							? round1(line.amount_g / line.ingredient.piece_weight_g)
+							: 1,
+						is_optional: line.is_optional
+					}))
+				: [newRow()];
+		steps =
+			recipe.steps.length > 0
+				? recipe.steps.map((step) => ({
+						key: nextKey(),
+						text: step.text,
+						duration_seconds: step.duration_seconds
+					}))
+				: [newStep()];
+	}
+
+	function round1(value: number): number {
+		return Math.round(value * 10) / 10;
+	}
+
+	/* ------------------------------------------------- live macro bar (50 ms) */
+
+	// Reading `rows` through a function keeps this initial value from looking
+	// like a stale capture; the effect below keeps it in sync afterwards.
+	function initialRows(): IngredientRow[] {
+		return rows;
+	}
+
+	let debouncedRows = $state<IngredientRow[]>(initialRows());
+	let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+
+	$effect(() => {
+		const snapshot = rows;
+		if (debounceTimer) clearTimeout(debounceTimer);
+		// SPEC.md section 9.3: 50 ms debounce on every amount/ingredient change.
+		debounceTimer = setTimeout(() => {
+			debouncedRows = snapshot;
+		}, 50);
+		return () => {
+			if (debounceTimer) clearTimeout(debounceTimer);
+		};
+	});
+
+	const macroLines = $derived<MacroLine[]>(
+		debouncedRows
+			.filter((row): row is IngredientRow & { ingredient: Ingredient } => row.ingredient !== null)
+			.map((row) => ({ amount_g: effectiveAmount(row), ingredient: row.ingredient }))
+	);
+
+	const macros = $derived(computeMacros(macroLines, servings));
+
+	function effectiveAmount(row: IngredientRow): number {
+		if (row.unit === 'piece' && row.ingredient?.piece_weight_g) {
+			return row.pieces * row.ingredient.piece_weight_g;
+		}
+		return row.amount_g;
+	}
+
+	/* ------------------------------------------------------------ validation */
+
+	const valid = $derived(
+		title.trim().length > 0 &&
+			rows.some((row) => row.ingredient !== null && effectiveAmount(row) > 0)
+	);
+
+	/* -------------------------------------------------------- ingredient rows */
+
+	function addRow() {
+		rows = [...rows, newRow()];
+	}
+
+	function removeRow(key: number) {
+		rows = rows.filter((row) => row.key !== key);
+		if (rows.length === 0) rows = [newRow()];
+	}
+
+	function moveRow(index: number, direction: -1 | 1) {
+		const target = index + direction;
+		if (target < 0 || target >= rows.length) return;
+		const next = [...rows];
+		[next[index], next[target]] = [next[target], next[index]];
+		rows = next;
+	}
+
+	function selectIngredient(key: number, ingredient: Ingredient) {
+		const pieceWeight = ingredient.piece_weight_g;
+		rows = rows.map((row) =>
+			row.key === key
+				? {
+						...row,
+						ingredient,
+						unit: pieceWeight ? row.unit : 'g',
+						pieces: pieceWeight ? round1(row.amount_g / pieceWeight) : 1
+					}
+				: row
+		);
+	}
+
+	function setUnit(key: number, unit: 'g' | 'piece') {
+		rows = rows.map((row) => {
+			if (row.key !== key) return row;
+			const pieceWeight = row.ingredient?.piece_weight_g;
+			if (unit === 'piece' && pieceWeight) {
+				return { ...row, unit, pieces: round1(row.amount_g / pieceWeight) };
+			}
+			if (unit === 'g') {
+				return { ...row, unit: 'g', amount_g: Math.round(effectiveAmount(row)) };
+			}
+			return row;
+		});
+	}
+
+	function onIngredientCreated(ingredient: Ingredient) {
+		catalog = [...catalog, ingredient].sort((a, b) => a.name.localeCompare(b.name, 'de'));
+		if (modalRowKey !== null) selectIngredient(modalRowKey, ingredient);
+	}
+
+	/* ------------------------------------------------------------ step rows */
+
+	function addStep() {
+		steps = [...steps, newStep()];
+	}
+
+	function removeStep(key: number) {
+		steps = steps.filter((step) => step.key !== key);
+		if (steps.length === 0) steps = [newStep()];
+	}
+
+	function moveStep(index: number, direction: -1 | 1) {
+		const target = index + direction;
+		if (target < 0 || target >= steps.length) return;
+		const next = [...steps];
+		[next[index], next[target]] = [next[target], next[index]];
+		steps = next;
+	}
+
+	function autoResize(event: Event) {
+		const el = event.currentTarget as HTMLTextAreaElement;
+		el.style.height = 'auto';
+		el.style.height = `${el.scrollHeight}px`;
+	}
+
+	/* ----------------------------------------------------------------- photo */
+
+	function pickFile(event: Event) {
+		const input = event.currentTarget as HTMLInputElement;
+		const file = input.files?.[0];
+		if (!file) return;
+		if (file.size > 10 * 1024 * 1024) {
+			pushToast('Das Bild darf höchstens 10 MB groß sein.', 'error');
+			input.value = '';
+			return;
+		}
+		pendingFile = file;
+		pendingPreview = URL.createObjectURL(file);
+		removeExistingImage = false;
+		imageUrl = null;
+	}
+
+	function dropImage() {
+		pendingFile = null;
+		if (pendingPreview) URL.revokeObjectURL(pendingPreview);
+		pendingPreview = null;
+		imageUrl = null;
+		removeExistingImage = true;
+	}
+
+	/* ------------------------------------------------------------------ save */
+
+	async function save() {
+		if (!valid || saving) return;
+		saving = true;
+		try {
+			const payload: RecipeWrite = {
+				title: title.trim(),
+				description: description.trim() ? description.trim() : null,
+				servings: Math.max(1, Math.floor(servings)),
+				tags,
+				ingredients: rows
+					.filter((row) => row.ingredient !== null && effectiveAmount(row) > 0)
+					.map<RecipeIngredientWrite>((row) => ({
+						ingredient_id: (row.ingredient as Ingredient).id,
+						amount_g: Math.round(effectiveAmount(row)),
+						is_optional: row.is_optional
+					})),
+				steps: steps
+					.filter((step) => step.text.trim().length > 0)
+					.map<RecipeStepWrite>((step) => ({
+						text: step.text.trim(),
+						duration_seconds: step.duration_seconds
+					}))
+			};
+
+			const saved =
+				recipeId === undefined
+					? await createRecipe(payload)
+					: await updateRecipe(recipeId, payload);
+
+			let finalImageUrl = saved.image_url;
+			if (removeExistingImage && saved.image_url) {
+				const cleaned = await deleteRecipeImage(saved.id);
+				finalImageUrl = cleaned.image_url;
+			}
+			if (pendingFile) {
+				const uploaded = await uploadRecipeImageWithProgress(saved.id, pendingFile, (percent) => {
+					uploadProgress = percent;
+				});
+				finalImageUrl = uploaded.image_url;
+			}
+
+			const detected = [
+				saved.auto_protein_source ? `Proteinquelle ${saved.auto_protein_source}` : null,
+				saved.auto_carb_base ? `Basis ${saved.auto_carb_base}` : null
+			]
+				.filter((value): value is string => value !== null)
+				.join(', ');
+			// SPEC.md section 9.3: toast after saving, naming what was detected.
+			pushToast(
+				detected ? `Gespeichert. Erkannt: ${detected}.` : 'Gespeichert.',
+				'success'
+			);
+			void finalImageUrl;
+			await goto(`/rezepte/${saved.id}`);
+		} catch (caught) {
+			pushToast(caught instanceof ApiError ? caught.message : 'Speichern fehlgeschlagen.', 'error');
+		} finally {
+			saving = false;
+		}
+	}
+</script>
+
+{#if loading}
+	<div class="animate-pulse space-y-3">
+		<div class="h-12 rounded-2xl bg-zinc-200 dark:bg-zinc-800"></div>
+		<div class="h-40 rounded-2xl bg-zinc-200 dark:bg-zinc-800"></div>
+	</div>
+{:else if loadError}
+	<div class="rounded-xl border border-dashed border-zinc-300 px-6 py-12 text-center dark:border-zinc-700">
+		<p class="font-medium">{loadError}</p>
+	</div>
+{:else}
+	<form
+		onsubmit={(event) => {
+			event.preventDefault();
+			void save();
+		}}
+		class="pb-24"
+	>
+		<!-- SPEC.md section 9.3: the sticky macro bar sits right under the header. -->
+		<MacroBar {macros} {servings} />
+
+		<h1 class="mb-4 text-xl font-semibold">
+			{recipeId === undefined ? 'Neues Rezept' : 'Rezept bearbeiten'}
+		</h1>
+
+		<!-- Section: photo (SPEC.md section 9.3). -->
+		<section class="mb-5 rounded-2xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900">
+			<h2 class="mb-3 font-semibold">Foto</h2>
+			<div class="overflow-hidden rounded-xl">
+				<RecipeImage title={title || 'Neues Rezept'} imageUrl={pendingPreview ?? imageUrl} />
+			</div>
+			<div class="mt-3 flex flex-wrap gap-2">
+				<label
+					class="flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg border border-zinc-300 px-3 py-2 text-sm font-medium hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
+				>
+					{#if pendingPreview || imageUrl}
+						<Camera size={16} aria-hidden="true" />
+						Ersetzen
+					{:else}
+						<Upload size={16} aria-hidden="true" />
+						Bild wählen
+					{/if}
+					<input
+						type="file"
+						accept="image/jpeg,image/png,image/webp"
+						class="sr-only"
+						onchange={pickFile}
+					/>
+				</label>
+				{#if pendingPreview || imageUrl}
+					<button
+						type="button"
+						class="flex min-h-[44px] items-center gap-2 rounded-lg border border-zinc-300 px-3 py-2 text-sm font-medium text-red-600 hover:bg-red-50 dark:border-zinc-700 dark:hover:bg-red-950/40"
+						onclick={dropImage}
+					>
+						<Trash2 size={16} aria-hidden="true" />
+						Entfernen
+					</button>
+				{/if}
+			</div>
+			{#if uploadProgress > 0 && uploadProgress < 100 && saving}
+				<div class="mt-3">
+					<div class="h-2 w-full overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800">
+						<div class="h-full bg-amber-600 transition-all" style="width: {uploadProgress}%"></div>
+					</div>
+					<p class="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+						Wird als WebP optimiert … ({uploadProgress} %)
+					</p>
+				</div>
+			{:else}
+				<p class="mt-2 text-xs text-zinc-500 dark:text-zinc-400">
+					Wird als WebP optimiert (max. 1200 px). JPEG, PNG oder WebP bis 10 MB.
+				</p>
+			{/if}
+		</section>
+
+		<!-- Section: base data (SPEC.md section 9.3). -->
+		<section class="mb-5 space-y-3 rounded-2xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900">
+			<h2 class="font-semibold">Basis</h2>
+			<label class="block text-xs font-medium text-zinc-500 dark:text-zinc-400">
+				Titel *
+				<input
+					type="text"
+					bind:value={title}
+					required
+					maxlength="200"
+					placeholder="z. B. Hähnchen-Reis-Bowl"
+					class="mt-1 min-h-[44px] w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-base dark:border-zinc-700 dark:bg-zinc-900"
+				/>
+			</label>
+			<label class="block text-xs font-medium text-zinc-500 dark:text-zinc-400">
+				Beschreibung
+				<textarea
+					bind:value={description}
+					rows="2"
+					placeholder="Kurze Beschreibung"
+					class="mt-1 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-base dark:border-zinc-700 dark:bg-zinc-900"
+				></textarea>
+			</label>
+			<label class="block text-xs font-medium text-zinc-500 dark:text-zinc-400">
+				Portionen *
+				<div class="mt-1 flex items-center gap-2">
+					<button
+						type="button"
+						class="flex size-11 items-center justify-center rounded-lg border border-zinc-300 disabled:opacity-40 dark:border-zinc-700"
+						aria-label="Eine Portion weniger"
+						disabled={servings <= 1}
+						onclick={() => (servings = Math.max(1, servings - 1))}
+					>
+						<ChevronDown size={18} aria-hidden="true" />
+					</button>
+					<input
+						type="number"
+						min="1"
+						max="100"
+						bind:value={servings}
+						class="min-h-[44px] w-20 rounded-lg border border-zinc-300 bg-white px-3 py-2 text-center text-base dark:border-zinc-700 dark:bg-zinc-900"
+					/>
+					<button
+						type="button"
+						class="flex size-11 items-center justify-center rounded-lg border border-zinc-300 dark:border-zinc-700"
+						aria-label="Eine Portion mehr"
+						onclick={() => (servings = Math.min(100, servings + 1))}
+					>
+						<ChevronUp size={18} aria-hidden="true" />
+					</button>
+				</div>
+			</label>
+		</section>
+
+		<!-- Section: tags (SPEC.md section 9.3). -->
+		<section class="mb-5 rounded-2xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900">
+			<h2 class="mb-3 font-semibold">Tags</h2>
+			<TagInput value={tags} onchange={(next) => (tags = next)} />
+		</section>
+
+		<!-- Section: ingredients (SPEC.md section 9.3). -->
+		<section class="mb-5 rounded-2xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900">
+			<h2 class="mb-3 font-semibold">Zutaten *</h2>
+			<ul class="space-y-3">
+				{#each rows as row, index (row.key)}
+					<li class="rounded-xl border border-zinc-200 p-3 dark:border-zinc-800">
+						<div class="flex items-start gap-2">
+							<div class="min-w-0 flex-1">
+								<IngredientPicker
+									ingredients={catalog}
+									selected={row.ingredient}
+									onselect={(ingredient) => selectIngredient(row.key, ingredient)}
+									oncreate={() => (modalRowKey = row.key)}
+								/>
+							</div>
+							<div class="flex shrink-0 flex-col">
+								<button
+									type="button"
+									class="flex size-11 items-center justify-center rounded-lg hover:bg-zinc-100 disabled:opacity-30 dark:hover:bg-zinc-800"
+									aria-label="Zutat nach oben"
+									disabled={index === 0}
+									onclick={() => moveRow(index, -1)}
+								>
+									<ChevronUp size={16} aria-hidden="true" />
+								</button>
+								<button
+									type="button"
+									class="flex size-11 items-center justify-center rounded-lg hover:bg-zinc-100 disabled:opacity-30 dark:hover:bg-zinc-800"
+									aria-label="Zutat nach unten"
+									disabled={index === rows.length - 1}
+									onclick={() => moveRow(index, 1)}
+								>
+									<ChevronDown size={16} aria-hidden="true" />
+								</button>
+							</div>
+							<button
+								type="button"
+								class="flex size-11 shrink-0 items-center justify-center rounded-lg text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40"
+								aria-label="Zutat entfernen"
+								onclick={() => removeRow(row.key)}
+							>
+								<Trash2 size={16} aria-hidden="true" />
+							</button>
+						</div>
+
+						<div class="mt-3 flex flex-wrap items-end gap-3">
+							{#if row.unit === 'piece' && row.ingredient?.piece_weight_g}
+								<label class="text-xs font-medium text-zinc-500 dark:text-zinc-400">
+									Stück
+									<input
+										type="number"
+										min="0.1"
+										step="0.5"
+										bind:value={row.pieces}
+										class="mt-1 min-h-[44px] w-24 rounded-lg border border-zinc-300 bg-white px-3 py-2 text-base dark:border-zinc-700 dark:bg-zinc-900"
+									/>
+								</label>
+							{:else}
+								<label class="text-xs font-medium text-zinc-500 dark:text-zinc-400">
+									Menge (g)
+									<input
+										type="number"
+										min="1"
+										step="1"
+										bind:value={row.amount_g}
+										class="mt-1 min-h-[44px] w-24 rounded-lg border border-zinc-300 bg-white px-3 py-2 text-base dark:border-zinc-700 dark:bg-zinc-900"
+									/>
+								</label>
+							{/if}
+
+							{#if row.ingredient?.piece_weight_g}
+								<!-- SPEC.md section 9.3: unit toggle only with a piece weight. -->
+								<div class="flex rounded-lg border border-zinc-300 dark:border-zinc-700">
+									<button
+										type="button"
+										aria-pressed={row.unit === 'g'}
+										class="min-h-[44px] rounded-l-lg px-3 py-2 text-sm font-medium {row.unit === 'g'
+											? 'bg-amber-600 text-white'
+											: 'hover:bg-zinc-100 dark:hover:bg-zinc-800'}"
+										onclick={() => setUnit(row.key, 'g')}
+									>
+										g
+									</button>
+									<button
+										type="button"
+										aria-pressed={row.unit === 'piece'}
+										class="min-h-[44px] rounded-r-lg px-3 py-2 text-sm font-medium {row.unit === 'piece'
+											? 'bg-amber-600 text-white'
+											: 'hover:bg-zinc-100 dark:hover:bg-zinc-800'}"
+										onclick={() => setUnit(row.key, 'piece')}
+									>
+										Stück
+									</button>
+								</div>
+								<span class="pb-2 text-xs text-zinc-500 dark:text-zinc-400">
+									× {row.pieces} ({Math.round(effectiveAmount(row))} g)
+								</span>
+							{/if}
+
+							<!-- SPEC.md section 9.3: optional switch. -->
+							<label class="ml-auto flex min-h-[44px] items-center gap-2 text-sm font-medium">
+								<input
+									type="checkbox"
+									class="size-5 accent-amber-600"
+									checked={row.is_optional}
+									onchange={(event) => {
+										const checked = (event.currentTarget as HTMLInputElement).checked;
+										rows = rows.map((item) =>
+											item.key === row.key ? { ...item, is_optional: checked } : item
+										);
+									}}
+								/>
+								(optional)
+							</label>
+						</div>
+					</li>
+				{/each}
+			</ul>
+			<button
+				type="button"
+				class="mt-3 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-dashed border-zinc-300 px-3 py-2 font-medium text-amber-700 hover:bg-amber-50 dark:border-zinc-700 dark:text-amber-400 dark:hover:bg-amber-950/40"
+				onclick={addRow}
+			>
+				<Plus size={16} aria-hidden="true" />
+				Zutat hinzufügen
+			</button>
+		</section>
+
+		<!-- Section: steps (SPEC.md section 9.3). -->
+		<section class="mb-5 rounded-2xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900">
+			<h2 class="mb-3 font-semibold">Schritte</h2>
+			<ul class="space-y-3">
+				{#each steps as step, index (step.key)}
+					<li class="rounded-xl border border-zinc-200 p-3 dark:border-zinc-800">
+						<div class="flex items-start gap-2">
+							<span class="mt-1 flex size-7 shrink-0 items-center justify-center rounded-full bg-amber-600 text-sm font-semibold text-white">
+								{index + 1}
+							</span>
+							<textarea
+								bind:value={step.text}
+								oninput={autoResize}
+								rows="2"
+								placeholder="Schrittbeschreibung, z. B. „12 Minuten köcheln lassen“"
+								class="min-h-[44px] w-full resize-none overflow-hidden rounded-lg border border-zinc-300 bg-white px-3 py-2 text-base dark:border-zinc-700 dark:bg-zinc-900"
+							></textarea>
+							<div class="flex shrink-0 flex-col">
+								<button
+									type="button"
+									class="flex size-11 items-center justify-center rounded-lg hover:bg-zinc-100 disabled:opacity-30 dark:hover:bg-zinc-800"
+									aria-label="Schritt nach oben"
+									disabled={index === 0}
+									onclick={() => moveStep(index, -1)}
+								>
+									<ChevronUp size={16} aria-hidden="true" />
+								</button>
+								<button
+									type="button"
+									class="flex size-11 items-center justify-center rounded-lg hover:bg-zinc-100 disabled:opacity-30 dark:hover:bg-zinc-800"
+									aria-label="Schritt nach unten"
+									disabled={index === steps.length - 1}
+									onclick={() => moveStep(index, 1)}
+								>
+									<ChevronDown size={16} aria-hidden="true" />
+								</button>
+								<button
+									type="button"
+									class="flex size-11 items-center justify-center rounded-lg text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40"
+									aria-label="Schritt entfernen"
+									onclick={() => removeStep(step.key)}
+								>
+									<Trash2 size={16} aria-hidden="true" />
+								</button>
+							</div>
+						</div>
+
+						<!-- Recognised durations preview (SPEC.md section 9.3). -->
+						{#if findDurations(step.text).length > 0}
+							<ul class="mt-2 ml-9 flex flex-wrap gap-1.5">
+								{#each findDurations(step.text) as duration, durationIndex (duration.index + '-' + durationIndex)}
+									<li class="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2.5 py-1 text-xs font-medium text-amber-800 dark:text-amber-300">
+										<Clock size={12} aria-hidden="true" />
+										⏱ {duration.label}
+									</li>
+								{/each}
+							</ul>
+						{/if}
+
+						<label class="mt-2 ml-9 flex items-center gap-2 text-xs font-medium text-zinc-500 dark:text-zinc-400">
+							Dauer (Minuten, optional)
+							<input
+								type="number"
+								min="0.1"
+								max="1440"
+								step="0.5"
+								value={step.duration_seconds === null ? '' : round1(step.duration_seconds / 60)}
+								oninput={(event) => {
+									const raw = (event.currentTarget as HTMLInputElement).value;
+									const minutes = raw === '' ? null : Number(raw.replace(',', '.'));
+									steps = steps.map((item) =>
+										item.key === step.key
+											? {
+													...item,
+													duration_seconds:
+														minutes === null || !Number.isFinite(minutes) || minutes <= 0
+															? null
+															: Math.round(minutes * 60)
+												}
+											: item
+									);
+								}}
+								class="min-h-[44px] w-24 rounded-lg border border-zinc-300 bg-white px-3 py-2 text-base dark:border-zinc-700 dark:bg-zinc-900"
+							/>
+							<button
+								type="button"
+								class="min-h-[44px] rounded-lg border border-zinc-300 px-3 py-2 font-medium hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
+								onclick={() => {
+									// Pre-fill from the first recognised time expression.
+									const detected = firstDuration(step.text);
+									if (!detected) return;
+									steps = steps.map((item) =>
+										item.key === step.key
+											? { ...item, duration_seconds: detected.seconds }
+											: item
+									);
+								}}
+							>
+								Aus Text übernehmen
+							</button>
+						</label>
+					</li>
+				{/each}
+			</ul>
+			<button
+				type="button"
+				class="mt-3 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-dashed border-zinc-300 px-3 py-2 font-medium text-amber-700 hover:bg-amber-50 dark:border-zinc-700 dark:text-amber-400 dark:hover:bg-amber-950/40"
+				onclick={addStep}
+			>
+				<Plus size={16} aria-hidden="true" />
+				Schritt
+			</button>
+		</section>
+
+		<!-- Sticky footer (SPEC.md section 9.3): save is disabled without a title
+		     and at least one ingredient (section 8). -->
+		<div
+			class="fixed inset-x-0 bottom-16 z-40 border-t border-zinc-200 bg-white/95 px-4 py-3 backdrop-blur md:bottom-0 md:pl-60 dark:border-zinc-800 dark:bg-zinc-950/95"
+		>
+			<div class="mx-auto flex max-w-2xl items-center gap-3">
+			{#if !valid}
+				<p class="flex-1 text-xs text-zinc-500 dark:text-zinc-400">
+					{#if title.trim().length === 0}
+						Titel fehlt.
+					{:else}
+						Mindestens eine Zutat mit Menge nötig.
+					{/if}
+				</p>
+			{:else}
+				<p class="flex-1 text-xs text-zinc-500 dark:text-zinc-400">
+					{rows.filter((row) => row.ingredient).length} Zutaten · {servings} Portionen
+				</p>
+			{/if}
+				<button
+					type="button"
+					class="min-h-[44px] rounded-xl border border-zinc-300 px-4 py-2.5 font-medium hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
+					onclick={() => (confirmCancel = true)}
+				>
+					Abbrechen
+				</button>
+				<button
+					type="submit"
+					disabled={!valid || saving}
+					class="min-h-[44px] rounded-xl bg-amber-600 px-5 py-2.5 font-semibold text-white disabled:opacity-50"
+				>
+					{saving ? 'Speichert …' : 'Speichern'}
+				</button>
+			</div>
+		</div>
+	</form>
+{/if}
+
+<IngredientModal
+	open={modalRowKey !== null}
+	onsaved={onIngredientCreated}
+	onclose={() => (modalRowKey = null)}
+/>
+
+<ConfirmDialog
+	open={confirmCancel}
+	title="Bearbeitung verwerfen?"
+	message="Nicht gespeicherte Änderungen gehen verloren."
+	confirmLabel="Verwerfen"
+	cancelLabel="Weiter bearbeiten"
+	onconfirm={() => {
+		confirmCancel = false;
+		void goto(recipeId === undefined ? '/' : `/rezepte/${recipeId}`);
+	}}
+	oncancel={() => (confirmCancel = false)}
+/>

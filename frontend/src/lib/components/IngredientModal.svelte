@@ -1,0 +1,146 @@
+<script lang="ts">
+	import { X } from 'lucide-svelte';
+	import IngredientForm from '$lib/components/IngredientForm.svelte';
+	import { ApiError, createIngredient, updateIngredient } from '$lib/api';
+	import { pushToast } from '$lib/stores/ui';
+	import type { Ingredient, IngredientWrite } from '$lib/types';
+
+	// Shared create/edit dialog for the ingredients screen (SPEC.md section 9.8)
+	// and the editor's "+ Neue Zutat anlegen" option (SPEC.md section 9.3).
+	// Pass `ingredient` to edit; leave it null to create.
+	interface Props {
+		open: boolean;
+		ingredient?: Ingredient | null;
+		/** Pre-fills the name field on create (e.g. a barcode result, phase 5). */
+		initialName?: string;
+		onsaved: (ingredient: Ingredient) => void;
+		onclose: () => void;
+	}
+
+	let { open, ingredient = null, initialName = '', onsaved, onclose }: Props = $props();
+
+	let form = $state<IngredientWrite>(blank());
+	let saving = $state(false);
+	let error = $state<string | null>(null);
+
+	function blank(name = ''): IngredientWrite {
+		return {
+			name,
+			kcal_per_100g: 0,
+			protein_per_100g: 0,
+			carbs_per_100g: 0,
+			fat_per_100g: 0,
+			piece_weight_g: null,
+			shelf_life_fridge_days: null,
+			shelf_life_freezer_months: null,
+			freezer_suitability: null,
+			is_staple: false,
+			is_carb_base: false,
+			barcode: null
+		};
+	}
+
+	// Reset on each open so a previous draft never leaks into the next edit.
+	$effect(() => {
+		if (!open) return;
+		form = ingredient
+			? {
+					name: ingredient.name,
+					kcal_per_100g: ingredient.kcal_per_100g,
+					protein_per_100g: ingredient.protein_per_100g,
+					carbs_per_100g: ingredient.carbs_per_100g,
+					fat_per_100g: ingredient.fat_per_100g,
+					piece_weight_g: ingredient.piece_weight_g,
+					shelf_life_fridge_days: ingredient.shelf_life_fridge_days,
+					shelf_life_freezer_months: ingredient.shelf_life_freezer_months,
+					freezer_suitability: ingredient.freezer_suitability,
+					is_staple: ingredient.is_staple,
+					is_carb_base: ingredient.is_carb_base,
+					barcode: ingredient.barcode
+				}
+			: blank(initialName);
+		error = null;
+	});
+
+	const valid = $derived(form.name.trim().length > 0);
+	const editing = $derived(ingredient !== null);
+
+	async function submit(event: SubmitEvent) {
+		event.preventDefault();
+		if (!valid || saving) return;
+		saving = true;
+		error = null;
+		try {
+			const cleaned: IngredientWrite = { ...form, name: form.name.trim() };
+			const saved = ingredient
+				? await updateIngredient(ingredient.id, cleaned)
+				: await createIngredient(cleaned);
+			pushToast(`Zutat „${saved.name}“ ${editing ? 'aktualisiert' : 'angelegt'}.`, 'success');
+			onsaved(saved);
+			onclose();
+		} catch (caught) {
+			// A 409 means the name is already taken (case-insensitive).
+			error = caught instanceof ApiError ? caught.message : 'Speichern fehlgeschlagen.';
+		} finally {
+			saving = false;
+		}
+	}
+</script>
+
+{#if open}
+	<div
+		class="fixed inset-0 z-70 flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-4"
+		role="presentation"
+		onclick={(event) => {
+			if (event.target === event.currentTarget) onclose();
+		}}
+	>
+		<div
+			class="max-h-[92dvh] w-full max-w-lg overflow-y-auto rounded-t-2xl bg-white p-5 shadow-xl sm:rounded-2xl dark:bg-zinc-900"
+			role="dialog"
+			aria-modal="true"
+			aria-labelledby="ingredient-modal-title"
+		>
+			<div class="mb-4 flex items-center justify-between gap-2">
+				<h2 id="ingredient-modal-title" class="text-lg font-semibold">
+					{editing ? 'Zutat bearbeiten' : 'Neue Zutat'}
+				</h2>
+				<button
+					type="button"
+					class="flex size-11 items-center justify-center rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800"
+					aria-label="Dialog schließen"
+					onclick={onclose}
+				>
+					<X size={18} aria-hidden="true" />
+				</button>
+			</div>
+
+			<form onsubmit={submit} class="space-y-4">
+				<IngredientForm value={form} onchange={(next) => (form = next)} />
+
+				{#if error}
+					<p class="rounded-lg bg-red-50 px-3 py-2 text-sm font-medium text-red-700 dark:bg-red-950/50 dark:text-red-300">
+						{error}
+					</p>
+				{/if}
+
+				<div class="flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:justify-end">
+					<button
+						type="button"
+						class="rounded-lg border border-zinc-300 px-4 py-2.5 font-medium hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
+						onclick={onclose}
+					>
+						Abbrechen
+					</button>
+					<button
+						type="submit"
+						disabled={!valid || saving}
+						class="rounded-lg bg-amber-600 px-4 py-2.5 font-medium text-white disabled:opacity-50"
+					>
+						{saving ? 'Speichert …' : editing ? 'Speichern' : 'Zutat anlegen'}
+					</button>
+				</div>
+			</form>
+		</div>
+	</div>
+{/if}
