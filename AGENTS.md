@@ -6,14 +6,16 @@ inventory, and pantry matching. Single household, single tenant.
 
 ## Project
 
-- **Status: Phase 4 (mealprep) complete.** Phase 1 (recipe core: data model,
-  seed, ingredient management, recipe editor, overview/detail, auto taxonomy,
-  scaling), phase 2 (regex time detection, timer chips, global timer dock, sleep
-  resilience, sound + vibration), phase 3 (cook sessions with snapshot
-  isolation, overrides, completion with tare + shrinkage, plate calculator) and
-  phase 4 (tare-profile CRUD, MHD from the weakest ingredient, container split,
-  freezer inventory with countdowns, 🔴 freezer warning) exist and are tested.
-  Phase 5 (pantry + barcode, SPEC §12) is not built.
+- **Status: Phase 5 (Vorrat & Barcode) complete.** Phase 1 (recipe core: data
+  model, seed, ingredient management, recipe editor, overview/detail, auto
+  taxonomy, scaling), phase 2 (regex time detection, timer chips, global timer
+  dock, sleep resilience, sound + vibration), phase 3 (cook sessions with
+  snapshot isolation, overrides, completion with tare + shrinkage, plate
+  calculator), phase 4 (tare-profile CRUD, MHD from the weakest ingredient,
+  container split, freezer inventory with countdowns, 🔴 freezer warning) and
+  phase 5 (pantry CRUD, coverage matcher, Open Food Facts lookup with a 90 day
+  cache, native barcode scanner, JSON backup export/import, optional passcode)
+  exist and are tested. All phases of SPEC.md section 12 are done.
 - `SPEC.md` is the **single source of truth** ("verbindlich"). Build nothing
   that is not in it. On ambiguity: assume, mark the code `// TODO(ANNahme): …`
   (keep that exact spelling so assumptions stay greppable), and list it in the
@@ -134,8 +136,28 @@ Layout fixed by SPEC §3. What exists today:
   "Einräumen" | "Inventar" tabs, and the tare-profile CRUD in
   `/einstellungen`. The `/mealprep` nav slot is live; `/rezepte/[id]`
   (`?recipe=`) and a completed `/kochen/[sessionId]` (`?session=`) link into it.
-- Still to create in later phases: the pantry/barcode routers and the `/vorrat`
-  route (phase 5).
+- **Phase 5 added (backend):** `models.py` gained `PantryItem` (ingredient_id
+  unique — the pantry is a set, not a log) and `BarcodeCache` (barcode as the
+  primary key, `raw_json` kept verbatim); new `services/coverage.py` (pure §6.6
+  maths — staples/optionals leave both numerator *and* denominator, 🟢 100 % /
+  🟡 1–2 missing / ⚪ ≥ 60 %, hidden below) and `services/off.py` (OFF v2
+  `?fields=product_name,nutriments`, 5 s timeout, 1 req/s throttle,
+  `KitchenForge/1.0 (self-hosted, private use)` User-Agent, 90 day cache TTL with
+  the stale row as the §8 offline fallback); new routers `pantry.py` (list /
+  upsert (POST, TODO(ANNahme) — §7 lists no PATCH) / delete / `/pantry/match`),
+  `barcode.py` (cache → OFF, else the §6.7 "nicht gefunden / offline" 404),
+  `backup.py` (`/export` download + `/import` replacing the whole DB in one
+  transaction, reporting `missing_images`) and `auth.py` (`/auth/status|login|
+  logout` plus `PasscodeMiddleware` guarding `/api`; the cookie is an HMAC of
+  the passcode, never the passcode).
+- **Phase 5 added (frontend):** `lib/barcode.ts` (native `BarcodeDetector`
+  support check + code normalisation — no ZXing), `lib/stores/pantry.ts`,
+  `components/BarcodeScannerModal.svelte` (§9.8 fullscreen camera, vibration,
+  "Gefunden"/"Übernehmen"/"Erneut scannen"/"Manuell anlegen"), the `/vorrat`
+  route with the "Vorrat" | "Was kann ich kochen?" tabs, the scanner button in
+  `/zutaten` (hidden with a hint where `BarcodeDetector` is unavailable), the
+  real Export/Import in `/einstellungen` and the `/login` screen with the
+  layout's auth guard. The `/vorrat` nav slot is now live.
 
 ## Conventions
 
@@ -190,4 +212,5 @@ Layout fixed by SPEC §3. What exists today:
 - `lucide-svelte@1.0.1` is deprecated upstream in favour of `@lucide/svelte`;
   it is kept because SPEC §2 names it. Flagged as a future swap.
 - Auth is optional and minimal: only when `KITCHENFORGE_PASSCODE` is set
-  (HttpOnly cookie, 30 days). No user management, and it is not implemented yet.
+  (HttpOnly cookie, 30 days, value is an HMAC of the passcode). No user
+  management. Implemented in phase 5 (`routers/auth.py` + `PasscodeMiddleware`).

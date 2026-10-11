@@ -15,7 +15,7 @@ Kommentare sind Englisch.
 ## Aktueller Stand
 
 **Phase 0 (Scaffold), Phase 1 (Rezept-Kern), Phase 2 (Timer), Phase 3
-(Kochmodus) und Phase 4 (Mealprep) umgesetzt.**
+(Kochmodus), Phase 4 (Mealprep) und Phase 5 (Vorrat & Barcode) umgesetzt.**
 Enthalten: FastAPI-Grundgerüst mit `/api/health`, SQLite mit WAL-Modus,
 SvelteKit + Tailwind + PWA-Setup, Multi-Stage-Dockerfile und Compose-Datei,
 Rezept-Datenmodell mit Seed, Zutatenverwaltung, kompletter Rezept-Editor,
@@ -23,12 +23,13 @@ Rezept-Datenmodell mit Seed, Zutatenverwaltung, kompletter Rezept-Editor,
 Timer-Dock (Zeit-Erkennung per Regex, Sleep-Resilience, Ton + Vibration), der
 Kochmodus (Sessions als Snapshot des Rezepts, Ist-Mengen-Overrides,
 Fertigstellung mit Tara und Schrumpfung, Nährwerte pro 100 g gekocht und
-Teller-Rechner) sowie das Mealprep: Tara-Profil-CRUD in den Einstellungen,
-MHD-Berechnung nach dem schwächsten Glied (Kühlschrank/TK inkl.
-`relativedelta`-Monaten), Aufteilung eines Gerichts auf Vorratsdosen mit
-Live-Restmenge und 🔴-Einfrier-Warnung, das Inventar mit Farb-Countdown und
-den Aktionen „Verbraucht" und „Löschen".
-Pantry und Barcode folgen in Phase 5 gemäß `SPEC.md` Abschnitt 12.
+Teller-Rechner), das Mealprep (Tara-Profil-CRUD in den Einstellungen,
+MHD-Berechnung nach dem schwächsten Glied, Aufteilung eines Gerichts auf
+Vorratsdosen mit 🔴-Einfrier-Warnung, Inventar mit Farb-Countdown) sowie der
+Vorrat: Pantry-CRUD mit Coverage-Matcher (🟢/🟡/⚪, SPEC.md Abschnitt 6.6),
+Open-Food-Facts-Lookup mit 90-Tage-SQLite-Cache, nativer Barcode-Scanner
+(`BarcodeDetector`, ohne ZXing), JSON-Backup mit Export→Import-Roundtrip und
+der optionale Passcode-Login (SPEC.md Abschnitt 10).
 
 ## Starten mit Docker (empfohlen)
 
