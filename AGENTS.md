@@ -6,8 +6,9 @@ inventory, and pantry matching. Single household, single tenant.
 
 ## Project
 
-- **Status: Phase 0 (scaffold) complete.** Backend, frontend, PWA and container
-  setup exist; no business logic yet. Phases 1–5 (SPEC §12) are not built.
+- **Status: Phase 1 (recipe core) complete.** Data model, seed, ingredient
+  management, the full recipe editor, overview/detail, auto taxonomy and scaling
+  exist and are tested. Phases 2–5 (SPEC §12) are not built.
 - `SPEC.md` is the **single source of truth** ("verbindlich"). Build nothing
   that is not in it. On ambiguity: assume, mark the code `// TODO(ANNahme): …`
   (keep that exact spelling so assumptions stay greppable), and list it in the
@@ -59,11 +60,24 @@ Layout fixed by SPEC §3. What exists today:
   `@tailwindcss/vite` (no `tailwind.config.js` — tokens live in `app.css`),
   `@vite-pwa/sveltekit` for the manifest + Workbox service worker.
 - `frontend/src/lib/components/BottomNav.svelte` — the 5-slot nav (FAB in the
-  centre); `src/routes/+page.svelte` — the §9.1 empty state.
+  centre); `src/routes/+page.svelte` — the §9.1 overview.
 - `Dockerfile` — multi-stage: `node:22-slim` builds the frontend,
   `python:3.12-slim` is the runtime; runs as non-root uid 10001.
-- Still to create in later phases: `models.py`, `schemas.py`, `routers/`,
-  `services/`, `seed.py`, `src/lib/stores/`, and the remaining routes.
+- **Phase 1 added (backend):** `models.py` (Ingredient, Tag, RecipeTag, Recipe,
+  RecipeIngredient, RecipeStep, ContainerProfile), `schemas.py`, `services/`
+  (`macros.py`, `taxonomy.py`, `images.py`), `routers/` (`ingredients.py`,
+  `recipes.py`, `tags.py`), `seed.py` (idempotent; 77 ingredients, 3 recipes,
+  4 profiles). `main.py` gained `SpaStaticFiles`, a `StaticFiles` subclass that
+  serves `index.html` for unknown non-API paths so deep links survive a hard
+  reload and the PWA install.
+- **Phase 1 added (frontend):** `lib/{types,api,macros,time}.ts`, `lib/stores/ui.ts`,
+  components (`ToastHost`, `MacroChips`, `MacroBar`, `RecipeImage`,
+  `RecipeCard`, `ConfirmDialog`, `TagInput`, `IngredientPicker`, `IngredientForm`,
+  `IngredientModal`, `RecipeEditor`), routes `/` (overview), `/rezepte/neu`,
+  `/rezepte/[id]`, `/rezepte/[id]/bearbeiten`, `/zutaten`, `/einstellungen`,
+  `+error.svelte`.
+- Still to create in later phases: the timer/cook/mealprep/pantry/barcode
+  routers, `src/lib/stores/timer.ts`, and the `/vorrat` and `/mealprep` routes.
 
 ## Conventions
 
