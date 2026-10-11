@@ -22,19 +22,26 @@ inventory, and pantry matching. Single household, single tenant.
 
 ## Commands
 
-Windows dev machine; **the shell PATH resets between tool calls**, so prepend
-node and call the venv python explicitly.
+Windows dev machine with **Git Bash** and a working WSL2 + Docker Desktop.
+**The shell PATH resets between tool calls**, so prepend node and call the venv
+python explicitly.
 
 - Backend tests: `Set-Location backend; & ..\.venv\Scripts\python.exe -m pytest -q`
 - Backend dev server: `Set-Location backend; & ..\.venv\Scripts\python.exe -m uvicorn app.main:app --reload`
 - Frontend check: `$env:PATH = "C:\Program Files\nodejs;" + $env:PATH; Set-Location frontend; & npm.cmd run check`
 - Frontend build: same prefix, `& npm.cmd run build`
-- Full stack: `docker compose up --build` — **currently blocked, see Notes**
+- Full stack: `docker compose up --build` (container listens on port 8000)
 - Validate compose without a daemon: `docker compose config`
 
 Use `npm.cmd`, not `npm`: the `.ps1` shims are blocked by the PowerShell
 execution policy. Required after every phase (SPEC §13.2): `pytest` plus
 `npm run check` **and** `npm run build`.
+
+**Git Bash mangles container paths**: `docker compose exec … ls /app/data`
+becomes `C:/Program Files/Git/app/data` and silently inspects the wrong thing.
+Prefix such commands with `MSYS_NO_PATHCONV=1`. This produced a *false*
+"journal_mode = delete" reading once — always confirm the path that was
+actually touched before trusting a negative result.
 
 ## Architecture
 
@@ -91,14 +98,18 @@ Layout fixed by SPEC §3. What exists today:
   iOS barcode support (hide the scanner and show a hint on browsers without
   `BarcodeDetector`), offline *writes* (PWA offline = read-only cache),
   multi-user management.
-- **Docker cannot run on this machine yet.** WSL2 is not installed and WSL
-  cannot be enabled without admin rights (`Elevated=False`); `wsl --install`
-  and an elevated DISM attempt both failed, Docker Desktop exits immediately and
-  the daemon never listens on `npipe:////./pipe/docker_engine`. The user must
-  run `wsl --install` as admin and reboot. Until then `docker compose up` is
-  unverifiable — `docker compose config` and `npm ci` are the stand-ins.
+- **Docker works now.** WSL2 2.7.13 with the `docker-desktop` distro is
+  installed and Docker Desktop runs; `docker compose up --build` builds and
+  serves on port 8000 healthily. Verified: `/api/health` → 200, `/`, `/sw.js`,
+  `/manifest.webmanifest`, icons → 200, PWA installable in the browser,
+  `journal_mode=wal` + `foreign_keys=1` inside the container, and the named
+  volume `kitchenforge_kitchenforge-data` survives a restart.
 - **This machine is amd64; the target is ARM64 (Pi 4).** A local compose run
-  would not prove the deployment.
+  proves the code and config, *not* the ARM64 deployment — that still needs the
+  Pi or a `buildx` `--platform linux/arm64` build.
+- **Cleanup done:** the stray `C:\app\data` from the earlier import-time bug is
+  removed, and session scratch files under `$TEMP` are deleted. No `*.db` files
+  are checked in.
 - **SPEC §2 conflict, resolved by the user:** `@vite-pwa/sveltekit` (max 1.1.0)
   peers only `@sveltejs/kit ^1.3.1 || ^2.0.1`, which cannot coexist with
   "newest stable" SvelteKit 3.x. SvelteKit is therefore pinned to the newest
