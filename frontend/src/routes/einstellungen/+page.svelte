@@ -2,23 +2,59 @@
 	/**
 	 * SPEC.md section 9.9 settings screen.
 	 *
-	 * Implemented here: dark mode preference, link to the ingredient management
-	 * and the info block (app version, database path, API ping).
+	 * Implemented here: dark mode preference, the tare-profile CRUD (SPEC.md
+	 * section 12, phase 4), link to the ingredient management and the info block
+	 * (app version, database path, API ping).
 	 *
-	 * TODO(ANNahme): SPEC.md section 9.9 also lists the tare profile CRUD and the
-	 * backup export/import. Tare profiles belong to phase 4 (section 12, mealprep)
-	 * and the JSON backup endpoints to phase 5, so those sections state where the
-	 * feature lives instead of shipping non-functional controls.
+	 * TODO(ANNahme): SPEC.md section 9.9 also lists the backup export/import;
+	 * those endpoints are phase 5, so the section states where the feature lives
+	 * instead of shipping non-functional controls.
 	 */
 
 	import { onMount } from 'svelte';
-	import { Check, Database, Download, Info, Monitor, Moon, Sun, Upload, UtensilsCrossed } from 'lucide-svelte';
-	import { fetchHealth } from '$lib/api';
-	import { applyTheme, loadTheme, storeTheme, type ThemePreference } from '$lib/stores/ui';
+	import {
+		Check,
+		Database,
+		Download,
+		Info,
+		Monitor,
+		Moon,
+		Pencil,
+		Plus,
+		Sun,
+		Trash2,
+		Upload,
+		UtensilsCrossed,
+		X
+	} from 'lucide-svelte';
+	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
+	import {
+		ApiError,
+		createContainerProfile,
+		deleteContainerProfile,
+		fetchHealth,
+		isOffline,
+		listContainerProfiles,
+		updateContainerProfile
+	} from '$lib/api';
+	import { applyTheme, loadTheme, online, pushToast, storeTheme, type ThemePreference } from '$lib/stores/ui';
+	import type { ContainerKind, ContainerProfile } from '$lib/types';
 
 	let theme = $state<ThemePreference>('system');
 	let health = $state<{ version: string; database: string; status: string } | null>(null);
 	let pingFailed = $state(false);
+
+	// --- Tare profiles (SPEC.md section 9.9) -------------------------------
+	let profiles = $state<ContainerProfile[]>([]);
+	let profilesFailed = $state(false);
+	/** The id being edited, or 'new' while the create form is open. */
+	let editingId = $state<number | 'new' | null>(null);
+	let formName = $state('');
+	let formTare = $state('');
+	let formKind = $state<ContainerKind>('storage');
+	let saving = $state(false);
+	let deleteTarget = $state<ContainerProfile | null>(null);
+	let deleting = $state(false);
 
 	onMount(async () => {
 		theme = loadTheme();
@@ -28,7 +64,23 @@
 		} catch {
 			pingFailed = true;
 		}
+		await loadProfiles();
 	});
+
+	async function loadProfiles() {
+		try {
+			profiles = await listContainerProfiles();
+			profilesFailed = false;
+			$online = true;
+		} catch (error) {
+			profilesFailed = true;
+			if (isOffline(error)) {
+				$online = false;
+			} else if (error instanceof ApiError) {
+				pushToast(error.message, 'error');
+			}
+		}
+	}
 
 	function setTheme(preference: ThemePreference) {
 		theme = preference;
@@ -41,6 +93,72 @@
 		{ value: 'light', label: 'Hell', icon: Sun },
 		{ value: 'dark', label: 'Dunkel', icon: Moon }
 	];
+
+	function startCreate() {
+		editingId = 'new';
+		formName = '';
+		formTare = '';
+		formKind = 'storage';
+	}
+
+	function startEdit(profile: ContainerProfile) {
+		editingId = profile.id;
+		formName = profile.name;
+		formTare = String(Math.round(profile.tare_weight_g));
+		formKind = profile.kind;
+	}
+
+	function cancelEdit() {
+		editingId = null;
+	}
+
+	async function submit() {
+		const name = formName.trim();
+		const tare = Number(formTare);
+		if (!name || !Number.isFinite(tare) || tare < 0) {
+			pushToast('Bitte Name und ein Leergewicht ab 0 g angeben.', 'error');
+			return;
+		}
+		saving = true;
+		try {
+			const payload = { name, tare_weight_g: tare, kind: formKind };
+			if (editingId === 'new') {
+				await createContainerProfile(payload);
+				pushToast('Profil angelegt.', 'success');
+			} else if (editingId !== null) {
+				await updateContainerProfile(editingId, payload);
+				pushToast('Profil gespeichert.', 'success');
+			}
+			editingId = null;
+			await loadProfiles();
+		} catch (error) {
+			if (isOffline(error)) $online = false;
+			if (error instanceof ApiError) pushToast(error.message, 'error');
+		} finally {
+			saving = false;
+		}
+	}
+
+	async function confirmDelete() {
+		if (!deleteTarget) return;
+		deleting = true;
+		try {
+			await deleteContainerProfile(deleteTarget.id);
+			pushToast('Profil gelöscht.', 'success');
+			deleteTarget = null;
+			await loadProfiles();
+		} catch (error) {
+			if (isOffline(error)) $online = false;
+			if (error instanceof ApiError) pushToast(error.message, 'error');
+		} finally {
+			deleting = false;
+		}
+	}
+
+	const KIND_LABELS: Record<ContainerKind, string> = {
+		cookware: 'Kochgeschirr',
+		storage: 'Vorratsdose'
+	};
 </script>
 
 <svelte:head>
@@ -112,12 +230,126 @@
 
 <section class="mb-4 rounded-2xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900">
 	<h2 class="mb-3 font-semibold">Tara-Profile</h2>
-	<!-- TODO(ANNahme): SPEC.md section 9.9 lists the tare profile list and CRUD.
-	     Container profiles exist in the database (seeded per section 11) but the
-	     CRUD endpoints and this UI belong to phase 4 (section 12, mealprep). -->
-	<p class="text-sm text-zinc-500 dark:text-zinc-400">
-		Die Verwaltung der Kochgeschirr- und Dosenprofile folgt mit dem Mealprep in Phase 4.
+	<p class="mb-3 text-sm text-zinc-500 dark:text-zinc-400">
+		Leergewicht von Kochgeschirr und Vorratsdosen. Es wird beim Einräumen und beim
+		Netto-Gewicht abgezogen.
 	</p>
+
+	{#if profilesFailed}
+		<p class="text-sm text-red-600 dark:text-red-400">
+			Profile konnten nicht geladen werden.
+		</p>
+	{:else if profiles.length === 0 && editingId === null}
+		<p class="mb-3 text-sm text-zinc-500 dark:text-zinc-400">Noch keine Profile angelegt.</p>
+	{/if}
+
+	{#if profiles.length > 0}
+		<ul class="mb-3 space-y-2">
+			{#each profiles as profile (profile.id)}
+				<li
+					class="flex items-center justify-between gap-2 rounded-lg border border-zinc-200 px-3 py-2 dark:border-zinc-800"
+				>
+					<div class="min-w-0">
+						<p class="truncate font-medium">{profile.name}</p>
+						<p class="text-xs text-zinc-500 dark:text-zinc-400">
+							{Math.round(profile.tare_weight_g)} g · {KIND_LABELS[profile.kind]}
+						</p>
+					</div>
+					<div class="flex shrink-0 items-center gap-1">
+						<button
+							type="button"
+							class="flex size-11 items-center justify-center rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800"
+							aria-label="{profile.name} bearbeiten"
+							onclick={() => startEdit(profile)}
+						>
+							<Pencil size={16} aria-hidden="true" />
+						</button>
+						<button
+							type="button"
+							class="flex size-11 items-center justify-center rounded-lg text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40"
+							aria-label="{profile.name} löschen"
+							onclick={() => (deleteTarget = profile)}
+						>
+							<Trash2 size={16} aria-hidden="true" />
+						</button>
+					</div>
+				</li>
+			{/each}
+		</ul>
+	{/if}
+
+	<!-- Create / edit form (SPEC.md section 9.9). -->
+	{#if editingId !== null}
+		<form
+			class="space-y-3 rounded-lg border border-amber-300 bg-amber-50/50 p-3 dark:border-amber-900 dark:bg-amber-950/20"
+			onsubmit={(event) => {
+				event.preventDefault();
+				submit();
+			}}
+		>
+			<label class="block">
+				<span class="mb-1 block text-sm font-medium">Name</span>
+				<input
+					type="text"
+					bind:value={formName}
+					required
+					maxlength="100"
+					class="min-h-[44px] w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-base dark:border-zinc-700 dark:bg-zinc-950"
+				/>
+			</label>
+			<div class="grid grid-cols-2 gap-3">
+				<label class="block">
+					<span class="mb-1 block text-sm font-medium">Leergewicht (g)</span>
+					<input
+						type="number"
+						inputmode="numeric"
+						min="0"
+						step="1"
+						bind:value={formTare}
+						required
+						class="min-h-[44px] w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-base dark:border-zinc-700 dark:bg-zinc-950"
+					/>
+				</label>
+				<label class="block">
+					<span class="mb-1 block text-sm font-medium">Typ</span>
+					<select
+						bind:value={formKind}
+						class="min-h-[44px] w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-base dark:border-zinc-700 dark:bg-zinc-950"
+					>
+						<option value="cookware">Kochgeschirr</option>
+						<option value="storage">Vorratsdose</option>
+					</select>
+				</label>
+			</div>
+			<div class="flex gap-2">
+				<button
+					type="submit"
+					disabled={saving}
+					class="flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-lg bg-amber-600 px-4 py-2.5 font-medium text-white disabled:opacity-60"
+				>
+					<Check size={16} aria-hidden="true" />
+					{saving ? 'Speichert …' : editingId === 'new' ? 'Anlegen' : 'Speichern'}
+				</button>
+				<button
+					type="button"
+					class="flex min-h-[44px] items-center justify-center gap-2 rounded-lg border border-zinc-300 px-4 py-2.5 font-medium hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
+					onclick={cancelEdit}
+				>
+					<X size={16} aria-hidden="true" />
+					Abbrechen
+				</button>
+			</div>
+		</form>
+	{:else}
+		<button
+			type="button"
+			class="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-zinc-300 px-3 py-2.5 text-sm font-medium hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
+			onclick={startCreate}
+		>
+			<Plus size={16} aria-hidden="true" />
+			Profil hinzufügen
+		</button>
+	{/if}
 </section>
 
 <section class="rounded-2xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900">
@@ -155,3 +387,13 @@
 		SQLite im WAL-Modus
 	</p>
 </section>
+
+<ConfirmDialog
+	open={deleteTarget !== null}
+	title="Profil löschen?"
+	message="Das Profil wird entfernt. Es kann nicht gelöscht werden, solange eine Dose oder Kochsession es noch verwendet."
+	confirmLabel="Löschen"
+	busy={deleting}
+	onconfirm={confirmDelete}
+	oncancel={() => (deleteTarget = null)}
+/>
