@@ -1,14 +1,15 @@
 """SQLModel entities (SPEC.md section 5).
 
 Phase 1 built the recipe core: `Ingredient`, `Tag`, `RecipeTag`, `Recipe`,
-`RecipeIngredient`, `RecipeStep` and `ContainerProfile`. Phase 3 adds the cook
-mode entities `CookSession` and `CookSessionIngredient`. `BatchContainer`,
-`PantryItem` and `BarcodeCache` arrive in phases 4-5 (SPEC.md section 12).
+`RecipeIngredient`, `RecipeStep` and `ContainerProfile`. Phase 3 added the cook
+mode entities `CookSession` and `CookSessionIngredient`. Phase 4 adds the
+mealprep entity `BatchContainer`. `PantryItem` and `BarcodeCache` arrive in
+phase 5 (SPEC.md section 12).
 """
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
 from sqlmodel import Field, SQLModel
 
@@ -16,6 +17,18 @@ from sqlmodel import Field, SQLModel
 SESSION_ACTIVE = "active"
 SESSION_COMPLETED = "completed"
 SESSION_CANCELLED = "cancelled"
+
+# SPEC.md section 5: a batch sits in the fridge or the freezer, which selects
+# the shelf-life field section 6.5 reads.
+STORAGE_FRIDGE = "fridge"
+STORAGE_FREEZER = "freezer"
+STORAGES = (STORAGE_FRIDGE, STORAGE_FREEZER)
+
+# SPEC.md section 5: a container profile is either cookware (tare when
+# cooking) or a storage container (tare when filling a batch).
+KIND_COOKWARE = "cookware"
+KIND_STORAGE = "storage"
+KINDS = (KIND_COOKWARE, KIND_STORAGE)
 
 
 def utcnow() -> datetime:
@@ -100,8 +113,8 @@ class RecipeStep(SQLModel, table=True):
 class ContainerProfile(SQLModel, table=True):
     """A tare profile for cookware and storage containers (SPEC.md section 5).
 
-    Phase 1 only seeds these (SPEC.md section 11); the CRUD endpoints and the
-    settings UI follow in phase 4.
+    Seeded by section 11; phase 4 adds the CRUD endpoints (section 7) and the
+    management UI in the settings screen (section 9.9).
     """
 
     id: int | None = Field(default=None, primary_key=True)
@@ -140,3 +153,30 @@ class CookSessionIngredient(SQLModel, table=True):
     session_id: int = Field(foreign_key="cooksession.id", index=True)
     ingredient_id: int = Field(foreign_key="ingredient.id")
     amount_g: float
+
+
+class BatchContainer(SQLModel, table=True):
+    """One filled storage container from the mealprep split (SPEC.md section 5).
+
+    `expires_at` is derived by `services/shelf_life.py` from the weakest link of
+    the recipe's ingredients (SPEC.md section 6.5). It is nullable because a
+    dish whose ingredients all lack a shelf-life value has an unknown date —
+    section 6.5 calls that "unbekannt" rather than inventing a default.
+    """
+
+    id: int | None = Field(default=None, primary_key=True)
+    # TODO(ANNahme): SPEC.md section 5 declares only `cook_session_id`, but
+    # section 9.6 also allows arranging mealprep manually ("oder manuell: Rezept
+    # + Gewicht") and the inventory must show the recipe name. Assumed: both
+    # foreign keys are nullable, a session batch sets both, a manual batch sets
+    # `recipe_id` only, so the recipe name survives a session-less arrangement.
+    cook_session_id: int | None = Field(
+        default=None, foreign_key="cooksession.id", index=True
+    )
+    recipe_id: int | None = Field(default=None, foreign_key="recipe.id", index=True)
+    container_profile_id: int = Field(foreign_key="containerprofile.id")
+    fill_weight_g: float  # Netto-Inhalt
+    storage: str  # "fridge" | "freezer"
+    produced_at: datetime
+    expires_at: date | None  # berechnet (Abschnitt 6.5)
+    consumed: bool = False

@@ -6,10 +6,11 @@ shape stays decoupled from the database shape.
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.models import KINDS, STORAGES
 # SPEC.md section 8: timers longer than 24 h are rejected.
 MAX_DURATION_SECONDS = 24 * 60 * 60
 
@@ -281,6 +282,61 @@ class ContainerProfileRead(BaseModel):
     kind: str
 
 
+class ContainerProfileWrite(BaseModel):
+    """POST/PATCH body for a tare profile (SPEC.md sections 7 and 9.9)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=100)
+    tare_weight_g: float = Field(ge=0)
+    kind: str
+
+    @field_validator("name")
+    @classmethod
+    def _strip_name(cls, value: str) -> str:
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("Der Name darf nicht leer sein.")
+        return stripped
+
+    @field_validator("kind")
+    @classmethod
+    def _check_kind(cls, value: str) -> str:
+        # SPEC.md section 5: "cookware" | "storage".
+        if value not in KINDS:
+            raise ValueError("kind muss cookware oder storage sein.")
+        return value
+
+
+class ContainerProfileUpdate(BaseModel):
+    """PATCH body for a tare profile: every field optional."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str | None = Field(default=None, min_length=1, max_length=100)
+    tare_weight_g: float | None = Field(default=None, ge=0)
+    kind: str | None = None
+
+    @field_validator("name")
+    @classmethod
+    def _strip_name(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("Der Name darf nicht leer sein.")
+        return stripped
+
+    @field_validator("kind")
+    @classmethod
+    def _check_kind(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        if value not in KINDS:
+            raise ValueError("kind muss cookware oder storage sein.")
+        return value
+
+
 # --------------------------------------------------------------------------- #
 # Cook mode (SPEC.md section 6.4)
 # --------------------------------------------------------------------------- #
@@ -360,4 +416,122 @@ class CookSessionPatch(BaseModel):
             return None
         if value not in {"active", "completed", "cancelled"}:
             raise ValueError("status muss active, completed oder cancelled sein.")
+        return value
+
+
+# --------------------------------------------------------------------------- #
+# Mealprep (SPEC.md sections 6.5, 7 and 9.6)
+# --------------------------------------------------------------------------- #
+
+
+class BatchLineWrite(BaseModel):
+    """One container line of a mealprep split (SPEC.md section 9.6).
+
+    Section 6.5 stores the *net* content: the UI draws the gross weight minus
+    the storage profile's tare and sends the result as `fill_weight_g`.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    container_profile_id: int
+    fill_weight_g: float = Field(gt=0, le=100_000)
+    storage: str
+
+    @field_validator("storage")
+    @classmethod
+    def _check_storage(cls, value: str) -> str:
+        # SPEC.md section 5: "fridge" | "freezer".
+        if value not in STORAGES:
+            raise ValueError("storage muss fridge oder freezer sein.")
+        return value
+
+
+class BatchWrite(BaseModel):
+    """Body of POST /api/cook-sessions/{id}/batches (SPEC.md section 7).
+
+    The whole split is sent at once: the request replaces the session's previous
+    containers, which is what "Dosen-Aufteilung speichern" means — a partially
+    saved split would invent a state the spec never describes.
+
+    Two arrangements exist (SPEC.md section 9.6): from a cook session
+    (`cook_session_id` in the path) or manually by recipe plus weight, in which
+    case `recipe_id` and `cooked_weight_g` carry the source.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    batches: list[BatchLineWrite] = Field(min_length=1)
+    # Only used for the manual arrangement (no session).
+    recipe_id: int | None = None
+    cooked_weight_g: float | None = Field(default=None, gt=0)
+    # SPEC.md section 6.5: freezing a "red" ingredient needs an explicit
+    # confirmation, which the UI sends once the user accepted the warning.
+    confirmed_freezer_warnings: bool = False
+
+
+class BatchRead(BaseModel):
+    """One stored container as returned by the API (SPEC.md section 9.6)."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    cook_session_id: int | None
+    container_profile_id: int
+    container_name: str
+    fill_weight_g: float
+    storage: str
+    produced_at: datetime
+    expires_at: date | None
+    consumed: bool
+    # Context, so the inventory list needs no second request per row.
+    recipe_id: int
+    recipe_title: str
+
+
+class BatchOverview(BaseModel):
+    """The MHD preview of a dish before the split is saved (SPEC.md section 9.6).
+
+    Carries both storages at once, because the UI shows the fridge and freezer
+    date side by side while the user toggles between them.
+    """
+
+    recipe_id: int
+    recipe_title: str
+    recipe_servings: int
+    cook_session_id: int | None = None
+    cooked_weight_g: float | None
+    fridge_expires_at: date | None
+    freezer_expires_at: date | None
+    fridge_limiting_ingredient: str | None
+    freezer_limiting_ingredient: str | None
+    # Ingredients the dish must not be frozen with (SPEC.md section 6.5, "🔴").
+    freezer_blockers: list[str] = Field(default_factory=list)
+    # The dish's ingredients with their 🟢🟡🔴 freezer scores, so section 9.6's
+    # "Zutatenliste mit 🟢🟡🔴-Icons" needs no second request.
+    ingredients: list[IngredientRead] = Field(default_factory=list)
+    # The session's existing split, if any, so the Arrange tab can be revisited.
+    batches: list[BatchRead] = Field(default_factory=list)
+
+
+class BatchPatch(BaseModel):
+    """Body of PATCH /api/batches/{id} (SPEC.md section 9.6).
+
+    Only the two fields the inventory acts on: "Verbraucht" and the storage
+    toggle. The weight is deliberately not editable — a container's content is
+    what was weighed in, and changing it would silently break the split sum of
+    section 6.5.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    consumed: bool | None = None
+    storage: str | None = None
+
+    @field_validator("storage")
+    @classmethod
+    def _check_storage(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        if value not in STORAGES:
+            raise ValueError("storage muss fridge oder freezer sein.")
         return value

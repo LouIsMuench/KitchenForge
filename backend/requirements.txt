@@ -11,6 +11,10 @@ pillow>=11.0
 # /api/recipes/{id}/image (SPEC.md section 3, section 7). Not an optional
 # extra: without it FastAPI refuses to start the upload route at all.
 python-multipart>=0.0.20
+# SPEC.md section 6.5 names dateutil's relativedelta for the freezer shelf life
+# ("Monate als dateutil-relativedelta"), so it is required rather than optional:
+# a calendar month cannot be expressed with datetime.timedelta.
+python-dateutil>=2.9
 
 # Test tooling (SPEC.md section 13.2).
 pytest>=8.3

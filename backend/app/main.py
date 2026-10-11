@@ -22,12 +22,19 @@ from starlette.types import Scope
 from starlette.responses import Response
 
 from app.db import DB_PATH, engine, ensure_db_dir
-from app.routers import container_profiles, cook_sessions, ingredients, recipes, tags
+from app.routers import (
+    batches,
+    container_profiles,
+    cook_sessions,
+    ingredients,
+    recipes,
+    tags,
+)
 from app.seed import run_seed
 from app.services import images
 
 # Bumped per release; surfaced in the settings screen (SPEC.md section 9.9).
-APP_VERSION = "0.1.0"
+APP_VERSION = "0.2.0"
 
 # The built SvelteKit bundle. In the container the Dockerfile copies the
 # frontend build here; locally it may not exist yet.
@@ -60,6 +67,8 @@ app.include_router(tags.router)
 # Phase 3 (SPEC.md section 12): cook mode.
 app.include_router(cook_sessions.router)
 app.include_router(container_profiles.router)
+# Phase 4 (SPEC.md section 12): mealprep — the container split and its inventory.
+app.include_router(batches.router)
 
 
 @app.get("/api/health")
