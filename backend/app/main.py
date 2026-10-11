@@ -17,6 +17,9 @@ from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from sqlmodel import Session, SQLModel
+from starlette.exceptions import HTTPException
+from starlette.types import Scope
+from starlette.responses import Response
 
 from app.db import DB_PATH, engine, ensure_db_dir
 from app.routers import ingredients, recipes, tags
@@ -68,6 +71,35 @@ def health() -> JSONResponse:
     )
 
 
+class SpaStaticFiles(StaticFiles):
+    """Static files with an SPA fallback.
+
+    SPEC.md section 3: the frontend is a client-side SPA. A hard reload of a deep
+    link such as `/zutaten` or `/rezepte/1` must serve the app shell, not a 404 —
+    `StaticFiles(html=True)` alone only maps directories to their `index.html`,
+    so without this fallback every non-prerendered route breaks on reload and in
+    an installed PWA. Unknown paths under `/api` and `/images` are mounted
+    separately and never reach this class.
+    """
+
+    async def get_response(self, path: str, scope: Scope) -> Response:
+        try:
+            return await super().get_response(path, scope)
+        except HTTPException as exc:
+            if exc.status_code != 404:
+                raise
+            # Guard on the URL path, not the filesystem `path`: the latter is
+            # OS-normalised (backslashes on Windows) and would not match.
+            # Never mask API or image 404s with the HTML shell — a mistyped API
+            # path must stay a JSON 404, not a 200 carrying index.html.
+            url_path = scope.get("path", "/")
+            if url_path == "/api" or url_path.startswith(("/api/", "/images/")):
+                raise
+            # Fall back to the adapter's SPA shell, keeping a 200 so the client
+            # router can take over.
+            return await super().get_response("index.html", scope)
+
+
 def mount_static() -> None:
     """Serve the frontend bundle and the stored recipe images when present."""
     # Uploaded recipe photos live on the data volume, not in the frontend
@@ -78,8 +110,9 @@ def mount_static() -> None:
         )
     if not STATIC_DIR.is_dir():
         return
-    # html=True makes the directory serve index.html, so the SPA has a root.
-    app.mount("/", StaticFiles(directory=str(STATIC_DIR), html=True), name="static")
+    # html=True serves index.html for directory requests; the SPA fallback above
+    # covers deep links that were not prerendered.
+    app.mount("/", SpaStaticFiles(directory=str(STATIC_DIR), html=True), name="static")
 
 
 mount_static()
