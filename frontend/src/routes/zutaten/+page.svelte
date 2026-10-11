@@ -1,0 +1,254 @@
+<script lang="ts">
+	/**
+	 * SPEC.md section 9.8 ingredient management: searchable list with all values,
+	 * badges, create/edit dialog and guarded deletion. Reachable from the
+	 * settings screen.
+	 *
+	 * The barcode scanner is a phase 5 feature (SPEC.md section 12); the button
+	 * is therefore not rendered yet rather than being a dead control. Section
+	 * 9.8 would additionally hide it on browsers without BarcodeDetector.
+	 */
+
+	import { onMount } from 'svelte';
+	import { ChefHat, Pencil, Plus, Search, Trash2 } from 'lucide-svelte';
+	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
+	import IngredientModal from '$lib/components/IngredientModal.svelte';
+	import { ApiError, deleteIngredient, listIngredients } from '$lib/api';
+	import { pushToast } from '$lib/stores/ui';
+	import type { Ingredient } from '$lib/types';
+
+	let ingredients = $state<Ingredient[]>([]);
+	let loading = $state(true);
+	let failed = $state(false);
+	let query = $state('');
+
+	let editorOpen = $state(false);
+	let editing = $state<Ingredient | null>(null);
+	let pendingDelete = $state<Ingredient | null>(null);
+	let deleting = $state(false);
+
+	onMount(async () => {
+		await load();
+	});
+
+	async function load() {
+		loading = true;
+		try {
+			ingredients = await listIngredients();
+			failed = false;
+		} catch (caught) {
+			failed = true;
+			pushToast(caught instanceof ApiError ? caught.message : 'Laden fehlgeschlagen.', 'error');
+		} finally {
+			loading = false;
+		}
+	}
+
+	const visible = $derived.by(() => {
+		const needle = query.trim().toLowerCase();
+		if (!needle) return ingredients;
+		return ingredients.filter((item) => item.name.toLowerCase().includes(needle));
+	});
+
+	function openCreate() {
+		editing = null;
+		editorOpen = true;
+	}
+
+	function openEdit(ingredient: Ingredient) {
+		editing = ingredient;
+		editorOpen = true;
+	}
+
+	function onSaved(saved: Ingredient) {
+		const index = ingredients.findIndex((item) => item.id === saved.id);
+		if (index === -1) {
+			ingredients = [...ingredients, saved].sort((a, b) => a.name.localeCompare(b.name, 'de'));
+		} else {
+			ingredients = ingredients.map((item) => (item.id === saved.id ? saved : item));
+		}
+	}
+
+	async function confirmDelete() {
+		if (!pendingDelete) return;
+		deleting = true;
+		try {
+			await deleteIngredient(pendingDelete.id);
+			ingredients = ingredients.filter((item) => item.id !== pendingDelete?.id);
+			pushToast(`Zutat „${pendingDelete.name}“ gelöscht.`, 'success');
+			pendingDelete = null;
+		} catch (caught) {
+			// A 409 lists the blocking recipes (SPEC.md section 9.8).
+			pushToast(
+				caught instanceof ApiError
+					? caught.message
+					: 'Die Zutat konnte nicht gelöscht werden.',
+				'error'
+			);
+		} finally {
+			deleting = false;
+		}
+	}
+
+	const SUITABILITY_LABEL: Record<string, string> = {
+		green: '🟢',
+		yellow: '🟡',
+		red: '🔴'
+	};
+
+	function fmt(value: number): string {
+		return value.toLocaleString('de-DE', { maximumFractionDigits: 1 });
+	}
+</script>
+
+<svelte:head>
+	<title>Zutaten · KitchenForge</title>
+</svelte:head>
+
+<header class="mb-4 flex items-center justify-between gap-3">
+	<h1 class="text-2xl font-semibold tracking-tight">Zutaten</h1>
+	<button
+		type="button"
+		class="flex min-h-[44px] items-center gap-2 rounded-lg bg-amber-600 px-3 py-2.5 font-medium text-white"
+		onclick={openCreate}
+	>
+		<Plus size={18} aria-hidden="true" />
+		Neue Zutat
+	</button>
+</header>
+
+<div class="relative mb-4">
+	<Search
+		size={18}
+		class="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-zinc-400"
+		aria-hidden="true"
+	/>
+	<input
+		type="search"
+		bind:value={query}
+		placeholder="Zutaten durchsuchen"
+		aria-label="Zutaten durchsuchen"
+		class="min-h-[44px] w-full rounded-xl border border-zinc-300 bg-white py-2.5 pr-3 pl-10 text-base dark:border-zinc-700 dark:bg-zinc-900"
+	/>
+</div>
+
+{#if loading}
+	<ul class="space-y-2">
+		{#each { length: 8 } as _, index (index)}
+			<li class="h-20 animate-pulse rounded-xl bg-zinc-200 dark:bg-zinc-800"></li>
+		{/each}
+	</ul>
+{:else if failed}
+	<div class="rounded-xl border border-dashed border-zinc-300 px-6 py-12 text-center dark:border-zinc-700">
+		<p class="mb-4 font-medium">Zutaten konnten nicht geladen werden.</p>
+		<button
+			type="button"
+			class="rounded-lg bg-amber-600 px-4 py-2.5 font-medium text-white"
+			onclick={load}
+		>
+			Erneut versuchen
+		</button>
+	</div>
+{:else}
+	<p class="mb-2 text-xs text-zinc-500 dark:text-zinc-400">
+		{visible.length} von {ingredients.length} Zutaten
+	</p>
+	<ul class="space-y-2">
+		{#each visible as ingredient (ingredient.id)}
+			<li class="rounded-xl border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-900">
+				<div class="flex items-start justify-between gap-3">
+					<div class="min-w-0 flex-1">
+						<p class="font-medium">{ingredient.name}</p>
+						<p class="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
+							{fmt(ingredient.kcal_per_100g)} kcal · P {fmt(ingredient.protein_per_100g)} ·
+							K {fmt(ingredient.carbs_per_100g)} · F {fmt(ingredient.fat_per_100g)} (je 100 g)
+						</p>
+						<p class="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
+							{#if ingredient.piece_weight_g}
+								Stück {fmt(ingredient.piece_weight_g)} g ·
+							{/if}
+							{#if ingredient.shelf_life_fridge_days !== null}
+								Kühlschrank {ingredient.shelf_life_fridge_days} T ·
+							{/if}
+							{#if ingredient.shelf_life_freezer_months !== null}
+								TK {ingredient.shelf_life_freezer_months} Mon ·
+							{/if}
+							{#if ingredient.freezer_suitability}
+								Gefrieren {SUITABILITY_LABEL[ingredient.freezer_suitability]}
+							{/if}
+						</p>
+						<ul class="mt-1.5 flex flex-wrap gap-1">
+							{#if ingredient.is_staple}
+								<li class="rounded-full bg-zinc-100 px-2 py-0.5 text-[11px] font-medium text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
+									Grundzutat
+								</li>
+							{/if}
+							{#if ingredient.is_carb_base}
+								<li class="rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
+									Kohlenhydrat-Basis
+								</li>
+							{/if}
+							{#if ingredient.source === 'seed'}
+								<li class="rounded-full bg-sky-500/15 px-2 py-0.5 text-[11px] font-medium text-sky-700 dark:text-sky-300">
+									Seed
+								</li>
+							{/if}
+						</ul>
+					</div>
+					<div class="flex shrink-0 gap-1">
+						<button
+							type="button"
+							class="flex size-11 items-center justify-center rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800"
+							aria-label="{ingredient.name} bearbeiten"
+							onclick={() => openEdit(ingredient)}
+						>
+							<Pencil size={16} aria-hidden="true" />
+						</button>
+						<button
+							type="button"
+							class="flex size-11 items-center justify-center rounded-lg text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40"
+							aria-label="{ingredient.name} löschen"
+							onclick={() => (pendingDelete = ingredient)}
+						>
+							<Trash2 size={16} aria-hidden="true" />
+						</button>
+					</div>
+				</div>
+			</li>
+		{/each}
+	</ul>
+
+	{#if visible.length === 0}
+		<div class="flex flex-col items-center gap-3 rounded-xl border border-dashed border-zinc-300 px-6 py-12 text-center dark:border-zinc-700">
+			<ChefHat class="text-zinc-400" size={32} aria-hidden="true" />
+			<p class="font-medium">Keine Treffer</p>
+			<button
+				type="button"
+				class="rounded-lg bg-amber-600 px-4 py-2.5 font-medium text-white"
+				onclick={openCreate}
+			>
+				Neue Zutat anlegen
+			</button>
+		</div>
+	{/if}
+{/if}
+
+<IngredientModal
+	open={editorOpen}
+	ingredient={editing}
+	onsaved={onSaved}
+	onclose={() => {
+		editorOpen = false;
+		editing = null;
+	}}
+/>
+
+<ConfirmDialog
+	open={pendingDelete !== null}
+	title="Zutat löschen?"
+	message="Zutaten, die in Rezepten verwendet werden, können nicht gelöscht werden – der Fehler nennt die betroffenen Rezepte."
+	confirmLabel="Löschen"
+	busy={deleting}
+	onconfirm={confirmDelete}
+	oncancel={() => (pendingDelete = null)}
+/>
