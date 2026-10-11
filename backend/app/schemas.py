@@ -535,3 +535,151 @@ class BatchPatch(BaseModel):
         if value not in STORAGES:
             raise ValueError("storage muss fridge oder freezer sein.")
         return value
+
+
+# --------------------------------------------------------------------------- #
+# Pantry (SPEC.md sections 6.6, 7 and 9.7)
+# --------------------------------------------------------------------------- #
+
+
+class PantryItemWrite(BaseModel):
+    """POST/PATCH body for a pantry entry (SPEC.md sections 7 and 9.7).
+
+    Section 9.7 lists "Menge (optional), MHD (optional)", so both fields may be
+    absent; an ingredient in the pantry without either means "is there".
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    ingredient_id: int
+    quantity_g: float | None = Field(default=None, gt=0, le=1_000_000)
+    expires_at: date | None = None
+
+
+class PantryItemUpdate(BaseModel):
+    """PATCH body for a pantry entry: every field optional.
+
+    An explicit `null` clears the value, which is why `exclude_unset=True` (and
+    not `exclude_none=True`) drives the router's update.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    quantity_g: float | None = Field(default=None, gt=0, le=1_000_000)
+    expires_at: date | None = None
+
+
+class PantryItemRead(BaseModel):
+    """A pantry entry including its nested ingredient (SPEC.md section 9.7)."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    ingredient_id: int
+    quantity_g: float | None
+    expires_at: date | None
+    updated_at: datetime
+    ingredient: IngredientRead
+
+
+class MissingIngredient(BaseModel):
+    """One ingredient a recipe needs but the pantry does not have (section 6.6)."""
+
+    id: int
+    name: str
+
+
+class RecipeCoverage(BaseModel):
+    """The pantry coverage of one recipe (SPEC.md section 6.6).
+
+    `level` is the traffic light of section 6.6: "green" (100 %), "yellow" (1–2
+    missing), "white" (>= 60 %) or "hidden" (< 60 %, filtered out by the UI).
+    `priority_ingredient` carries the pantry item with the earliest `expires_at`
+    that this recipe would use, which section 6.6 turns into the badge
+    "verbraucht {Zutat}".
+    """
+
+    recipe_id: int
+    title: str
+    image_url: str | None
+    servings: int
+    coverage_percent: float
+    total_relevant: int
+    matched: int
+    missing: list[MissingIngredient] = Field(default_factory=list)
+    level: str
+    priority_ingredient: str | None = None
+
+
+# --------------------------------------------------------------------------- #
+# Barcode lookup (SPEC.md sections 6.7 and 9.8)
+# --------------------------------------------------------------------------- #
+
+
+class BarcodeProduct(BaseModel):
+    """A found barcode product, from the cache or freshly fetched (SPEC 6.7).
+
+    A *miss* is not modelled here: section 6.7 answers "Produkt nicht gefunden /
+    offline" like a 404, so the router raises instead and the UI offers the
+    manual entry (section 9.8).
+    """
+
+    barcode: str
+    product_name: str
+    kcal_per_100g: float | None = None
+    protein_per_100g: float | None = None
+    carbs_per_100g: float | None = None
+    fat_per_100g: float | None = None
+    # "cache" | "off" — where the answer came from, for the UI hint.
+    source: str = "off"
+
+
+# --------------------------------------------------------------------------- #
+# Backup (SPEC.md sections 7 and 9.9)
+# --------------------------------------------------------------------------- #
+
+
+class BackupSummary(BaseModel):
+    """Row counts of an export/import, so the settings screen can report it."""
+
+    ingredients: int = 0
+    recipes: int = 0
+    tags: int = 0
+    container_profiles: int = 0
+    cook_sessions: int = 0
+    batches: int = 0
+    pantry_items: int = 0
+    barcode_cache: int = 0
+
+
+class ImportResult(BaseModel):
+    """Answer of POST /api/import (SPEC.md section 7)."""
+
+    summary: BackupSummary
+    # Images referenced by the dump that are not on this volume any more.
+    missing_images: list[str] = Field(default_factory=list)
+
+
+# --------------------------------------------------------------------------- #
+# Auth (SPEC.md section 10, minimal)
+# --------------------------------------------------------------------------- #
+
+
+class LoginRequest(BaseModel):
+    """POST /api/auth/login body: the shared household passcode (SPEC.md 10)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    passcode: str = Field(min_length=1, max_length=200)
+
+
+class AuthStatus(BaseModel):
+    """Whether a passcode protects this instance and whether we are past it.
+
+    The frontend asks this on load: with no `KITCHENFORGE_PASSCODE` configured
+    section 10 wants *no* login at all, so the distinction between "no auth" and
+    "not logged in yet" has to be visible to the client.
+    """
+
+    required: bool
+    authenticated: bool

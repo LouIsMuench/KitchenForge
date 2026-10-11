@@ -23,10 +23,14 @@ from starlette.responses import Response
 
 from app.db import DB_PATH, engine, ensure_db_dir
 from app.routers import (
+    auth,
+    backup,
+    barcode,
     batches,
     container_profiles,
     cook_sessions,
     ingredients,
+    pantry,
     recipes,
     tags,
 )
@@ -34,7 +38,7 @@ from app.seed import run_seed
 from app.services import images
 
 # Bumped per release; surfaced in the settings screen (SPEC.md section 9.9).
-APP_VERSION = "0.2.0"
+APP_VERSION = "0.3.0"
 
 # The built SvelteKit bundle. In the container the Dockerfile copies the
 # frontend build here; locally it may not exist yet.
@@ -69,6 +73,14 @@ app.include_router(cook_sessions.router)
 app.include_router(container_profiles.router)
 # Phase 4 (SPEC.md section 12): mealprep — the container split and its inventory.
 app.include_router(batches.router)
+# Phase 5 (SPEC.md section 12): pantry, barcode, backup and the optional passcode.
+app.include_router(pantry.router)
+app.include_router(barcode.router)
+app.include_router(backup.router)
+app.include_router(auth.router)
+# SPEC.md section 10: when KITCHENFORGE_PASSCODE is set, this guards every /api
+# route; when it is not, the middleware is a pass-through.
+app.add_middleware(auth.PasscodeMiddleware)
 
 
 @app.get("/api/health")

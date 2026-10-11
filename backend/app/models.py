@@ -2,9 +2,9 @@
 
 Phase 1 built the recipe core: `Ingredient`, `Tag`, `RecipeTag`, `Recipe`,
 `RecipeIngredient`, `RecipeStep` and `ContainerProfile`. Phase 3 added the cook
-mode entities `CookSession` and `CookSessionIngredient`. Phase 4 adds the
-mealprep entity `BatchContainer`. `PantryItem` and `BarcodeCache` arrive in
-phase 5 (SPEC.md section 12).
+mode entities `CookSession` and `CookSessionIngredient`, phase 4 the mealprep
+entity `BatchContainer`. Phase 5 completes section 5 with the pantry entities
+`PantryItem` and `BarcodeCache`.
 """
 
 from __future__ import annotations
@@ -180,3 +180,37 @@ class BatchContainer(SQLModel, table=True):
     produced_at: datetime
     expires_at: date | None  # berechnet (Abschnitt 6.5)
     consumed: bool = False
+
+
+class PantryItem(SQLModel, table=True):
+    """One ingredient the household currently has in stock (SPEC.md section 5).
+
+    The quantity and the date are both optional: "Salz ist da" is a complete
+    statement, and section 6.6's coverage matcher only ever asks whether the
+    ingredient is present, never how much of it. `ingredient_id` is unique, so
+    an ingredient is either stocked or not — the pantry is a set, not a log.
+    """
+
+    id: int | None = Field(default=None, primary_key=True)
+    ingredient_id: int = Field(foreign_key="ingredient.id", unique=True)
+    quantity_g: float | None = None
+    expires_at: date | None = None
+    updated_at: datetime
+
+
+class BarcodeCache(SQLModel, table=True):
+    """The SQLite cache in front of Open Food Facts (SPEC.md sections 5, 6.7).
+
+    Section 6.7 checks this table first and only then calls the API, with a TTL
+    of 90 days. `raw_json` keeps the untrimmed product document so a later
+    change in what we read out of it needs no second network call.
+    """
+
+    barcode: str = Field(primary_key=True)
+    product_name: str
+    kcal_per_100g: float | None
+    protein_per_100g: float | None
+    carbs_per_100g: float | None
+    fat_per_100g: float | None
+    raw_json: str
+    fetched_at: datetime  # TTL: 90 Tage
