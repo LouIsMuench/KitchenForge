@@ -85,3 +85,31 @@ def display(totals: MacroTotals) -> dict[str, float | int]:
         "carbs": round(totals.carbs, MACRO_DECIMALS),
         "fat": round(totals.fat, MACRO_DECIMALS),
     }
+
+
+def cooked_weight_g(gross_weight_g: float, tare_weight_g: float) -> float:
+    """Net weight after cooking, i.e. gross minus the cookware's tare.
+
+    SPEC.md section 6.4: the result must stay positive. Callers turn the raised
+    error into a 4xx message instead of crashing (SPEC.md section 8).
+    """
+    return gross_weight_g - tare_weight_g
+
+
+def cooked_per_100g(totals: MacroTotals, cooked_weight: float) -> MacroTotals:
+    """Nutrition per 100 g of the finished dish (SPEC.md section 6.4).
+
+    $$Naehrwert_{gekocht\\_100g} = \\frac{Naehrwert_{roh\\_gesamt}}{cooked\\_weight\\_g} \\times 100$$
+
+    The cook's actual net weight is used, not the recipe's raw weight, so
+    evaporating water concentrates the values just as it does on the plate.
+    """
+    if cooked_weight <= 0:
+        raise ValueError("Das Netto-Endgewicht muss größer als 0 g sein.")
+    factor = 100.0 / cooked_weight
+    return totals.scaled(factor)
+
+
+def plate(totals_per_100g: MacroTotals, amount_g: float) -> MacroTotals:
+    """Nutrition of a served portion (SPEC.md section 6.4 plate calculator)."""
+    return totals_per_100g.scaled(amount_g / 100.0)

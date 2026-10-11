@@ -86,3 +86,40 @@ def test_scaling_multiplies_all_values() -> None:
 
     assert scaled.kcal == 265.0
     assert scaled.protein == 57.75
+
+
+def test_cooked_weight_subtracts_the_tare() -> None:
+    """SPEC.md section 6.4: cooked_weight_g = brutto - tare_weight_g."""
+    assert macros.cooked_weight_g(1800.0, 450.0) == 1350.0
+
+
+def test_cooked_per_100g_uses_the_net_weight() -> None:
+    """SPEC.md section 6.4: raw total / cooked weight * 100."""
+    chicken = _ingredient("Hähnchen", 106, 23.1, 0.0, 1.3)
+    raw = macros.total([(300.0, chicken)])
+
+    per_100g = macros.cooked_per_100g(raw, 200.0)
+
+    # 318 kcal / 200 g * 100 = 159 kcal per 100 g of the finished dish.
+    assert per_100g.kcal == pytest.approx(159.0)
+    assert per_100g.protein == pytest.approx(34.65)
+
+
+def test_cooked_per_100g_rejects_a_non_positive_weight() -> None:
+    """SPEC.md section 8: cooked_weight_g <= 0 must be an error, not a crash."""
+    chicken = _ingredient("Hähnchen", 106, 23.1, 0.0, 1.3)
+    raw = macros.total([(100.0, chicken)])
+
+    with pytest.raises(ValueError):
+        macros.cooked_per_100g(raw, 0.0)
+
+
+def test_plate_scales_from_the_cooked_per_100g_values() -> None:
+    """SPEC.md section 6.4: plate = cooked_100g * g / 100."""
+    chicken = _ingredient("Hähnchen", 106, 23.1, 0.0, 1.3)
+    per_100g = macros.cooked_per_100g(macros.total([(300.0, chicken)]), 200.0)
+
+    plate = macros.plate(per_100g, 250.0)
+
+    assert plate.kcal == pytest.approx(159.0 * 2.5)
+    assert plate.protein == pytest.approx(34.65 * 2.5)

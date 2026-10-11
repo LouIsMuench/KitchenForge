@@ -263,3 +263,101 @@ class ImageUploadRead(BaseModel):
     image_path: str
     image_url: str
     bytes: int
+
+
+# --------------------------------------------------------------------------- #
+# Container profiles (tare)
+# --------------------------------------------------------------------------- #
+
+
+class ContainerProfileRead(BaseModel):
+    """A tare profile as returned by the API (SPEC.md section 5)."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    name: str
+    tare_weight_g: float
+    kind: str
+
+
+# --------------------------------------------------------------------------- #
+# Cook mode (SPEC.md section 6.4)
+# --------------------------------------------------------------------------- #
+
+
+class CookSessionIngredientRead(BaseModel):
+    """One ingredient line of a cook session with its snapshot amount."""
+
+    id: int
+    ingredient_id: int
+    amount_g: float
+    ingredient: IngredientRead
+    # The recipe's original amount, so the UI can strike it through when the
+    # cook deviated (SPEC.md section 9.4). Never part of the session row.
+    original_amount_g: float
+    # Only meaningful once the session is completed; rounded like section 6.1.
+    contribution_per_100g: MacroRead | None = None
+
+
+class CookSessionRead(BaseModel):
+    """A cook session (SPEC.md sections 7 and 9.4)."""
+
+    id: int
+    recipe_id: int
+    recipe_title: str
+    status: str
+    cookware_profile_id: int | None
+    raw_total_weight_g: float
+    cooked_weight_g: float | None
+    started_at: datetime
+    finished_at: datetime | None
+    ingredients: list[CookSessionIngredientRead]
+    macros: MacrosRead
+    cooked_macros_per_100g: MacroRead | None = None
+    servings: int
+    # The recipe's original total raw weight, used by the "raw vs actual" hint.
+    recipe_total_weight_g: float
+    # The recipe's preparation steps. Not part of the session snapshot (SPEC.md
+    # section 6.4 only snapshots quantities) — they are read-only instructions
+    # and are carried along so the cook screen needs a single request.
+    steps: list[RecipeStepRead] = Field(default_factory=list)
+
+
+class CookSessionIngredientPatch(BaseModel):
+    """One override in PATCH /api/cook-sessions/{id}.
+
+    Amounts are the session's actual grams; the base recipe stays untouched
+    (SPEC.md section 6.4).
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: int
+    amount_g: float = Field(gt=0, le=100_000)
+
+
+class CookSessionPatch(BaseModel):
+    """Body of PATCH /api/cook-sessions/{id} (SPEC.md sections 6.4 and 9.4).
+
+    Every field is optional: the app autosaves overrides while cooking and
+    finishes the session from the completion card.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    status: str | None = None
+    cookware_profile_id: int | None = None
+    ingredients: list[CookSessionIngredientPatch] | None = None
+    # Gross weight including the cookware; the net weight is derived from the
+    # selected profile's tare (SPEC.md section 6.4).
+    gross_weight_g: float | None = Field(default=None, gt=0)
+
+    @field_validator("status")
+    @classmethod
+    def _check_status(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        if value not in {"active", "completed", "cancelled"}:
+            raise ValueError("status muss active, completed oder cancelled sein.")
+        return value

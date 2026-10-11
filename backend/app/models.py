@@ -1,10 +1,9 @@
 """SQLModel entities (SPEC.md section 5).
 
-Phase 1 builds the recipe core only: `Ingredient`, `Tag`, `RecipeTag`,
-`Recipe`, `RecipeIngredient`, `RecipeStep` and `ContainerProfile` (the last one
-is required by the section 11 seed data). `CookSession`,
-`CookSessionIngredient`, `BatchContainer`, `PantryItem` and `BarcodeCache`
-arrive in phases 3-5 (SPEC.md section 12).
+Phase 1 built the recipe core: `Ingredient`, `Tag`, `RecipeTag`, `Recipe`,
+`RecipeIngredient`, `RecipeStep` and `ContainerProfile`. Phase 3 adds the cook
+mode entities `CookSession` and `CookSessionIngredient`. `BatchContainer`,
+`PantryItem` and `BarcodeCache` arrive in phases 4-5 (SPEC.md section 12).
 """
 
 from __future__ import annotations
@@ -12,6 +11,11 @@ from __future__ import annotations
 from datetime import UTC, datetime
 
 from sqlmodel import Field, SQLModel
+
+# SPEC.md section 5: a cook session walks through these three states.
+SESSION_ACTIVE = "active"
+SESSION_COMPLETED = "completed"
+SESSION_CANCELLED = "cancelled"
 
 
 def utcnow() -> datetime:
@@ -104,3 +108,35 @@ class ContainerProfile(SQLModel, table=True):
     name: str  # z.B. "Glasbox 1L", "Topf groß"
     tare_weight_g: float
     kind: str  # "cookware" | "storage"
+
+
+class CookSession(SQLModel, table=True):
+    """One live cooking run of a recipe (SPEC.md sections 5 and 6.4).
+
+    The session is isolated from the recipe: the actual amounts live in
+    `CookSessionIngredient` and overrides never touch the base recipe.
+    """
+
+    id: int | None = Field(default=None, primary_key=True)
+    recipe_id: int = Field(foreign_key="recipe.id")
+    status: str = SESSION_ACTIVE  # "active" | "completed" | "cancelled"
+    cookware_profile_id: int | None = Field(
+        default=None, foreign_key="containerprofile.id"
+    )
+    raw_total_weight_g: float  # Summe der Ist-Mengen
+    cooked_weight_g: float | None = None  # Netto-Endgewicht (brutto - Tara)
+    started_at: datetime
+    finished_at: datetime | None = None
+
+
+class CookSessionIngredient(SQLModel, table=True):
+    """The session's own snapshot of one ingredient amount (SPEC.md section 5).
+
+    Created when the session starts; edits only ever change this row, never the
+    base `RecipeIngredient`.
+    """
+
+    id: int | None = Field(default=None, primary_key=True)
+    session_id: int = Field(foreign_key="cooksession.id", index=True)
+    ingredient_id: int = Field(foreign_key="ingredient.id")
+    amount_g: float
