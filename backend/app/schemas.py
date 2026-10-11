@@ -109,13 +109,6 @@ class IngredientRead(IngredientBase):
     source: str
 
 
-class IngredientDeleteError(BaseModel):
-    """Body of the 409 answer when an ingredient is still in use (SPEC.md 5)."""
-
-    detail: str
-    recipes: list[str] = Field(default_factory=list)
-
-
 # --------------------------------------------------------------------------- #
 # Tags
 # --------------------------------------------------------------------------- #
