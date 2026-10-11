@@ -1,0 +1,41 @@
+@import 'tailwindcss';
+
+/* SPEC.md section 9.0: dark mode uses the `class` strategy and follows the
+   system unless the user overrides it in the settings screen. Tailwind v4 has
+   no JS config, so the variant is declared here. */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Design tokens from SPEC.md section 9.0. `static` forces every variable to be
+   emitted even when no component uses it yet — a declared design system must
+   exist in the CSS rather than being tree-shaken away. */
+@theme static {
+	--color-primary: var(--color-amber-600);
+	--color-surface: var(--color-zinc-50);
+	--color-surface-dark: var(--color-zinc-950);
+
+	--color-macro-protein: var(--color-sky-500);
+	--color-macro-carbs: var(--color-amber-500);
+	--color-macro-fat: var(--color-rose-400);
+
+	--color-status-success: var(--color-green-500);
+	--color-status-warning: var(--color-amber-500);
+	--color-status-error: var(--color-red-500);
+}
+
+/* SPEC.md section 9.0: touch targets are at least 44 px. */
+@layer base {
+	html {
+		-webkit-text-size-adjust: 100%;
+	}
+
+	body {
+		@apply bg-zinc-50 text-zinc-900 antialiased dark:bg-zinc-950 dark:text-zinc-100;
+	}
+
+	button,
+	[role='button'],
+	a.touch-target {
+		min-height: 44px;
+		min-width: 44px;
+	}
+}
