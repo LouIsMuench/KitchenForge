@@ -1,0 +1,93 @@
+# KitchenForge
+
+Self-hosted, mobile-first PWA für präzise Rezept-Nährwertberechnung, Live-
+Skalierung, Kochmodus mit Roh-vs-Gekocht-Kalkulation, Mealprep-/Tiefkühl-
+Inventar und Pantry-Matching.
+
+Die verbindliche Spezifikation steht in [`SPEC.md`](./SPEC.md) — sie ist die
+einzige Quelle der Wahrheit für Scope, Datenmodell, Formeln und UI.
+
+Zielhardware ist ein Raspberry Pi 4 (ARM64) mit Docker Compose und HTTPS über
+Tailscale Serve. Endgeräte sind ausschließlich Android-Smartphones (Chrome);
+Desktop funktioniert, ist aber zweitrangig. UI-Sprache ist Deutsch, Code und
+Kommentare sind Englisch.
+
+## Aktueller Stand
+
+**Phase 0 (Scaffold) umgesetzt.** Enthalten: FastAPI-Grundgerüst mit
+`/api/health`, SQLite mit WAL-Modus, SvelteKit + Tailwind + PWA-Setup,
+Multi-Stage-Dockerfile und Compose-Datei. Fachlogik (Rezepte, Zutaten, Timer,
+Kochmodus, Mealprep, Pantry, Barcode) kommt in den Phasen 1–5 gemäß
+`SPEC.md` Abschnitt 12.
+
+## Starten mit Docker (empfohlen)
+
+```bash
+docker compose up --build
+```
+
+Danach ist die App unter <http://localhost:8000> erreichbar, der Health-Check
+unter <http://localhost:8000/api/health>. Die SQLite-Datenbank liegt im
+Volume `kitchenforge-data` auf `/app/data` und überlebt Rebuilds.
+
+Optionales Single-User-Passwort (SPEC.md Abschnitt 10): nur wenn gesetzt, wird
+ein Login verlangt. In eine lokale `.env` legen, niemals committen:
+
+```bash
+KITCHENFORGE_PASSCODE=dein-passcode
+```
+
+## Entwicklung ohne Docker
+
+Backend (venv auf Python 3.11+; die Entwicklungsmaschine nutzt 3.14, das
+Container-Image pinnt 3.12):
+
+```bash
+python -m venv .venv
+.venv/Scripts/python -m pip install -r backend/requirements.txt   # Windows
+cd backend && ../.venv/Scripts/python -m uvicorn app.main:app --reload
+```
+
+Frontend (Node >= 18.13):
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Der Dev-Server liefert nur das Frontend; für das Zusammenspiel muss das
+Backend den gebauten Bundle ausliefern (`KITCHENFORGE_STATIC_DIR`).
+
+## Prüfen
+
+```bash
+cd backend && python -m pytest        # Backend-Smoke-Tests
+cd frontend && npm run check          # svelte-check (0 errors erwartet)
+cd frontend && npm run build          # Produktions-Build inkl. Service Worker
+```
+
+## Nützliche Umgebungsvariablen
+
+| Variable | Standard | Zweck |
+|---|---|---|
+| `KITCHENFORGE_DB_PATH` | `/app/data/kitchenforge.db` | Pfad der SQLite-Datei |
+| `KITCHENFORGE_STATIC_DIR` | `/app/static` | Verzeichnis des Frontend-Builds |
+| `KITCHENFORGE_PASSCODE` | nicht gesetzt | Aktiviert den Login |
+
+## Projektstruktur
+
+```
+kitchenforge/
+├── SPEC.md               # verbindliche Spezifikation
+├── Dockerfile            # Multi-Stage: Frontend-Build -> Backend serviert Static
+├── docker-compose.yml
+├── backend/
+│   ├── app/              # main.py, db.py (+ models/schemas/routers/services ab Phase 1)
+│   ├── tests/
+│   └── requirements.txt
+└── frontend/
+    ├── src/routes/       # UI (SPEC.md Abschnitt 9)
+    ├── src/lib/          # components, stores
+    └── static/icons/     # PWA-Icons
+```
