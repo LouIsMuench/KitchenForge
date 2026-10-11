@@ -1,0 +1,33 @@
+# KitchenForge (SPEC.md section 3).
+# Single service: FastAPI serves both the API and the built frontend.
+services:
+  kitchenforge:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    # Bind to all interfaces so Tailscale Serve can front it with HTTPS
+    # (SPEC.md section 1). The port is not meant to be exposed publicly.
+    ports:
+      - "8000:8000"
+    volumes:
+      # SPEC.md section 2: the SQLite database (and later uploaded images)
+      # live on this volume.
+      - kitchenforge-data:/app/data
+    environment:
+      # Optional single-user passcode (SPEC.md section 10). Unset = no login.
+      # Set it in a local .env file, never in the repository.
+      KITCHENFORGE_PASSCODE: ${KITCHENFORGE_PASSCODE:-}
+    restart: unless-stopped
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3).status == 200 else 1)"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+volumes:
+  kitchenforge-data:

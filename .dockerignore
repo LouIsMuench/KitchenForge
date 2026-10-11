@@ -1,0 +1,29 @@
+# Keep the build context small and deterministic.
+.git
+.gitignore
+.venv
+**/__pycache__
+**/*.py[cod]
+**/.pytest_cache
+
+# Runtime data and secrets must never enter the image.
+data/
+*.db
+*.db-wal
+*.db-shm
+.env
+.env.*
+
+# Frontend dependencies and build output are produced inside the image.
+frontend/node_modules
+frontend/.svelte-kit
+frontend/build
+frontend/dev-dist
+
+# Docs and editor config.
+SPEC.md
+AGENTS.md
+README.md
+.vscode
+.idea
+.DS_Store
