@@ -3,12 +3,9 @@
 	 * SPEC.md section 9.9 settings screen.
 	 *
 	 * Implemented here: dark mode preference, the tare-profile CRUD (SPEC.md
-	 * section 12, phase 4), link to the ingredient management and the info block
-	 * (app version, database path, API ping).
-	 *
-	 * TODO(ANNahme): SPEC.md section 9.9 also lists the backup export/import;
-	 * those endpoints are phase 5, so the section states where the feature lives
-	 * instead of shipping non-functional controls.
+	 * section 12, phase 4), the backup export/import (phase 5), link to the
+	 * ingredient management and the info block (app version, database path,
+	 * API ping).
 	 */
 
 	import { onMount } from 'svelte';
