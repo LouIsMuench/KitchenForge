@@ -121,6 +121,64 @@ export interface ImageUploadResult {
 	bytes: number;
 }
 
+/* ------------------------------------------------------ cook mode (phase 3) */
+
+export type CookSessionStatus = 'active' | 'completed' | 'cancelled';
+
+export type ContainerKind = 'cookware' | 'storage';
+
+export interface ContainerProfile {
+	id: number;
+	name: string;
+	tare_weight_g: number;
+	kind: ContainerKind;
+}
+
+export interface CookSessionIngredient {
+	id: number;
+	ingredient_id: number;
+	amount_g: number;
+	ingredient: Ingredient;
+	/** The recipe's saved amount, so the UI can strike it through on a change. */
+	original_amount_g: number;
+	/** Only set once the session is completed (per 100 g of the line). */
+	contribution_per_100g: MacroValues | null;
+}
+
+export interface CookSession {
+	id: number;
+	recipe_id: number;
+	recipe_title: string;
+	status: CookSessionStatus;
+	cookware_profile_id: number | null;
+	raw_total_weight_g: number;
+	cooked_weight_g: number | null;
+	started_at: string;
+	finished_at: string | null;
+	ingredients: CookSessionIngredient[];
+	macros: Macros;
+	cooked_macros_per_100g: MacroValues | null;
+	servings: number;
+	recipe_total_weight_g: number;
+	/** The recipe's steps; read-only instructions carried with the session. */
+	steps: RecipeStep[];
+}
+
+/** One override in PATCH /api/cook-sessions/{id} (SPEC.md section 6.4). */
+export interface CookSessionIngredientPatch {
+	id: number;
+	amount_g: number;
+}
+
+/** Body of PATCH /api/cook-sessions/{id}; every field is optional. */
+export interface CookSessionPatch {
+	status?: CookSessionStatus;
+	cookware_profile_id?: number;
+	ingredients?: CookSessionIngredientPatch[];
+	/** Gross weight incl. the cookware; the net weight is derived server-side. */
+	gross_weight_g?: number;
+}
+
 export interface HealthStatus {
 	status: string;
 	version: string;

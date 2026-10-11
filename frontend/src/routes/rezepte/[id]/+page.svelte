@@ -13,7 +13,7 @@
 	import MacroChips from '$lib/components/MacroChips.svelte';
 	import RecipeImage from '$lib/components/RecipeImage.svelte';
 	import TimerChips from '$lib/components/TimerChips.svelte';
-	import { ApiError, deleteRecipe, getRecipe, isOffline } from '$lib/api';
+	import { ApiError, deleteRecipe, getRecipe, isOffline, startCookSession } from '$lib/api';
 	import { MAX_SCALE, MIN_SCALE, scaleMacros } from '$lib/macros';
 	import { stepTimerLabel } from '$lib/stores/timer';
 	import { findDurations } from '$lib/time';
@@ -31,6 +31,8 @@ let shownServings = $state(1);
 let menuOpen = $state(false);
 let confirmDelete = $state(false);
 let deleting = $state(false);
+/** True while the cook session is being created (SPEC.md section 9.2 CTA). */
+let startingCook = $state(false);
 /** Ingredient ids ticked off; visual only, persisted per recipe. */
 let checked = $state<number[]>([]);
 
@@ -110,6 +112,22 @@ async function confirmRemoval() {
 		confirmDelete = false;
 	} finally {
 		deleting = false;
+	}
+}
+
+/** SPEC.md section 9.2: start cooking at the recipe's own servings. */
+async function startCooking() {
+	startingCook = true;
+	try {
+		const session = await startCookSession(recipeId);
+		await goto(`/kochen/${session.id}`);
+	} catch (caught) {
+		pushToast(
+			caught instanceof ApiError ? caught.message : 'Kochmodus konnte nicht gestartet werden.',
+			'error'
+		);
+	} finally {
+		startingCook = false;
 	}
 }
 </script>
@@ -337,20 +355,19 @@ async function confirmRemoval() {
 		</section>
 	{/if}
 
-	<!-- Sticky bottom CTA. Both actions belong to later phases (SPEC.md 12). -->
+	<!-- Sticky bottom CTA (SPEC.md section 9.2). -->
 	<div class="sticky bottom-20 z-30 mt-6 flex gap-2 md:bottom-4">
-		<!-- TODO(ANNahme): SPEC.md section 9.2 requires "Kochmodus starten" and
-		     "Mealprep einräumen" here. Cook mode is phase 3 and mealprep phase 4
-		     (section 12), so phase 1 renders them disabled with a visible reason
-		     rather than linking to routes that do not exist yet. -->
 		<button
 			type="button"
-			disabled
-			class="flex-1 rounded-xl bg-amber-600 px-4 py-3 font-semibold text-white opacity-60"
-			title="Kochmodus folgt in Phase 3"
+			class="flex-1 rounded-xl bg-amber-600 px-4 py-3 font-semibold text-white disabled:opacity-60"
+			disabled={startingCook}
+			onclick={startCooking}
 		>
-			Kochmodus starten
+			{startingCook ? 'Startet …' : 'Kochmodus starten'}
 		</button>
+		<!-- TODO(ANNahme): SPEC.md section 9.2 also asks for "Mealprep einräumen"
+		     (?recipe={id}); mealprep is phase 4 (section 12), so the secondary
+		     action stays disabled with a visible reason until then. -->
 		<button
 			type="button"
 			disabled

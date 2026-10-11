@@ -7,6 +7,10 @@
  */
 
 import type {
+	ContainerKind,
+	ContainerProfile,
+	CookSession,
+	CookSessionPatch,
 	HealthStatus,
 	ImageUploadResult,
 	Ingredient,
@@ -216,4 +220,31 @@ export function uploadRecipeImageWithProgress(
 
 export function deleteRecipeImage(id: number): Promise<RecipeDetail> {
 	return request<RecipeDetail>(`/api/recipes/${id}/image`, { method: 'DELETE' });
+}
+
+/* ------------------------------------------------------------ cook mode */
+
+export function startCookSession(recipeId: number): Promise<CookSession> {
+	return request<CookSession>(`/api/recipes/${recipeId}/cook-sessions`, {
+		method: 'POST'
+	});
+}
+
+export function getCookSession(sessionId: number): Promise<CookSession> {
+	return request<CookSession>(`/api/cook-sessions/${sessionId}`);
+}
+
+export function updateCookSession(
+	sessionId: number,
+	payload: CookSessionPatch
+): Promise<CookSession> {
+	return request<CookSession>(`/api/cook-sessions/${sessionId}`, {
+		method: 'PATCH',
+		...json(payload)
+	});
+}
+
+export function listContainerProfiles(kind?: ContainerKind): Promise<ContainerProfile[]> {
+	const search = kind ? `?kind=${kind}` : '';
+	return request<ContainerProfile[]>(`/api/container-profiles${search}`);
 }

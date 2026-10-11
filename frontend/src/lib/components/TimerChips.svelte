@@ -23,9 +23,11 @@
 		label: string;
 		/** Optional explicit duration saved in the editor. */
 		fallbackSeconds?: number | null;
+		/** SPEC.md section 9.4: cook mode wants 56 px chips. */
+		large?: boolean;
 	}
 
-	let { text, label, fallbackSeconds = null }: Props = $props();
+	let { text, label, fallbackSeconds = null, large = false }: Props = $props();
 
 	interface Chip {
 		key: string;
@@ -63,17 +65,19 @@
 </script>
 
 {#if chips.length > 0}
-	<ul class="mt-2 ml-10 flex flex-wrap gap-1.5">
+	<ul class="mt-2 {large ? '' : 'ml-10'} flex flex-wrap gap-1.5">
 		{#each chips as chip (chip.key)}
 			<li>
 				<!-- SPEC.md section 9.2: recognised times are timer chips. -->
 				<button
 					type="button"
-					class="inline-flex items-center gap-1.5 rounded-full bg-amber-500/15 px-3 py-2 text-xs font-semibold text-amber-800 hover:bg-amber-500/25 dark:text-amber-300"
+					class="inline-flex items-center gap-1.5 rounded-full bg-amber-500/15 px-3 text-xs font-semibold text-amber-800 hover:bg-amber-500/25 dark:text-amber-300 {large
+						? 'min-h-[56px] px-4 text-sm'
+						: 'py-2'}"
 					title="Timer für {label} starten"
 					onclick={() => start(chip)}
 				>
-					<Timer size={14} aria-hidden="true" />
+					<Timer size={large ? 18 : 14} aria-hidden="true" />
 					{formatDuration(chip.seconds)}
 				</button>
 			</li>
