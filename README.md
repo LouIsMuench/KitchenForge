@@ -14,10 +14,13 @@ Kommentare sind Englisch.
 
 ## Aktueller Stand
 
-**Phase 0 (Scaffold) umgesetzt.** Enthalten: FastAPI-Grundgerüst mit
-`/api/health`, SQLite mit WAL-Modus, SvelteKit + Tailwind + PWA-Setup,
-Multi-Stage-Dockerfile und Compose-Datei. Fachlogik (Rezepte, Zutaten, Timer,
-Kochmodus, Mealprep, Pantry, Barcode) kommt in den Phasen 1–5 gemäß
+**Phase 0 (Scaffold), Phase 1 (Rezept-Kern) und Phase 2 (Timer) umgesetzt.**
+Enthalten: FastAPI-Grundgerüst mit `/api/health`, SQLite mit WAL-Modus,
+SvelteKit + Tailwind + PWA-Setup, Multi-Stage-Dockerfile und Compose-Datei,
+Rezept-Datenmodell mit Seed, Zutatenverwaltung, kompletter Rezept-Editor,
+Übersicht/Detail mit Live-Skalierung und Auto-Taxonomie sowie der globale
+Timer-Dock (Zeit-Erkennung per Regex, Sleep-Resilience, Ton + Vibration).
+Kochmodus, Mealprep, Pantry und Barcode folgen in den Phasen 3–5 gemäß
 `SPEC.md` Abschnitt 12.
 
 ## Starten mit Docker (empfohlen)
@@ -65,6 +68,7 @@ Backend den gebauten Bundle ausliefern (`KITCHENFORGE_STATIC_DIR`).
 cd backend && python -m pytest        # Backend-Smoke-Tests
 cd frontend && npm run check          # svelte-check (0 errors erwartet)
 cd frontend && npm run build          # Produktions-Build inkl. Service Worker
+cd frontend && npm test               # Timer-Logik-Tests (Node-Test-Runner)
 ```
 
 ## Nützliche Umgebungsvariablen
@@ -89,5 +93,6 @@ kitchenforge/
 └── frontend/
     ├── src/routes/       # UI (SPEC.md Abschnitt 9)
     ├── src/lib/          # components, stores
+    ├── tests/            # Timer-Logik-Tests (npm test)
     └── static/icons/     # PWA-Icons
 ```

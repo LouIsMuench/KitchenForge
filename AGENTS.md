@@ -6,9 +6,11 @@ inventory, and pantry matching. Single household, single tenant.
 
 ## Project
 
-- **Status: Phase 1 (recipe core) complete.** Data model, seed, ingredient
-  management, the full recipe editor, overview/detail, auto taxonomy and scaling
-  exist and are tested. Phases 2–5 (SPEC §12) are not built.
+- **Status: Phase 2 (timer) complete.** Phase 1 (recipe core: data model, seed,
+  ingredient management, recipe editor, overview/detail, auto taxonomy, scaling)
+  and phase 2 (regex time detection, timer chips, global timer dock, sleep
+  resilience, sound + vibration) exist and are tested. Phases 3–5 (SPEC §12) are
+  not built.
 - `SPEC.md` is the **single source of truth** ("verbindlich"). Build nothing
   that is not in it. On ambiguity: assume, mark the code `// TODO(ANNahme): …`
   (keep that exact spelling so assumptions stay greppable), and list it in the
@@ -31,12 +33,13 @@ python explicitly.
 - Backend dev server: `Set-Location backend; & ..\.venv\Scripts\python.exe -m uvicorn app.main:app --reload`
 - Frontend check: `$env:PATH = "C:\Program Files\nodejs;" + $env:PATH; Set-Location frontend; & npm.cmd run check`
 - Frontend build: same prefix, `& npm.cmd run build`
+- Frontend logic tests: same prefix, `& npm.cmd test` (Node's built-in runner)
 - Full stack: `docker compose up --build` (container listens on port 8000)
 - Validate compose without a daemon: `docker compose config`
 
 Use `npm.cmd`, not `npm`: the `.ps1` shims are blocked by the PowerShell
 execution policy. Required after every phase (SPEC §13.2): `pytest` plus
-`npm run check` **and** `npm run build`.
+`npm run check` **and** `npm run build` (plus `npm test` since phase 2).
 
 **Git Bash mangles container paths**: `docker compose exec … ls /app/data`
 becomes `C:/Program Files/Git/app/data` and silently inspects the wrong thing.
@@ -76,8 +79,18 @@ Layout fixed by SPEC §3. What exists today:
   `IngredientModal`, `RecipeEditor`), routes `/` (overview), `/rezepte/neu`,
   `/rezepte/[id]`, `/rezepte/[id]/bearbeiten`, `/zutaten`, `/einstellungen`,
   `+error.svelte`.
-- Still to create in later phases: the timer/cook/mealprep/pantry/barcode
-  routers, `src/lib/stores/timer.ts`, and the `/vorrat` and `/mealprep` routes.
+- **Phase 2 added (frontend):** `lib/timer.ts` (pure state machine: target
+  timestamps, pause/resume/+1 Min/acknowledge, sorting, `mm:ss` formatting),
+  `lib/alarm.ts` (3× Web-Audio beep + `navigator.vibrate([200,100,200])`,
+  AudioContext unlocked on the first gesture), `lib/stores/timer.ts` (single
+  250 ms tick derived from the wall clock, localStorage persistence with shape
+  validation and 24 h staleness pruning, alarm repeated every 4 s until
+  acknowledged), components `TimerDock.svelte` (z-50, mounted in `+layout.svelte`)
+  and `TimerChips.svelte` (wired into the `/rezepte/[id]` steps), and
+  `frontend/tests/timer.test.ts` run by `npm test` (Node's built-in runner).
+  No backend work in phase 2 — timers are purely client-side (SPEC §6.3).
+- Still to create in later phases: the cook/mealprep/pantry/barcode routers and
+  the `/mealprep`, `/vorrat` routes and `/kochen/[sessionId]`.
 
 ## Conventions
 
