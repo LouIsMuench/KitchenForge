@@ -7,6 +7,10 @@ pydantic>=2.9
 # SPEC.md section 2 fixes Pillow for the image pipeline (WebP conversion,
 # max 1200 px, quality 80, EXIF stripped). Used from phase 1 onwards.
 pillow>=11.0
+# Required by FastAPI to parse the multipart body of POST
+# /api/recipes/{id}/image (SPEC.md section 3, section 7). Not an optional
+# extra: without it FastAPI refuses to start the upload route at all.
+python-multipart>=0.0.20
 
 # Test tooling (SPEC.md section 13.2).
 pytest>=8.3
