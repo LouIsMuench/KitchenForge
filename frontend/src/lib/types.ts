@@ -134,6 +134,13 @@ export interface ContainerProfile {
 	kind: ContainerKind;
 }
 
+/** Writable tare-profile fields (SPEC.md section 9.9 settings form). */
+export interface ContainerProfileWrite {
+	name: string;
+	tare_weight_g: number;
+	kind: ContainerKind;
+}
+
 export interface CookSessionIngredient {
 	id: number;
 	ingredient_id: number;
@@ -186,3 +193,64 @@ export interface HealthStatus {
 }
 
 export type RecipeSort = 'newest' | 'name' | 'kcal';
+
+/* ------------------------------------------------------ mealprep (phase 4) */
+
+/** Storage location of a container (SPEC.md section 5). */
+export type StorageLocation = 'fridge' | 'freezer';
+
+/** One filled storage container (SPEC.md section 5). */
+export interface Batch {
+	id: number;
+	cook_session_id: number | null;
+	container_profile_id: number;
+	container_name: string;
+	fill_weight_g: number;
+	storage: StorageLocation;
+	produced_at: string;
+	/** `null` when no ingredient of the dish has a shelf-life value (SPEC 6.5). */
+	expires_at: string | null;
+	consumed: boolean;
+	recipe_id: number;
+	recipe_title: string;
+}
+
+/** One row of the container split (SPEC.md section 9.6). */
+export interface BatchLineWrite {
+	container_profile_id: number;
+	fill_weight_g: number;
+	storage: StorageLocation;
+}
+
+/** Body of the batch-split save endpoints (SPEC.md sections 7 and 9.6). */
+export interface BatchWrite {
+	batches: BatchLineWrite[];
+	/** Required for the manual arrangement (`/api/recipe-batches`). */
+	recipe_id?: number;
+	/** Required for the manual arrangement; the dish's cooked weight. */
+	cooked_weight_g?: number;
+	/** Set after the user confirmed the 🔴 freezer warning (SPEC.md section 6.5). */
+	confirmed_freezer_warnings?: boolean;
+}
+
+/** Body of PATCH /api/batches/{id} (SPEC.md section 9.6). */
+export interface BatchPatch {
+	consumed?: boolean;
+	storage?: StorageLocation;
+}
+
+/** The MHD preview of a dish before its split is saved (SPEC.md section 9.6). */
+export interface BatchOverview {
+	recipe_id: number;
+	recipe_title: string;
+	recipe_servings: number;
+	cook_session_id: number | null;
+	cooked_weight_g: number | null;
+	fridge_expires_at: string | null;
+	freezer_expires_at: string | null;
+	fridge_limiting_ingredient: string | null;
+	freezer_limiting_ingredient: string | null;
+	freezer_blockers: string[];
+	ingredients: Ingredient[];
+	batches: Batch[];
+}

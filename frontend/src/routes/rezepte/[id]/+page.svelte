@@ -365,17 +365,14 @@ async function startCooking() {
 		>
 			{startingCook ? 'Startet …' : 'Kochmodus starten'}
 		</button>
-		<!-- TODO(ANNahme): SPEC.md section 9.2 also asks for "Mealprep einräumen"
-		     (?recipe={id}); mealprep is phase 4 (section 12), so the secondary
-		     action stays disabled with a visible reason until then. -->
-		<button
-			type="button"
-			disabled
-			class="rounded-xl border border-zinc-300 bg-white px-4 py-3 font-medium text-zinc-500 opacity-60 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-400"
-			title="Mealprep folgt in Phase 4"
+		<!-- SPEC.md section 9.2: the secondary CTA opens the mealprep screen for
+		     this recipe ("Mealprep einräumen", ?recipe={id}). -->
+		<a
+			href="/mealprep?recipe={recipe.id}"
+			class="flex min-h-[44px] items-center justify-center rounded-xl border border-zinc-300 bg-white px-4 py-3 font-medium text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
 		>
 			Mealprep
-		</button>
+		</a>
 	</div>
 {/if}
 

@@ -7,10 +7,16 @@
  */
 
 import type {
+	Batch,
+	BatchOverview,
+	BatchPatch,
+	BatchWrite,
 	ContainerKind,
 	ContainerProfile,
+	ContainerProfileWrite,
 	CookSession,
 	CookSessionPatch,
+	CookSessionStatus,
 	HealthStatus,
 	ImageUploadResult,
 	Ingredient,
@@ -234,6 +240,12 @@ export function getCookSession(sessionId: number): Promise<CookSession> {
 	return request<CookSession>(`/api/cook-sessions/${sessionId}`);
 }
 
+/** Cook sessions, newest first — the mealprep source picker (SPEC.md 9.6). */
+export function listCookSessions(status?: CookSessionStatus): Promise<CookSession[]> {
+	const search = status ? `?status_filter=${status}` : '';
+	return request<CookSession[]>(`/api/cook-sessions${search}`);
+}
+
 export function updateCookSession(
 	sessionId: number,
 	payload: CookSessionPatch
@@ -247,4 +259,80 @@ export function updateCookSession(
 export function listContainerProfiles(kind?: ContainerKind): Promise<ContainerProfile[]> {
 	const search = kind ? `?kind=${kind}` : '';
 	return request<ContainerProfile[]>(`/api/container-profiles${search}`);
+}
+
+/* -------------------------------------------------------- tare profiles */
+
+export function createContainerProfile(
+	payload: ContainerProfileWrite
+): Promise<ContainerProfile> {
+	return request<ContainerProfile>('/api/container-profiles', {
+		method: 'POST',
+		...json(payload)
+	});
+}
+
+export function updateContainerProfile(
+	id: number,
+	payload: Partial<ContainerProfileWrite>
+): Promise<ContainerProfile> {
+	return request<ContainerProfile>(`/api/container-profiles/${id}`, {
+		method: 'PATCH',
+		...json(payload)
+	});
+}
+
+export function deleteContainerProfile(id: number): Promise<void> {
+	return request<void>(`/api/container-profiles/${id}`, { method: 'DELETE' });
+}
+
+/* -------------------------------------------------------------- mealprep */
+
+/**
+ * The MHD preview of a dish (SPEC.md section 9.6). A cook session is preferred
+ * over a recipe because it carries the actual dish's ingredients and its end
+ * weight; the manual arrangement passes a recipe and a typed weight instead.
+ */
+export function getBatchOverview(params: {
+	sessionId?: number;
+	recipeId?: number;
+	cookedWeightG?: number;
+}): Promise<BatchOverview> {
+	const search = new URLSearchParams();
+	if (params.sessionId !== undefined) search.set('session_id', String(params.sessionId));
+	if (params.recipeId !== undefined) search.set('recipe_id', String(params.recipeId));
+	if (params.cookedWeightG !== undefined) {
+		search.set('cooked_weight_g', String(params.cookedWeightG));
+	}
+	return request<BatchOverview>(`/api/batches/overview?${search.toString()}`);
+}
+
+/** Save a cook session's container split; replaces the previous one. */
+export function saveSessionBatches(
+	sessionId: number,
+	payload: BatchWrite
+): Promise<Batch[]> {
+	return request<Batch[]>(`/api/cook-sessions/${sessionId}/batches`, {
+		method: 'POST',
+		...json(payload)
+	});
+}
+
+/** Arrange mealprep manually: recipe + weight, no session (SPEC.md section 9.6). */
+export function saveManualBatches(payload: BatchWrite): Promise<Batch[]> {
+	return request<Batch[]>('/api/recipe-batches', { method: 'POST', ...json(payload) });
+}
+
+/** The inventory, sorted by `expires_at` ascending (SPEC.md section 7). */
+export function listBatches(includeConsumed = false): Promise<Batch[]> {
+	const search = includeConsumed ? '?include_consumed=true' : '';
+	return request<Batch[]>(`/api/batches${search}`);
+}
+
+export function updateBatch(id: number, payload: BatchPatch): Promise<Batch> {
+	return request<Batch>(`/api/batches/${id}`, { method: 'PATCH', ...json(payload) });
+}
+
+export function deleteBatch(id: number): Promise<void> {
+	return request<void>(`/api/batches/${id}`, { method: 'DELETE' });
 }

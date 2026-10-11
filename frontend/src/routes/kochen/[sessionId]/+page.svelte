@@ -20,6 +20,7 @@
 		Flame,
 		RotateCcw,
 		Scale,
+		Snowflake,
 		Square,
 		UtensilsCrossed
 	} from 'lucide-svelte';
@@ -534,10 +535,15 @@
 		</div>
 
 		{#if session.status === 'completed'}
-			<!-- 5. Mealprep is phase 4 (SPEC.md section 12); the CTA is shown then. -->
-			<p class="mt-4 text-xs text-zinc-500 dark:text-zinc-400">
-				Das Einräumen als Mealprep folgt in Phase 4.
-			</p>
+			<!-- 5. Mealprep (SPEC.md section 9.4 step 5): the completed dish can be
+			     arranged straight into containers, pre-filled with this session. -->
+			<a
+				href="/mealprep?session={session.id}"
+				class="mt-4 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-amber-600 bg-amber-50 px-4 py-3 font-semibold text-amber-800 hover:bg-amber-100 dark:bg-amber-950/40 dark:text-amber-300 dark:hover:bg-amber-950/60"
+			>
+				<Snowflake size={18} aria-hidden="true" />
+				Als Mealprep einräumen
+			</a>
 		{/if}
 	</section>
 

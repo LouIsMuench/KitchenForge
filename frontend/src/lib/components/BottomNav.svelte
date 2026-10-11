@@ -13,8 +13,8 @@
 	};
 
 	// TODO(ANNahme): SPEC.md section 12 stages the routes across phases 1-5.
-	// Phase 1 ships "/" (recipes) and "/einstellungen"; "/vorrat" is phase 5 and
-	// "/mealprep" phase 4. The not-yet-built slots render as visibly inactive
+	// Phase 1 ships "/" (recipes) and "/einstellungen", phase 4 "/mealprep";
+	// "/vorrat" is phase 5. The not-yet-built slots render as visibly inactive
 	// instead of linking to routes that would 404, and become live in the phase
 	// that implements them.
 
@@ -24,7 +24,7 @@
 	];
 
 	const trailing: NavItem[] = [
-		{ href: '/mealprep', label: 'Mealprep', icon: Snowflake, ready: false },
+		{ href: '/mealprep', label: 'Mealprep', icon: Snowflake },
 		{ href: '/einstellungen', label: 'Einstellungen', icon: Settings }
 	];
 
