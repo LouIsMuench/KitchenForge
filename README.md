@@ -14,14 +14,18 @@ Kommentare sind Englisch.
 
 ## Aktueller Stand
 
-**Phase 0 (Scaffold), Phase 1 (Rezept-Kern) und Phase 2 (Timer) umgesetzt.**
+**Phase 0 (Scaffold), Phase 1 (Rezept-Kern), Phase 2 (Timer) und Phase 3
+(Kochmodus) umgesetzt.**
 Enthalten: FastAPI-Grundgerüst mit `/api/health`, SQLite mit WAL-Modus,
 SvelteKit + Tailwind + PWA-Setup, Multi-Stage-Dockerfile und Compose-Datei,
 Rezept-Datenmodell mit Seed, Zutatenverwaltung, kompletter Rezept-Editor,
-Übersicht/Detail mit Live-Skalierung und Auto-Taxonomie sowie der globale
-Timer-Dock (Zeit-Erkennung per Regex, Sleep-Resilience, Ton + Vibration).
-Kochmodus, Mealprep, Pantry und Barcode folgen in den Phasen 3–5 gemäß
-`SPEC.md` Abschnitt 12.
+Übersicht/Detail mit Live-Skalierung und Auto-Taxonomie, der globale
+Timer-Dock (Zeit-Erkennung per Regex, Sleep-Resilience, Ton + Vibration) sowie
+der Kochmodus: Sessions als Snapshot des Rezepts, Ist-Mengen-Overrides,
+Fertigstellung mit Tara und Schrumpfung, Nährwerte pro 100 g gekocht und
+Teller-Rechner.
+Mealprep, Pantry und Barcode folgen in den Phasen 4–5 gemäß `SPEC.md`
+Abschnitt 12.
 
 ## Starten mit Docker (empfohlen)
 

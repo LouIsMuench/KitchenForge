@@ -6,11 +6,12 @@ inventory, and pantry matching. Single household, single tenant.
 
 ## Project
 
-- **Status: Phase 2 (timer) complete.** Phase 1 (recipe core: data model, seed,
-  ingredient management, recipe editor, overview/detail, auto taxonomy, scaling)
-  and phase 2 (regex time detection, timer chips, global timer dock, sleep
-  resilience, sound + vibration) exist and are tested. Phases 3–5 (SPEC §12) are
-  not built.
+- **Status: Phase 3 (cook mode) complete.** Phase 1 (recipe core: data model,
+  seed, ingredient management, recipe editor, overview/detail, auto taxonomy,
+  scaling), phase 2 (regex time detection, timer chips, global timer dock, sleep
+  resilience, sound + vibration) and phase 3 (cook sessions with snapshot
+  isolation, overrides, completion with tare + shrinkage, plate calculator)
+  exist and are tested. Phases 4–5 (SPEC §12) are not built.
 - `SPEC.md` is the **single source of truth** ("verbindlich"). Build nothing
   that is not in it. On ambiguity: assume, mark the code `// TODO(ANNahme): …`
   (keep that exact spelling so assumptions stay greppable), and list it in the
@@ -89,8 +90,27 @@ Layout fixed by SPEC §3. What exists today:
   and `TimerChips.svelte` (wired into the `/rezepte/[id]` steps), and
   `frontend/tests/timer.test.ts` run by `npm test` (Node's built-in runner).
   No backend work in phase 2 — timers are purely client-side (SPEC §6.3).
-- Still to create in later phases: the cook/mealprep/pantry/barcode routers and
-  the `/mealprep`, `/vorrat` routes and `/kochen/[sessionId]`.
+- **Phase 3 added (backend):** `models.py` gained `CookSession` +
+  `CookSessionIngredient` (status constants `SESSION_ACTIVE` /
+  `SESSION_COMPLETED` / `SESSION_CANCELLED`); `schemas.py` the cook-mode patch /
+  read models; `services/macros.py` the §6.4 `cooked_weight_g`, `cooked_per_100g`
+  and `plate` helpers; new routers `container_profiles.py` (read-only listing
+  with a `?kind=` filter — CRUD belongs to phase 4/§9.9) and `cook_sessions.py`
+  (start, get, patch: ingredient overrides, cancel, finish via
+  `cookware_profile_id` + `gross_weight_g`). `recipes.py` serves
+  `POST /api/recipes/{id}/cook-sessions`, snapshots the current amounts, and
+  blocks recipe deletion with **409** while active sessions exist
+  (`delete_sessions_for_recipe` cascades finished/cancelled ones).
+- **Phase 3 added (frontend):** `lib/cook.ts` (pure §6.4 maths: `netWeight` in
+  whole grams, `cookedPer100g`, `plateMacros`, `parseGrams`, per-session
+  localStorage step state — imported by `cook.test.ts`, hence the explicit
+  `.ts` extension in its own import of `./macros.ts`), the `large` variant on
+  `TimerChips`, and the route `/kochen/[sessionId]` (§9.4: LIVE header +
+  "Beenden", Ist-Mengen card with overrides/reset, step cards with the current
+  step highlighted, completion card with tare select, live net weight, per-100 g
+  values and plate calculator). The `/rezepte/[id]` CTA now starts a session.
+- Still to create in later phases: the mealprep/pantry/barcode routers and the
+  `/mealprep` and `/vorrat` routes.
 
 ## Conventions
 
