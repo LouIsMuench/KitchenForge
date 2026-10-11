@@ -6,12 +6,14 @@ inventory, and pantry matching. Single household, single tenant.
 
 ## Project
 
-- **Status: Phase 3 (cook mode) complete.** Phase 1 (recipe core: data model,
+- **Status: Phase 4 (mealprep) complete.** Phase 1 (recipe core: data model,
   seed, ingredient management, recipe editor, overview/detail, auto taxonomy,
   scaling), phase 2 (regex time detection, timer chips, global timer dock, sleep
-  resilience, sound + vibration) and phase 3 (cook sessions with snapshot
-  isolation, overrides, completion with tare + shrinkage, plate calculator)
-  exist and are tested. Phases 4–5 (SPEC §12) are not built.
+  resilience, sound + vibration), phase 3 (cook sessions with snapshot
+  isolation, overrides, completion with tare + shrinkage, plate calculator) and
+  phase 4 (tare-profile CRUD, MHD from the weakest ingredient, container split,
+  freezer inventory with countdowns, 🔴 freezer warning) exist and are tested.
+  Phase 5 (pantry + barcode, SPEC §12) is not built.
 - `SPEC.md` is the **single source of truth** ("verbindlich"). Build nothing
   that is not in it. On ambiguity: assume, mark the code `// TODO(ANNahme): …`
   (keep that exact spelling so assumptions stay greppable), and list it in the
@@ -109,8 +111,31 @@ Layout fixed by SPEC §3. What exists today:
   "Beenden", Ist-Mengen card with overrides/reset, step cards with the current
   step highlighted, completion card with tare select, live net weight, per-100 g
   values and plate calculator). The `/rezepte/[id]` CTA now starts a session.
-- Still to create in later phases: the mealprep/pantry/barcode routers and the
-  `/mealprep` and `/vorrat` routes.
+- **Phase 4 added (backend):** `models.py` gained `BatchContainer` (nullable
+  `cook_session_id` **and** `recipe_id` so the §9.6 manual arrangement without a
+  session keeps its recipe name; `expires_at: date | None`) plus the
+  `KIND_COOKWARE`/`KIND_STORAGE`/`KINDS`/`STORAGES` constants; new
+  `services/shelf_life.py` (pure §6.5 maths: `limiting_ingredient`,
+  `expires_at` with `relativedelta` months, `freezer_blockers`, `fits_within`);
+  new `routers/batches.py` (`GET /api/batches` sorted `expires_at` asc with
+  `?include_consumed=`, `GET /api/batches/overview` returning *both* MHD dates
+  plus the ingredient 🟢🟡🔴 list, `POST /api/cook-sessions/{id}/batches` with
+  replacement semantics, `POST /api/recipe-batches` for the manual case,
+  `PATCH /api/batches/{id}` for `consumed`/`storage` — switching storage
+  recomputes the date — and `DELETE /api/batches/{id}`). `container_profiles.py`
+  grew the full CRUD with case-insensitive name uniqueness and a **409** while a
+  batch or session still uses the profile. `python-dateutil` is now a hard
+  dependency (§6.5 names `dateutil-relativedelta`; a calendar month is not a
+  `timedelta`).
+- **Phase 4 added (frontend):** `lib/mhd.ts` (mirrors the backend §6.5 maths so
+  the live preview cannot drift; `expiresAt` clamps the day to the target
+  month's end because JS `Date.setMonth` overflows where `relativedelta`
+  clamps — a bug `tests/mhd.test.ts` caught), the `/mealprep` route with the
+  "Einräumen" | "Inventar" tabs, and the tare-profile CRUD in
+  `/einstellungen`. The `/mealprep` nav slot is live; `/rezepte/[id]`
+  (`?recipe=`) and a completed `/kochen/[sessionId]` (`?session=`) link into it.
+- Still to create in later phases: the pantry/barcode routers and the `/vorrat`
+  route (phase 5).
 
 ## Conventions
 
