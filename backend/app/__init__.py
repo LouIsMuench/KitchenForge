@@ -1,0 +1,1 @@
+"""KitchenForge backend application package."""

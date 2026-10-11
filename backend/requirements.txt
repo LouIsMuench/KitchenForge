@@ -1,0 +1,13 @@
+# KitchenForge backend runtime dependencies (SPEC.md section 2).
+# The stack is fixed: no ORM other than SQLModel, no Redis, no Celery.
+fastapi>=0.115
+uvicorn[standard]>=0.32
+sqlmodel>=0.0.22
+pydantic>=2.9
+# SPEC.md section 2 fixes Pillow for the image pipeline (WebP conversion,
+# max 1200 px, quality 80, EXIF stripped). Used from phase 1 onwards.
+pillow>=11.0
+
+# Test tooling (SPEC.md section 13.2).
+pytest>=8.3
+httpx>=0.27
