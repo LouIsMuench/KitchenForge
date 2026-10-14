@@ -246,9 +246,14 @@ export function nextActiveTimer(list: TimerState[]): TimerState | null {
 	return nextTimer(list);
 }
 
-/** The label SPEC.md 9.2 fixes for a step chip: "Schritt n – {Rezepttitel}". */
-export function stepTimerLabel(stepNumber: number, recipeTitle: string): string {
-	return `Schritt ${stepNumber} – ${recipeTitle}`;
+/**
+ * The label SPEC.md 9.2 fixes for a step chip: just "Schritt n".
+ *
+ * CHANGES.md C4: the recipe title was dropped so the dock stays readable with
+ * the narrow pill on a phone; the step number is enough to identify a timer.
+ */
+export function stepTimerLabel(stepNumber: number): string {
+	return `Schritt ${stepNumber}`;
 }
 
 /**

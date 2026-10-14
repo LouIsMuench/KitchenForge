@@ -342,10 +342,10 @@ async function startCooking() {
 						</div>
 						{#if step.duration_seconds || findDurations(step.text).length > 0}
 							<!-- SPEC.md section 9.2: recognised times become timer chips
-							     that start a dock timer labelled "Schritt n – Rezept". -->
+							     that start a dock timer labelled "Schritt n". -->
 							<TimerChips
 								text={step.text}
-								label={stepTimerLabel(step.position + 1, recipe.title)}
+								label={stepTimerLabel(step.position + 1)}
 								fallbackSeconds={step.duration_seconds}
 							/>
 						{/if}

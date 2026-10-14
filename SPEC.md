@@ -339,7 +339,7 @@ P/C/F gesamt (farbcodiert).
 - Zutatenliste: Checkboxen (nur visuell, localStorage), Menge (g oder ×Stück),
   optional-Badge "(optional)".
 - Schritte nummeriert; erkannte Zeiten als Timer-Chips `[⏱ 12 Min]` →
-  startet Timer im Dock mit Label "Schritt n – {Rezepttitel}".
+  startet Timer im Dock mit Label "Schritt n".
 - Sticky Bottom-CTA: primär "Kochmodus starten", sekundär "Mealprep einräumen"
   (öffnet `/mealprep?recipe={id}`).
 

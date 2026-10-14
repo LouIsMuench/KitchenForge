@@ -138,7 +138,7 @@
 	}
 
 	function stepLabel(position: number): string {
-		return stepTimerLabel(position + 1, session?.recipe_title ?? '');
+		return stepTimerLabel(position + 1);
 	}
 
 	function toggleStep(position: number) {

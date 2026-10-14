@@ -4,7 +4,7 @@
 	 *
 	 * Every time expression the specification's regex recognises in the step text
 	 * becomes a chip; tapping it starts a timer in the global dock (SPEC.md 6.3)
-	 * carrying the label "Schritt n – {Rezepttitel}". When the step has no
+	 * carrying the label "Schritt n". When the step has no
 	 * recognised text but an explicit duration was saved, that duration gets a
 	 * chip too, so nothing from the editor form is lost.
 	 */
