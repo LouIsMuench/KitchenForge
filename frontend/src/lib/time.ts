@@ -19,9 +19,14 @@ export interface DetectedDuration {
 	label: string;
 }
 
-// SPEC.md section 6.3, verbatim. Longer unit spellings come first so that
-// "Sekunden" is not truncated to "s" and "Minuten" not to "min".
-const TIME_PATTERN = /(\d+(?:[.,]\d+)?)\s*(Minuten?|min|Sekunden?|sek|s|Stunden?|h)/gi;
+// The unit set of SPEC.md section 6.3 — `Minuten?|min|Sekunden?|sek|s|Stunden?|h`
+// — with two corrections the specification's literal alternation gets wrong:
+// longer spellings come first, and the one-letter units `s`/`h` must sit on a
+// word boundary. Without that, `s` matched the first letter of every word
+// starting with S and the earlier alternatives could never win, so
+// "2 Stunden köcheln" became 2 seconds and "2 Scheiben", "2 Stück" or
+// "Schritt 2 sautieren" produced phantom timers.
+const TIME_PATTERN = /(\d+(?:[.,]\d+)?)\s*(Minuten?|min|Sekunden?|sek|Stunden?|h\b|s\b)/gi;
 
 function unitSeconds(unit: string): number {
 	const normalised = unit.toLowerCase();
