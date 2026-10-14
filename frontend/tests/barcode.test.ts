@@ -10,9 +10,14 @@ import test from 'node:test';
 
 import {
 	createDetector,
+	INSECURE_CONTEXT_HINT,
 	isManualEntryValid,
 	isScanSupported,
-	normaliseBarcode
+	NO_CAMERA_HINT,
+	normaliseBarcode,
+	SCAN_FORMATS,
+	scanBlocker,
+	UNSUPPORTED_HINT
 } from '../src/lib/barcode.ts';
 
 test('normaliseBarcode accepts EAN-8, EAN-13 and UPC-A', () => {
@@ -38,21 +43,66 @@ test('isManualEntryValid mirrors the backend range', () => {
 	assert.equal(isManualEntryValid('abc'), false);
 });
 
-test('isScanSupported needs both the detector and a camera', () => {
-	// SPEC.md section 9.8: without the API the scanner button stays hidden.
+test('isScanSupported needs the detector, a camera and a secure context', () => {
+	// CHANGES.md C2: all three requirements, otherwise the button is disabled.
 	assert.equal(isScanSupported({}), false);
 	assert.equal(
 		isScanSupported({
 			BarcodeDetector: function BarcodeDetector() {},
+			isSecureContext: true,
 			navigator: { mediaDevices: { getUserMedia: () => {} } }
 		}),
 		true
 	);
 	// A detector without a camera cannot scan anything.
 	assert.equal(
-		isScanSupported({ BarcodeDetector: function BarcodeDetector() {} }),
+		isScanSupported({
+			BarcodeDetector: function BarcodeDetector() {},
+			isSecureContext: true
+		}),
 		false
 	);
+	// CHANGES.md C2: over http://LAN-IP the browser refuses the camera, so the
+	// button is disabled rather than dead.
+	assert.equal(
+		isScanSupported({
+			BarcodeDetector: function BarcodeDetector() {},
+			isSecureContext: false,
+			navigator: { mediaDevices: { getUserMedia: () => {} } }
+		}),
+		false
+	);
+});
+
+test('scanBlocker names the missing requirement (CHANGES.md C2)', () => {
+	assert.equal(
+		scanBlocker({
+			BarcodeDetector: function BarcodeDetector() {},
+			isSecureContext: true,
+			navigator: { mediaDevices: { getUserMedia: () => {} } }
+		}),
+		null
+	);
+	assert.equal(scanBlocker({}), UNSUPPORTED_HINT);
+	assert.equal(
+		scanBlocker({
+			BarcodeDetector: function BarcodeDetector() {},
+			isSecureContext: false,
+			navigator: { mediaDevices: { getUserMedia: () => {} } }
+		}),
+		INSECURE_CONTEXT_HINT
+	);
+	assert.equal(
+		scanBlocker({ BarcodeDetector: function BarcodeDetector() {}, isSecureContext: true }),
+		NO_CAMERA_HINT
+	);
+	// The HTTPS hint is the one the DoD asks for.
+	assert.match(INSECURE_CONTEXT_HINT, /HTTPS \(Tailscale-URL\)/);
+});
+
+test('SCAN_FORMATS is exactly the list CHANGES.md C2 names', () => {
+	// A superset makes Chromium reject the constructor, so this must not grow.
+	assert.deepEqual(SCAN_FORMATS, ['ean_13', 'ean_8', 'upc_a', 'upc_e']);
 });
 
 test('createDetector returns null where the API is missing', () => {

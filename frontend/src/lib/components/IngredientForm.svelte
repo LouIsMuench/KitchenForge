@@ -10,9 +10,15 @@
 		onchange: (value: IngredientWrite) => void;
 		/** Hides the barcode hint row when the form is embedded in a modal. */
 		compact?: boolean;
+		/**
+		 * CHANGES.md C2: why the camera scanner is unavailable (no Chrome, no
+		 * HTTPS/Tailscale, no camera). Shown under the barcode field so the
+		 * modal explains why the button on this screen is disabled.
+		 */
+		barcodeHint?: string | null;
 	}
 
-	let { value, onchange, compact = false }: Props = $props();
+	let { value, onchange, compact = false, barcodeHint = null }: Props = $props();
 
 	function patch(changes: Partial<IngredientWrite>) {
 		onchange({ ...value, ...changes });
@@ -174,6 +180,12 @@
 				placeholder="z. B. 4001234567890"
 			/>
 		</label>
+		{#if barcodeHint}
+			<!-- CHANGES.md C2: the disabled scanner explains itself here too. -->
+			<p class="rounded-lg bg-sky-500/10 px-3 py-2 text-xs text-sky-800 dark:text-sky-300">
+				{barcodeHint}
+			</p>
+		{/if}
 	{/if}
 
 	<div class="flex flex-wrap gap-4">

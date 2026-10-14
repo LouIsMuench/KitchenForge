@@ -15,6 +15,8 @@
 		initialName?: string;
 		/** Pre-fills further fields on create, e.g. the nutrition of a scan. */
 		initial?: Partial<IngredientWrite> | null;
+		/** CHANGES.md C2: why the scanner is disabled, shown in the form. */
+		barcodeHint?: string | null;
 		onsaved: (ingredient: Ingredient) => void;
 		onclose: () => void;
 	}
@@ -24,6 +26,7 @@
 		ingredient = null,
 		initialName = '',
 		initial = null,
+		barcodeHint = null,
 		onsaved,
 		onclose
 	}: Props = $props();
@@ -125,7 +128,7 @@
 			</div>
 
 			<form onsubmit={submit} class="space-y-4">
-				<IngredientForm value={form} onchange={(next) => (form = next)} />
+				<IngredientForm value={form} onchange={(next) => (form = next)} {barcodeHint} />
 
 				{#if error}
 					<p class="rounded-lg bg-red-50 px-3 py-2 text-sm font-medium text-red-700 dark:bg-red-950/50 dark:text-red-300">

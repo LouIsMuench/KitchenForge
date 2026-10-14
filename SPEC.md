@@ -20,8 +20,8 @@ Roh-vs-Gekocht-Kalkulation, Mealprep-/Tiefkühl-Inventar und Pantry-Matching.
 OUT OF SCOPE (nicht bauen):
 - Kein Kalorientagebuch / Food Diary, keine Defizit- oder Tageszielberechnung.
 - Keine iOS-Unterstützung für den Barcode-Scanner (BarcodeDetector ist
-  Chrome/Android-only; auf anderen Browsern Scanner-Button ausblenden und
-  Hinweis anzeigen).
+  Chrome/Android-only; auf anderen Browsern den Scanner-Button deaktiviert
+  lassen und den Grund als Hinweis anzeigen, CHANGES.md C2).
 - Kein Offline-Schreiben. PWA-Offline = nur lesender Cache.
 - Keine Mehrbenutzerverwaltung.
 
@@ -430,8 +430,13 @@ Tab "Was kann ich kochen?":
 - Erreichbar über Einstellungen-Link. Suchbare Liste: Name, kcal/100g, P/C/F,
   Badges (Staple, Basis), Stückgewicht, Haltbarkeiten, Gefrier-Score.
 - "+ Neue Zutat" / Edit: Formular mit allen Ingredient-Feldern.
-- "📷 Barcode scannen" (nur sichtbar wenn `BarcodeDetector` verfügbar UND
-  Secure Context): Fullscreen-Modal mit Kamerabild + Zielrahmen; bei Erkennung:
+- "📷 Barcode scannen": immer sichtbar. Ohne `BarcodeDetector` **oder** ohne
+  Secure Context (`window.isSecureContext`, also ohne HTTPS/Tailscale-URL)
+  **oder** ohne Kamera ist der Button deaktiviert und erklärt im Tooltip bzw.
+  Hinweistext, was fehlt ("Scanner benötigt HTTPS (Tailscale-URL) und Chrome");
+  zusätzlich steht der Hinweis im Zutaten-Formular. Erkannte Formate:
+  `['ean_13', 'ean_8', 'upc_a', 'upc_e']`. Fullscreen-Modal mit Kamerabild +
+  Zielrahmen; bei Erkennung:
   kurze Vibration, Overlay "Gefunden: {Produktname}", Buttons "Übernehmen"
   (Felder vorbefüllt) / "Erneut scannen". Kein Treffer → "Manuell anlegen".
 - Löschschutz: bei Verwendung in Rezepten Fehlermeldung mit Rezeptliste.

@@ -7,9 +7,10 @@
 	 * pre-filled) and "Erneut scannen". No hit offers "Manuell anlegen".
 	 *
 	 * Section 2 fixes the mechanism: the *native* `BarcodeDetector`, no ZXing.
-	 * Where the browser lacks it (iOS, most desktops) section 12 puts support out
-	 * of scope, so those browsers get the manual-entry fallback instead of a
-	 * dead camera — `isScanSupported` drives that.
+	 * Where the browser cannot scan (iOS, most desktops, or an http:// address)
+	 * section 12 puts camera support out of scope, so those browsers get the
+	 * manual-entry fallback instead of a dead camera — CHANGES.md C2's
+	 * `scanBlocker` drives that and explains it in place.
 	 *
 	 * The lookup itself goes through `$lib/api.lookupBarcode`, which is a cache
 	 * hit or an Open Food Facts call on the backend (SPEC.md section 6.7); a miss
@@ -21,7 +22,7 @@
 	import { ApiError, lookupBarcode } from '$lib/api';
 	import {
 		createDetector,
-		isScanSupported,
+		scanBlocker,
 		normaliseBarcode,
 		UNSUPPORTED_HINT
 	} from '$lib/barcode';
@@ -35,11 +36,20 @@
 		/** Called when the user chooses "Manuell anlegen". */
 		onmanual: () => void;
 		onclose: () => void;
+		/**
+		 * CHANGES.md C2: why scanning is unavailable here. The ingredients
+		 * screen computes it once for the button and passes the same sentence
+		 * along, so button tooltip and modal never disagree.
+		 */
+		hint?: string | null;
 	}
 
-	let { open, onfound, onmanual, onclose }: Props = $props();
+	let { open, onfound, onmanual, onclose, hint = null }: Props = $props();
 
-	const supported = isScanSupported();
+	// Derived, so a prop arriving after the first render still updates both the
+	// notice text and the camera start.
+	const blocker = $derived(hint ?? scanBlocker());
+	const supported = $derived(blocker === null);
 
 	let video = $state<HTMLVideoElement | null>(null);
 	let stream: MediaStream | null = null;
@@ -82,7 +92,7 @@
 			}
 			detector = createDetector();
 			if (!detector) {
-				notice = UNSUPPORTED_HINT;
+				notice = blocker ?? UNSUPPORTED_HINT;
 				return;
 			}
 			// A detection every 300 ms is responsive without burning the battery
@@ -194,7 +204,7 @@
 		{#if !supported}
 			<div class="flex flex-1 flex-col items-center justify-center gap-4 px-6 text-center">
 				<Camera size={40} class="text-zinc-400" aria-hidden="true" />
-				<p class="max-w-sm text-sm text-zinc-300">{UNSUPPORTED_HINT}</p>
+				<p class="max-w-sm text-sm text-zinc-300">{blocker ?? UNSUPPORTED_HINT}</p>
 			</div>
 		{:else if found}
 			<div class="flex flex-1 flex-col items-center justify-center gap-4 px-6 text-center">

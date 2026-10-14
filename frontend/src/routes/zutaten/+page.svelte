@@ -15,7 +15,7 @@
 	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
 	import IngredientModal from '$lib/components/IngredientModal.svelte';
 	import { ApiError, deleteIngredient, listIngredients } from '$lib/api';
-	import { isScanSupported, UNSUPPORTED_HINT } from '$lib/barcode';
+	import { scanBlocker } from '$lib/barcode';
 	import { pushToast } from '$lib/stores/ui';
 	import type { BarcodeProduct, Ingredient, IngredientWrite } from '$lib/types';
 
@@ -31,9 +31,11 @@
 	let pendingDelete = $state<Ingredient | null>(null);
 	let deleting = $state(false);
 
-	// SPEC.md sections 9.8 + 12: hide the scanner where BarcodeDetector is
-	// missing (iOS, most desktops) and show a hint instead.
-	const scannerSupported = isScanSupported();
+	// CHANGES.md C2: the button is always visible; this names what is missing
+	// (no Chrome, no HTTPS or no camera) and drives the disabled state. The
+	// modal takes the same text, so it explains itself too.
+	const scanHint = scanBlocker();
+	const scannerSupported = scanHint === null;
 	let scannerOpen = $state(false);
 
 	onMount(async () => {
@@ -140,18 +142,20 @@
 <header class="mb-4 flex items-center justify-between gap-3">
 	<h1 class="text-2xl font-semibold tracking-tight">Zutaten</h1>
 	<div class="flex gap-2">
-		{#if scannerSupported}
-			<!-- SPEC.md section 9.8: the scanner button, hidden where the native
-			     BarcodeDetector is unavailable (section 12: no iOS support). -->
-			<button
-				type="button"
-				class="flex min-h-[44px] items-center gap-2 rounded-lg border border-zinc-300 px-3 py-2.5 font-medium hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
-				onclick={() => (scannerOpen = true)}
-			>
-				<ScanLine size={18} aria-hidden="true" />
-				<span class="hidden sm:inline">Scannen</span>
-			</button>
-		{/if}
+		<!-- CHANGES.md C2: the scanner button is always rendered. Where scanning
+		     is impossible it is disabled and its tooltip names the reason
+		     (missing Chrome, missing HTTPS/Tailscale or no camera). -->
+		<button
+			type="button"
+			class="flex min-h-[44px] items-center gap-2 rounded-lg border border-zinc-300 px-3 py-2.5 font-medium hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent dark:border-zinc-700 dark:hover:bg-zinc-800 dark:disabled:hover:bg-transparent"
+			disabled={!scannerSupported}
+			title={scanHint ?? 'Barcode mit der Kamera scannen'}
+			onclick={() => (scannerOpen = true)}
+		>
+			<ScanLine size={18} aria-hidden="true" />
+			<span class="hidden sm:inline">Scannen</span>
+			<span class="sr-only">{scannerSupported ? 'Barcode scannen' : scanHint}</span>
+		</button>
 		<button
 			type="button"
 			class="flex min-h-[44px] items-center gap-2 rounded-lg bg-amber-600 px-3 py-2.5 font-medium text-white"
@@ -163,9 +167,10 @@
 	</div>
 </header>
 
-{#if !scannerSupported}
+{#if scanHint}
+	<!-- CHANGES.md C2: the hint stays visible instead of hiding the button. -->
 	<div class="mb-4 flex items-start gap-2 rounded-xl bg-sky-500/10 px-3 py-2.5 text-sm text-sky-800 dark:text-sky-300">
-		<p>{UNSUPPORTED_HINT}</p>
+		<p>{scanHint}</p>
 	</div>
 {/if}
 
@@ -289,6 +294,7 @@
 	open={editorOpen}
 	ingredient={editing}
 	initial={draft}
+	barcodeHint={scanHint}
 	onsaved={onSaved}
 	onclose={() => {
 		editorOpen = false;
@@ -299,6 +305,7 @@
 
 <BarcodeScannerModal
 	open={scannerOpen}
+	hint={scanHint}
 	onfound={onScanFound}
 	onmanual={onScanManual}
 	onclose={() => (scannerOpen = false)}
