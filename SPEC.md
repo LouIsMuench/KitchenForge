@@ -56,6 +56,8 @@ kitchenforge/
 │   │   ├── services/           # macros.py, taxonomy.py, shelf_life.py,
 │   │   │                       # coverage.py, images.py, off.py
 │   │   └── seed.py             # Seed-Daten (Abschnitt 11), idempotent
+│   ├── scripts/
+│   │   └── generate_pwa_icons.py  # PWA-Icons aus Code (Pillow), C1
 │   └── requirements.txt
 └── frontend/
     ├── src/routes/             # siehe Abschnitt 9 (UI)
@@ -324,6 +326,12 @@ P/C/F gesamt (farbcodiert).
 - Loading: Skeletons; leere Listen: Empty-State mit CTA.
 - Offline: Banner "Offline – schreibgeschützt" wenn API nicht erreichbar;
   Service Worker cached App-Shell + GET-API (NetworkFirst) + Bilder (CacheFirst).
+- PWA-Installierbarkeit: Manifest mit `name`/`short_name`, `id: "/"`,
+  `start_url: "/"`, `scope: "/"`, `display: "standalone"`, `theme_color #d97706`,
+  echten PNG-Icons 192×192, 512×512 und einmal 512×512 `maskable` mit
+  Safe-Zone-Padding. Der Service Worker wird im Production-Build registriert und
+  hat einen Fetch-Handler; `id` ist explizit gesetzt, damit ein späteres
+  `start_url`-Update keine zweite installierte App erzeugt.
 
 ### 9.1 Rezeptübersicht `/`
 

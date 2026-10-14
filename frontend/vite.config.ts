@@ -23,6 +23,10 @@ export default defineConfig({
 				short_name: 'KitchenForge',
 				description: 'Rezepte, Nährwerte und Mealprep für den eigenen Haushalt.',
 				lang: 'de',
+				// CHANGES.md C1 names an explicit identity for the installed app.
+				// Without it Chrome derives the id from start_url, so a later
+				// change to start_url would install a second app alongside it.
+				id: '/',
 				start_url: '/',
 				scope: '/',
 				display: 'standalone',
