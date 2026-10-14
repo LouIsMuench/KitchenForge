@@ -21,7 +21,7 @@ from starlette.exceptions import HTTPException
 from starlette.types import Scope
 from starlette.responses import Response
 
-from app.db import DB_PATH, engine, ensure_db_dir
+from app.db import DB_PATH, apply_migrations, engine, ensure_db_dir
 from app.routers import (
     auth,
     backup,
@@ -52,6 +52,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     images.ensure_images_dir()
     # SPEC.md section 11: the seed is idempotent, so it runs on every startup.
     SQLModel.metadata.create_all(engine)
+    # create_all adds tables, never columns: pick up columns a later release
+    # introduced (CHANGES.md C5) without touching the existing rows.
+    apply_migrations()
     with Session(engine) as session:
         run_seed(session)
     yield

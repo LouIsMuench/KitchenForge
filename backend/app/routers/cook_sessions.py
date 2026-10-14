@@ -73,12 +73,36 @@ def session_lines(
     return [(line, ingredient) for line, ingredient in session.exec(statement).all()]
 
 
-def original_amounts(session: Session, recipe_id: int) -> dict[int, float]:
-    """Map ingredient id -> the recipe's saved amount, for the diff display."""
+def original_amounts(
+    session: Session, recipe_id: int, scale_factor: float = 1.0
+) -> dict[int, float]:
+    """Map ingredient id -> the amount the snapshot was seeded with.
+
+    That is the recipe's saved amount times the session's scale factor
+    (CHANGES.md C5), rounded exactly like the snapshot itself so the diff
+    display compares like with like and a "reset" lands on the scaled baseline
+    rather than on the unscaled recipe amount.
+    """
     statement = select(RecipeIngredient).where(RecipeIngredient.recipe_id == recipe_id)
     return {
-        line.ingredient_id: line.amount_g for line in session.exec(statement).all()
+        line.ingredient_id: scaled_amount(line.amount_g, scale_factor)
+        for line in session.exec(statement).all()
     }
+
+
+def scaled_amount(amount_g: float, scale_factor: float) -> float:
+    """Scale a recipe amount for the session snapshot (CHANGES.md C5).
+
+    CHANGES.md C5 asks for one decimal place. The 1 g floor of SPEC.md
+    section 4 is applied on top by `snapshot_amount`, so a scaled line never
+    collapses to 0 g while the unscaled baseline stays exact.
+    """
+    return round(amount_g * scale_factor, 1)
+
+
+def snapshot_amount(amount_g: float, scale_factor: float) -> float:
+    """The amount a `CookSessionIngredient` row is seeded with."""
+    return max(1.0, scaled_amount(amount_g, scale_factor))
 
 
 def active_sessions_for_recipe(session: Session, recipe_id: int) -> list[CookSession]:
@@ -141,7 +165,7 @@ def build_read(
     totals = macros.total(
         (line.amount_g, ingredient) for line, ingredient in lines
     )
-    originals = original_amounts(session, recipe.id or 0)
+    originals = original_amounts(session, recipe.id or 0, cook_session.scale_factor)
     cooked_100g: macros.MacroTotals | None = None
     if cook_session.cooked_weight_g:
         cooked_100g = macros.cooked_per_100g(totals, cook_session.cooked_weight_g)
@@ -156,6 +180,7 @@ def build_read(
         cooked_weight_g=cook_session.cooked_weight_g,
         started_at=cook_session.started_at,
         finished_at=cook_session.finished_at,
+        scale_factor=cook_session.scale_factor,
         ingredients=[
             CookSessionIngredientRead(
                 id=line.id or 0,
@@ -207,13 +232,16 @@ def recalculate_raw_total(session: Session, cook_session: CookSession) -> float:
 
 
 def start_session(
-    session: Session, recipe: Recipe, *, servings_factor: float | None = None
+    session: Session, recipe: Recipe, *, scale_factor: float = 1.0
 ) -> CookSession:
     """Create a session whose snapshot copies the recipe's current amounts.
 
-    Used by POST /api/recipes/{id}/cook-sessions.
+    Used by POST /api/recipes/{id}/cook-sessions. CHANGES.md C5: the caller may
+    pass the servings factor the detail page was showing, so the snapshot starts
+    scaled (0.5x-10x, validated by `CookSessionStart`) while the base recipe
+    keeps its own amounts.
     """
-    factor = servings_factor if servings_factor and servings_factor > 0 else 1.0
+    factor = scale_factor if scale_factor and scale_factor > 0 else 1.0
     recipe_lines = session.exec(
         select(RecipeIngredient).where(RecipeIngredient.recipe_id == recipe.id)
     ).all()
@@ -221,6 +249,7 @@ def start_session(
     cook_session = CookSession(
         recipe_id=recipe.id or 0,
         status=SESSION_ACTIVE,
+        scale_factor=factor,
         raw_total_weight_g=0.0,
         started_at=now,
     )
@@ -229,14 +258,13 @@ def start_session(
     session.refresh(cook_session)
 
     for line in recipe_lines:
-        # SPEC.md section 4: amounts are stored in whole grams; a scaled line
-        # must not collapse to nothing.
-        amount = max(1.0, round(line.amount_g * factor))
+        # CHANGES.md C5: one decimal place, with the SPEC.md section 4 floor of
+        # 1 g so a scaled line never collapses to nothing.
         session.add(
             CookSessionIngredient(
                 session_id=cook_session.id or 0,
                 ingredient_id=line.ingredient_id,
-                amount_g=amount,
+                amount_g=snapshot_amount(line.amount_g, factor),
             )
         )
     session.flush()

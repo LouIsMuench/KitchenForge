@@ -136,6 +136,11 @@ class CookSession(SQLModel, table=True):
     cookware_profile_id: int | None = Field(
         default=None, foreign_key="containerprofile.id"
     )
+    # CHANGES.md C5: the servings factor the detail page was showing when the
+    # cook mode started. The snapshot already carries the scaled amounts; this
+    # column keeps the factor itself so the cook screen can label the session
+    # ("skaliert ×2") without re-deriving it from rounded amounts.
+    scale_factor: float = 1.0
     raw_total_weight_g: float  # Summe der Ist-Mengen
     cooked_weight_g: float | None = None  # Netto-Endgewicht (brutto - Tara)
     started_at: datetime

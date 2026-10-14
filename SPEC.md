@@ -136,6 +136,7 @@ class CookSession(SQLModel, table=True):
     recipe_id: int = Field(foreign_key="recipe.id")
     status: str = "active"                          # "active" | "completed" | "cancelled"
     cookware_profile_id: int | None = Field(default=None, foreign_key="containerprofile.id")
+    scale_factor: float = 1.0                        # Portions-Skalierung (Abschnitt 6.4)
     raw_total_weight_g: float                       # Summe der Ist-Mengen
     cooked_weight_g: float | None = None            # Netto-Endgewicht (brutto - Tara)
     started_at: datetime
@@ -221,6 +222,13 @@ P/C/F gesamt (farbcodiert).
 
 - Session-Start: Snapshot aller RecipeIngredients in CookSessionIngredients.
   Overrides ändern NIEMALS das Basisrezept.
+- Der Snapshot übernimmt den Portions-Skalierungsfaktor der Detailseite
+  (`scale_factor`, Default 1.0, Grenzen 0,5–10 gemäß Abschnitt 4): gespeichert
+  wird $amount\_g \times scale\_factor$ mit einer Nachkommastelle, mindestens
+  jedoch 1 g. `CookSession.scale_factor` hält den Faktor selbst,
+  `original_amount_g` den skalierten Ausgangswert (Basis für Durchstreichen und
+  Reset) und `recipe_total_weight_g` die skalierte Rezeptsumme. Das Basisrezept
+  bleibt dabei unverändert.
 - `raw_total_weight_g` = Summe der Ist-Mengen (inkl. Overrides).
 - Fertigstellung: Nutzer wählt Kochgeschirr-Profil (kind="cookware") und gibt
   Bruttogewicht ein:
@@ -273,7 +281,7 @@ P/C/F gesamt (farbcodiert).
 | GET/PUT/DELETE | `/recipes/{id}` | Detail (inkl. Zutaten, Schritte, Tags) |
 | POST | `/recipes/{id}/image` | Multipart-Upload → WebP-Pipeline |
 | GET/POST | `/tags` | Liste / anlegen |
-| POST | `/recipes/{id}/cook-sessions` | Session starten (Snapshot) |
+| POST | `/recipes/{id}/cook-sessions` | Session starten (Snapshot, Body `{"scale_factor": float}`, Default 1.0) |
 | GET/PATCH | `/cook-sessions/{id}` | Status / Overrides, cooked_weight, finish |
 | POST | `/cook-sessions/{id}/batches` | Dosen-Aufteilung speichern |
 | GET | `/batches` | Inventar (Sortierung: expires_at asc) |
@@ -366,6 +374,7 @@ P/C/F gesamt (farbcodiert).
 ### 9.4 Kochmodus `/kochen/[sessionId]`
 
 - Header: Rezepttitel, Badge "LIVE", Button "Beenden" (Confirm → status=cancelled).
+  Bei `scale_factor != 1.0` zusätzlich das Badge "skaliert ×{f}".
 - Card "Zutaten (Ist-Mengen)": Zeilen mit Originalmenge (bei Abweichung
   durchgestrichen) + editierbarem Ist-Wert + Reset-Icon pro Zeile. Hinweistext:
   "Änderungen gelten nur für diese Session."

@@ -29,6 +29,18 @@ DB_PATH = os.environ.get("KITCHENFORGE_DB_PATH", DEFAULT_DB_PATH)
 # the SQLite database and the uploaded recipe images.
 DATA_DIR = Path(DB_PATH).parent
 
+# Columns added after the first release of a table, as
+# (table name, column name, guarded ALTER TABLE statement). Add one entry when
+# a model gains a column, so an existing volume picks it up without a wipe.
+GUARDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
+    # CHANGES.md C5: the servings factor a cook session was started with.
+    (
+        "cooksession",
+        "scale_factor",
+        "ALTER TABLE cooksession ADD COLUMN scale_factor FLOAT NOT NULL DEFAULT 1.0",
+    ),
+)
+
 
 def db_url(db_path: str = DB_PATH) -> str:
     """Return the SQLAlchemy URL for a SQLite database file."""
@@ -45,6 +57,38 @@ def ensure_db_dir(db_path: str = DB_PATH) -> None:
     parent = Path(db_path).parent
     if str(parent):
         parent.mkdir(parents=True, exist_ok=True)
+
+
+def apply_migrations(engine_: Engine | None = None) -> list[str]:
+    """Add columns that were introduced after a database was first created.
+
+    `SQLModel.metadata.create_all` only creates missing *tables*, never missing
+    *columns*, so an existing deployment (a mounted Docker volume) would keep a
+    `cooksession` table without later additions. CHANGES.md C5 adds
+    `cooksession.scale_factor`; the migration therefore runs a guarded
+    `ALTER TABLE ... ADD COLUMN` that is a no-op when the column is already
+    there. Nothing is dropped or rewritten, so existing rows survive and simply
+    fall back to their default.
+
+    Returns the names of the columns it actually added, for logging/tests.
+    """
+    target = engine_ or engine
+    applied: list[str] = []
+    with target.begin() as connection:
+        for table, column, ddl in GUARDED_COLUMNS:
+            existing = {
+                row[1]
+                for row in connection.exec_driver_sql(
+                    f"PRAGMA table_info('{table}')"  # noqa: S608 - fixed table names
+                ).fetchall()
+            }
+            # A database from before the table existed has nothing to migrate:
+            # create_all runs first and creates the table with every column.
+            if not existing or column in existing:
+                continue
+            connection.exec_driver_sql(ddl)
+            applied.append(f"{table}.{column}")
+    return applied
 
 
 def create_db_engine(db_path: str = DB_PATH) -> Engine:

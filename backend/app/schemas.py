@@ -14,6 +14,12 @@ from app.models import KINDS, STORAGES
 # SPEC.md section 8: timers longer than 24 h are rejected.
 MAX_DURATION_SECONDS = 24 * 60 * 60
 
+# SPEC.md section 4: the detail page scales portions between 0.5x and 10x, and
+# section 8 requires those limits to be enforced. CHANGES.md C5 hands the same
+# factor to the cook session, so the two share one definition.
+MIN_SCALE_FACTOR = 0.5
+MAX_SCALE_FACTOR = 10.0
+
 
 # --------------------------------------------------------------------------- #
 # Ingredients
@@ -349,11 +355,25 @@ class CookSessionIngredientRead(BaseModel):
     ingredient_id: int
     amount_g: float
     ingredient: IngredientRead
-    # The recipe's original amount, so the UI can strike it through when the
-    # cook deviated (SPEC.md section 9.4). Never part of the session row.
+    # The snapshot's baseline amount, so the UI can strike it through when the
+    # cook deviated (SPEC.md section 9.4). It is the recipe amount times
+    # `scale_factor` (CHANGES.md C5), never part of the session row.
     original_amount_g: float
     # Only meaningful once the session is completed; rounded like section 6.1.
     contribution_per_100g: MacroRead | None = None
+
+
+class CookSessionStart(BaseModel):
+    """Body of POST /api/recipes/{id}/cook-sessions (CHANGES.md C5).
+
+    The detail screen scales portions between 0.5x and 10x (SPEC.md section 4);
+    the factor it was showing travels along so the session snapshots the scaled
+    amounts instead of the recipe's own. Default 1.0 keeps the body optional.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    scale_factor: float = Field(default=1.0, ge=MIN_SCALE_FACTOR, le=MAX_SCALE_FACTOR)
 
 
 class CookSessionRead(BaseModel):
@@ -374,6 +394,9 @@ class CookSessionRead(BaseModel):
     servings: int
     # The recipe's original total raw weight, used by the "raw vs actual" hint.
     recipe_total_weight_g: float
+    # CHANGES.md C5: the factor the session was started with; the cook screen
+    # shows a "skaliert x{f}" badge whenever it is not 1.0.
+    scale_factor: float = 1.0
     # The recipe's preparation steps. Not part of the session snapshot (SPEC.md
     # section 6.4 only snapshots quantities) — they are read-only instructions
     # and are carried along so the cook screen needs a single request.

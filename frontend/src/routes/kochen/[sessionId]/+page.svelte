@@ -137,6 +137,11 @@
 		return value.toLocaleString('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 	}
 
+	/** CHANGES.md C5: the factor badge reads "×2" or "×1,5", never "×2,0". */
+	function formatFactor(value: number): string {
+		return value.toLocaleString('de-DE', { maximumFractionDigits: 2 });
+	}
+
 	function stepLabel(position: number): string {
 		return stepTimerLabel(position + 1);
 	}
@@ -271,6 +276,15 @@
 				<span class="text-xs text-zinc-500 dark:text-zinc-400">
 					{session.servings} {session.servings === 1 ? 'Portion' : 'Portionen'}
 				</span>
+				{#if session.scale_factor !== 1}
+					<!-- CHANGES.md C5: the session started from a scaled detail page. -->
+					<span
+						class="inline-flex items-center rounded-full bg-amber-500/15 px-2 py-0.5 text-xs font-semibold text-amber-700 dark:text-amber-300"
+						title="Aus der Detailseite skaliert übernommen – das Basisrezept bleibt unverändert."
+					>
+						skaliert ×{formatFactor(session.scale_factor)}
+					</span>
+				{/if}
 			</p>
 		</div>
 		{#if session.status === 'active'}

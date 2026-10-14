@@ -115,11 +115,16 @@ async function confirmRemoval() {
 	}
 }
 
-/** SPEC.md section 9.2: start cooking at the recipe's own servings. */
+/**
+ * SPEC.md section 9.2: start cooking with the portions currently shown.
+ *
+ * CHANGES.md C5: the stepper factor travels along, so "8 instead of 4 portions"
+ * starts the cook mode with doubled amounts while the recipe stays untouched.
+ */
 async function startCooking() {
 	startingCook = true;
 	try {
-		const session = await startCookSession(recipeId);
+		const session = await startCookSession(recipeId, factor);
 		await goto(`/kochen/${session.id}`);
 	} catch (caught) {
 		pushToast(

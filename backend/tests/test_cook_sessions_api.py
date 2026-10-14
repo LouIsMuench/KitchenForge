@@ -230,3 +230,101 @@ def test_profiles_listing_is_seeded_and_filterable(client: TestClient) -> None:
     }
     assert len(_cookware(client)) == 2
     assert client.get("/api/container-profiles?kind=nope").status_code == 422
+
+
+# --------------------------------------------------------------------------- #
+# CHANGES.md C5: the servings factor travels from the detail page into the cook
+# mode, so an 8-portion cook run of a 4-portion recipe snapshots doubled amounts
+# while the recipe itself stays as it was saved.
+# --------------------------------------------------------------------------- #
+
+
+def test_start_accepts_a_scale_factor_and_keeps_the_recipe_untouched(
+    client: TestClient,
+) -> None:
+    """CHANGES.md C5: scale_factor 2.0 doubles the snapshot, not the recipe."""
+    recipe = _recipe(client)
+
+    response = client.post(
+        f"/api/recipes/{recipe['id']}/cook-sessions", json={"scale_factor": 2.0}
+    )
+
+    assert response.status_code == 201, response.text
+    session = response.json()
+    assert session["scale_factor"] == 2.0
+    assert [line["amount_g"] for line in session["ingredients"]] == [600.0, 400.0]
+    assert session["raw_total_weight_g"] == 1000.0
+    # The diff baseline is the scaled snapshot, so nothing shows as "changed"
+    # and a reset lands back on it.
+    assert [line["original_amount_g"] for line in session["ingredients"]] == [600.0, 400.0]
+    assert session["recipe_total_weight_g"] == 1000.0
+    # Serving count is the recipe's own; only the amounts scale.
+    assert session["servings"] == recipe["servings"]
+
+    unchanged = client.get(f"/api/recipes/{recipe['id']}").json()
+    assert [line["amount_g"] for line in unchanged["ingredients"]] == [300.0, 200.0]
+    assert unchanged["macros"] == recipe["macros"]
+
+
+def test_start_without_a_body_defaults_to_factor_one(client: TestClient) -> None:
+    """SPEC.md section 7: the body is optional, the default factor is 1.0."""
+    recipe = _recipe(client)
+
+    session = client.post(f"/api/recipes/{recipe['id']}/cook-sessions").json()
+
+    assert session["scale_factor"] == 1.0
+    assert [line["amount_g"] for line in session["ingredients"]] == [300.0, 200.0]
+    assert session["recipe_total_weight_g"] == 500.0
+
+
+def test_scale_factor_outside_the_limits_is_rejected(client: TestClient) -> None:
+    """CHANGES.md C5: 0.5 <= f <= 10, everything else is a 422 (SPEC.md 8)."""
+    recipe = _recipe(client)
+
+    for factor in (0.4, 10.1, 0, -1):
+        response = client.post(
+            f"/api/recipes/{recipe['id']}/cook-sessions", json={"scale_factor": factor}
+        )
+        assert response.status_code == 422, factor
+
+    assert (
+        client.post(
+            f"/api/recipes/{recipe['id']}/cook-sessions", json={"scale_factor": 0.5}
+        ).status_code
+        == 201
+    )
+
+
+def test_halving_keeps_a_line_at_one_gram(client: TestClient) -> None:
+    """SPEC.md section 4: the 1 g floor survives a 0.5x scale, 1 decimal place."""
+    ids = _ingredient_ids(client)
+    payload = {
+        "title": "Kleine Mengen",
+        "description": None,
+        "servings": 2,
+        "tags": [],
+        # 0.5 x 1 g = 0.5 g, which would round below the 1 g floor.
+        "ingredients": [{"ingredient_id": ids["Salz"], "amount_g": 1}],
+        "steps": [],
+    }
+    recipe = client.post("/api/recipes", json=payload).json()
+
+    session = client.post(
+        f"/api/recipes/{recipe['id']}/cook-sessions", json={"scale_factor": 0.5}
+    ).json()
+
+    assert session["scale_factor"] == 0.5
+    assert session["ingredients"][0]["amount_g"] == 1.0
+    assert session["raw_total_weight_g"] == 1.0
+
+
+def test_scaled_session_macros_follow_the_snapshot(client: TestClient) -> None:
+    """SPEC.md section 6.1: the macros are computed from the actual amounts."""
+    recipe = _recipe(client)
+
+    doubled = client.post(
+        f"/api/recipes/{recipe['id']}/cook-sessions", json={"scale_factor": 2.0}
+    ).json()
+
+    assert doubled["macros"]["total"]["kcal"] == round(recipe["macros"]["total"]["kcal"] * 2)
+    assert doubled["macros"]["per_serving"]["kcal"] == doubled["macros"]["total"]["kcal"] // 2

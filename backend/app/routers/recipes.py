@@ -31,6 +31,7 @@ from app.routers import cook_sessions
 from app.routers.tags import get_or_create_tag
 from app.schemas import (
     CookSessionRead,
+    CookSessionStart,
     ImageUploadRead,
     MacroRead,
     MacrosRead,
@@ -385,12 +386,16 @@ def delete_recipe(recipe_id: int, session: Session = Depends(get_session)) -> No
     status_code=status.HTTP_201_CREATED,
 )
 def start_cook_session(
-    recipe_id: int, session: Session = Depends(get_session)
+    recipe_id: int,
+    payload: CookSessionStart | None = None,
+    session: Session = Depends(get_session),
 ) -> CookSessionRead:
     """Start a cook session and snapshot the recipe's ingredients.
 
     SPEC.md sections 6.4 and 7: the snapshot lives in `CookSessionIngredient`,
-    so later overrides never change the base recipe.
+    so later overrides never change the base recipe. CHANGES.md C5 makes the
+    body optional: without one the snapshot uses the recipe's own amounts, with
+    `{"scale_factor": 2.0}` it starts with the scaled ones.
     """
     recipe = get_recipe_or_404(session, recipe_id)
     if not _lines(session, recipe_id):
@@ -398,7 +403,10 @@ def start_cook_session(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="Dieses Rezept hat keine Zutaten.",
         )
-    cook_session = cook_sessions.start_session(session, recipe)
+    factor = payload.scale_factor if payload is not None else 1.0
+    cook_session = cook_sessions.start_session(
+        session, recipe, scale_factor=factor
+    )
     return cook_sessions.build_read(session, cook_session, recipe)
 
 

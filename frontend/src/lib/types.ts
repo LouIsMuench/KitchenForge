@@ -146,9 +146,8 @@ export interface CookSessionIngredient {
 	ingredient_id: number;
 	amount_g: number;
 	ingredient: Ingredient;
-	/** The recipe's saved amount, so the UI can strike it through on a change. */
-	original_amount_g: number;
-	/** Only set once the session is completed (per 100 g of the line). */
+	/** The snapshot baseline, so the UI can strike it through on a change. */
+	original_amount_g: number;	/** Only set once the session is completed (per 100 g of the line). */
 	contribution_per_100g: MacroValues | null;
 }
 
@@ -167,6 +166,8 @@ export interface CookSession {
 	cooked_macros_per_100g: MacroValues | null;
 	servings: number;
 	recipe_total_weight_g: number;
+	/** CHANGES.md C5: the factor the session was started with; 1.0 by default. */
+	scale_factor: number;
 	/** The recipe's steps; read-only instructions carried with the session. */
 	steps: RecipeStep[];
 }

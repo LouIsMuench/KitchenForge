@@ -236,9 +236,12 @@ export function deleteRecipeImage(id: number): Promise<RecipeDetail> {
 
 /* ------------------------------------------------------------ cook mode */
 
-export function startCookSession(recipeId: number): Promise<CookSession> {
+export function startCookSession(recipeId: number, scaleFactor = 1.0): Promise<CookSession> {
+	// CHANGES.md C5: the servings factor the detail page is showing travels
+	// along, so the snapshot starts with the scaled amounts.
 	return request<CookSession>(`/api/recipes/${recipeId}/cook-sessions`, {
-		method: 'POST'
+		method: 'POST',
+		...(scaleFactor === 1.0 ? {} : json({ scale_factor: scaleFactor }))
 	});
 }
 
