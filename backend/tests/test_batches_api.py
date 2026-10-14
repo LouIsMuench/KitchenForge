@@ -489,3 +489,84 @@ def test_unknown_expiry_stays_unknown(client: TestClient) -> None:
     ).json()
 
     assert batches[0]["expires_at"] is None
+
+
+def test_deleting_a_session_takes_its_stored_containers_with_it(
+    client: TestClient,
+) -> None:
+    """A session delete must not leave containers behind (foreign_keys=ON).
+
+    Regression: `BatchContainer.cook_session_id` has no ON DELETE clause, so the
+    container row has to go first or SQLite rejects the session delete with an
+    IntegrityError and the endpoint answers 500.
+    """
+    recipe = _chili(client)
+    session = _finished_session(client, recipe, 1400)
+    box = next(p for p in _storage(client) if p["name"] == "Glasbox 1L")
+    client.post(
+        f"/api/cook-sessions/{session['id']}/batches",
+        json={
+            "batches": [
+                {"container_profile_id": box["id"], "fill_weight_g": 700, "storage": "fridge"},
+                {"container_profile_id": box["id"], "fill_weight_g": 700, "storage": "freezer"},
+            ]
+        },
+    )
+
+    assert client.delete(f"/api/cook-sessions/{session['id']}").status_code == 204
+    assert client.get("/api/batches").json() == []
+
+
+def test_deleting_a_recipe_takes_its_stored_containers_with_it(
+    client: TestClient,
+) -> None:
+    """Both split flavours (session and manual) block a recipe delete."""
+
+    def _filled(recipe: dict) -> None:
+        session = _finished_session(client, recipe, 1400)
+        box = next(p for p in _storage(client) if p["name"] == "Glasbox 1L")
+        assert (
+            client.post(
+                f"/api/cook-sessions/{session['id']}/batches",
+                json={
+                    "batches": [
+                        {
+                            "container_profile_id": box["id"],
+                            "fill_weight_g": 1400,
+                            "storage": "fridge",
+                        }
+                    ]
+                },
+            ).status_code
+            == 201
+        )
+
+    box = next(p for p in _storage(client) if p["name"] == "Glasbox 500ml")
+
+    # 1) Containers from a finished session.
+    with_session = _chili(client)
+    _filled(with_session)
+    assert client.delete(f"/api/recipes/{with_session['id']}").status_code == 204
+    assert client.get("/api/batches").json() == []
+
+    # 2) Containers from the section 9.6 manual arrangement (recipe_id only).
+    manual = _chili(client)
+    assert (
+        client.post(
+            "/api/recipe-batches",
+            json={
+                "recipe_id": manual["id"],
+                "cooked_weight_g": 1200,
+                "batches": [
+                    {
+                        "container_profile_id": box["id"],
+                        "fill_weight_g": 600,
+                        "storage": "freezer",
+                    }
+                ],
+            },
+        ).status_code
+        == 201
+    )
+    assert client.delete(f"/api/recipes/{manual['id']}").status_code == 204
+    assert client.get("/api/batches").json() == []

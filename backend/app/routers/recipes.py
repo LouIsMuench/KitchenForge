@@ -17,6 +17,7 @@ from sqlmodel import Session, select
 from app.db import get_session
 from app.models import (
     SESSION_ACTIVE,
+    BatchContainer,
     CookSession,
     Ingredient,
     Recipe,
@@ -358,6 +359,12 @@ def delete_recipe(recipe_id: int, session: Session = Depends(get_session)) -> No
     # relationships declared on the models it has no dependency information and
     # may emit `DELETE FROM recipe` before the children, which the
     # foreign_keys=ON pragma (SPEC.md section 2) then rejects.
+    # Stored mealprep containers come first: they reference the recipe (both
+    # the session split and the section 9.6 manual arrangement, where only
+    # `recipe_id` is set), so they would otherwise block this delete. A
+    # container whose recipe is gone has no ingredient basis for its expiry
+    # date (section 6.5) and would be meaningless in the inventory.
+    session.exec(delete(BatchContainer).where(BatchContainer.recipe_id == recipe_id))  # type: ignore[call-overload]
     # Finished and cancelled sessions of this recipe go with it — an orphaned
     # session without its recipe could never be finished (SPEC.md section 5).
     session.exec(delete(RecipeTag).where(RecipeTag.recipe_id == recipe_id))  # type: ignore[call-overload]

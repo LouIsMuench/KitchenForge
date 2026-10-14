@@ -20,6 +20,7 @@ from app.models import (
     SESSION_ACTIVE,
     SESSION_CANCELLED,
     SESSION_COMPLETED,
+    BatchContainer,
     CookSession,
     CookSessionIngredient,
     ContainerProfile,
@@ -95,6 +96,11 @@ def delete_sessions_for_recipe(session: Session, recipe_id: int) -> None:
     Called from the recipe cascade (SPEC.md section 5). Active sessions never
     reach this point — recipe deletion is blocked while they exist — but the
     helper deletes whatever is left so no session is orphaned from its recipe.
+
+    Stored mealprep containers of those sessions go first: they reference both
+    the session and the recipe, so leaving them behind would make the parent
+    deletes fail against `foreign_keys=ON` (SPEC.md section 2). A container
+    without its dish has no expiry basis left either (section 6.5).
     """
     from sqlalchemy import delete as sql_delete
 
@@ -107,6 +113,11 @@ def delete_sessions_for_recipe(session: Session, recipe_id: int) -> None:
     ]
     if not session_ids:
         return
+    session.exec(
+        sql_delete(BatchContainer).where(  # type: ignore[call-overload]
+            BatchContainer.cook_session_id.in_(session_ids)  # type: ignore[attr-defined]
+        )
+    )
     session.exec(
         sql_delete(CookSessionIngredient).where(  # type: ignore[call-overload]
             CookSessionIngredient.session_id.in_(session_ids)  # type: ignore[attr-defined]
@@ -374,6 +385,13 @@ def delete_session(session_id: int, session: Session = Depends(get_session)) -> 
     from sqlalchemy import delete as sql_delete
 
     cook_session = get_session_or_404(session, session_id)
+    # Containers first: they reference the session (SPEC.md section 6.5) and
+    # `foreign_keys=ON` would otherwise reject the session delete.
+    session.exec(
+        sql_delete(BatchContainer).where(  # type: ignore[call-overload]
+            BatchContainer.cook_session_id == session_id
+        )
+    )
     session.exec(
         sql_delete(CookSessionIngredient).where(  # type: ignore[call-overload]
             CookSessionIngredient.session_id == session_id
