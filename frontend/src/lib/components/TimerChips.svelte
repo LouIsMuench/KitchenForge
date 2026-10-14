@@ -59,8 +59,8 @@
 			pushToast('Dieser Timer läuft bereits.', 'info');
 			return;
 		}
+		// C3: no success toast — the timer appearing in the dock is the feedback.
 		startTimer(label, chip.seconds);
-		pushToast(`Timer gestartet: ${label} (${formatDuration(chip.seconds)})`, 'success');
 	}
 </script>
 
