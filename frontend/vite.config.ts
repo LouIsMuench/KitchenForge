@@ -18,6 +18,12 @@ export default defineConfig({
 			// reaches the served document — disabling it avoids a double
 			// registration if that ever changes.
 			injectRegister: null,
+			// Absolute, not the plugin's default "./": the register call resolves
+			// the script against the *current page*, so on a deep link such as
+			// /rezepte/1 it fetched /rezepte/sw.js, got the SPA's index.html and
+			// the registration failed ("unsupported MIME type 'text/html'").
+			base: '/',
+			scope: '/',
 			manifest: {
 				name: 'KitchenForge',
 				short_name: 'KitchenForge',

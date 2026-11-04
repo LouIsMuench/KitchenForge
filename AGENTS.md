@@ -178,6 +178,14 @@ Layout fixed by SPEC §3. What exists today:
   no component uses a token yet. Dark mode is the `class` strategy via
   `@custom-variant dark`. Every interactive target needs `min-h-[44px]`
   (a base rule covers `button`/`[role=button]`, but **not** plain links).
+- **Number inputs bind numbers.** Svelte 5's `bind:value` on
+  `<input type="number">` yields a `number` (or `null`), even if the state was
+  initialised with `''`. Never call `.trim()`/`.replace()` on it; go through
+  `parseGrams()` (accepts both) or `String(x ?? '')`. This crashed cook-mode
+  completion once. `svelte-check` does not catch it.
+- **Sticky action bars** use the `bottom-above-nav` utility (`app.css`) plus a
+  solid `bg-zinc-50/95 dark:bg-zinc-950/95` strip and `md:bottom-0`; hand-picked
+  `bottom-16`/`bottom-20` offsets left gaps over the bottom nav.
 - **PWA:** `injectRegister` is disabled and the service worker is registered
   explicitly in `+layout.svelte` via `virtual:pwa-register`, and the manifest is
   linked explicitly in `app.html`. `adapter-static` rewrites `index.html` after

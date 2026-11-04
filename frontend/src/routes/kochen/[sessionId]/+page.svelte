@@ -115,8 +115,8 @@
 
 	/** Live net weight from the typed gross value and the selected tare. */
 	const previewNet = $derived(
-		selectedProfile && grossInput.trim()
-			? netWeight(Number(grossInput.replace(',', '.')), selectedProfile.tare_weight_g)
+		selectedProfile && parseGrams(grossInput) !== null
+			? netWeight(parseGrams(grossInput)!, selectedProfile.tare_weight_g)
 			: null
 	);
 
@@ -487,9 +487,14 @@
 					Netto-Endgewicht:
 					{#if previewNet !== null}
 						<span class="font-semibold">{previewNet} g</span>
-					{:else}
+					{:else if selectedProfile && parseGrams(grossInput) !== null}
+						<!-- Only an actual entry can be wrong; an empty form is not an error. -->
 						<span class="text-red-600 dark:text-red-400">
-							muss größer als 0 g sein (Tara {selectedProfile ? Math.round(selectedProfile.tare_weight_g) : '–'} g)
+							muss größer als 0 g sein (Tara {Math.round(selectedProfile.tare_weight_g)} g)
+						</span>
+					{:else}
+						<span class="text-zinc-500 dark:text-zinc-400">
+							{selectedProfile ? 'Bruttogewicht eingeben' : 'Kochgeschirr wählen'}
 						</span>
 					{/if}
 				</p>
@@ -500,8 +505,10 @@
 					disabled={finishing || profileId === null || previewNet === null}
 					onclick={finish}
 				>
+					<!-- SPEC.md section 9.4 step 5 names this "Session abschließen"; the
+					     unlock button above already says "Gericht ist fertig". -->
 					<Flame size={18} aria-hidden="true" />
-					Gericht ist fertig
+					{finishing ? 'Schließt ab …' : 'Session abschließen'}
 				</button>
 			{:else}
 				<p class="mb-4 rounded-lg bg-zinc-100 px-3 py-2 text-sm dark:bg-zinc-800">

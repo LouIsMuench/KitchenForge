@@ -66,6 +66,14 @@
 		duration_seconds: number | null;
 	}
 
+	// Declared before any `$state` that calls newRow()/newStep() in its
+	// initialiser: a `let` read before its declaration throws (temporal dead
+	// zone), which left the whole editor blank.
+	let keyCounter = 0;
+	function nextKey(): number {
+		return ++keyCounter;
+	}
+
 	let catalog = $state<Ingredient[]>([]);
 	let loading = $state(true);
 	let loadError = $state<string | null>(null);
@@ -87,11 +95,6 @@
 
 	let modalRowKey = $state<number | null>(null);
 	let confirmCancel = $state(false);
-
-	let keyCounter = 0;
-	function nextKey(): number {
-		return ++keyCounter;
-	}
 
 	function newRow(): IngredientRow {
 		return { key: nextKey(), ingredient: null, amount_g: 100, unit: 'g', pieces: 1, is_optional: false };
@@ -739,7 +742,7 @@
 		<!-- Sticky footer (SPEC.md section 9.3): save is disabled without a title
 		     and at least one ingredient (section 8). -->
 		<div
-			class="fixed inset-x-0 bottom-16 z-40 border-t border-zinc-200 bg-white/95 px-4 py-3 backdrop-blur md:bottom-0 md:pl-60 dark:border-zinc-800 dark:bg-zinc-950/95"
+			class="bottom-above-nav fixed inset-x-0 z-40 border-t border-zinc-200 bg-white/95 px-4 py-3 backdrop-blur md:bottom-0 md:pl-60 dark:border-zinc-800 dark:bg-zinc-950/95"
 		>
 			<div class="mx-auto flex max-w-2xl items-center gap-3">
 			{#if !valid}

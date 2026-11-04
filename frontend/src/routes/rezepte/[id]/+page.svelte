@@ -361,7 +361,9 @@ async function startCooking() {
 	{/if}
 
 	<!-- Sticky bottom CTA (SPEC.md section 9.2). -->
-	<div class="sticky bottom-20 z-30 mt-6 flex gap-2 md:bottom-4">
+	<div
+		class="bottom-above-nav sticky z-30 -mx-4 mt-6 flex gap-2 border-t border-zinc-200 bg-zinc-50/95 px-4 py-3 backdrop-blur md:bottom-0 dark:border-zinc-800 dark:bg-zinc-950/95"
+	>
 		<button
 			type="button"
 			class="flex-1 rounded-xl bg-amber-600 px-4 py-3 font-semibold text-white disabled:opacity-60"

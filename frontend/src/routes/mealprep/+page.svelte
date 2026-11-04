@@ -752,8 +752,10 @@
 
 <!-- Sticky save bar for the split (SPEC.md 9.6 footer). -->
 {#if !loading && !failed && tab === 'einraeumen' && overview && storageProfiles.length > 0}
-	<div class="sticky bottom-20 z-30 mt-4 md:bottom-4">
-		<div class="rounded-2xl border border-zinc-200 bg-white/95 p-3 backdrop-blur dark:border-zinc-800 dark:bg-zinc-900/95">
+	<div
+		class="bottom-above-nav sticky z-30 -mx-4 mt-4 border-t border-zinc-200 bg-zinc-50/95 px-4 py-3 backdrop-blur md:bottom-0 dark:border-zinc-800 dark:bg-zinc-950/95"
+	>
+		<div>
 			<p class="mb-2 text-sm font-medium {overrun ? 'text-red-600 dark:text-red-400' : ''}">
 				{#if remaining === null}
 					Verteilt: {total} g

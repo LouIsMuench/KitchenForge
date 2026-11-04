@@ -82,6 +82,16 @@ test('parseGrams accepts German decimal commas and rejects junk', () => {
 	assert.equal(parseGrams('abc'), null);
 });
 
+test('parseGrams accepts what a number input actually binds', () => {
+	// Svelte's bind:value on <input type="number"> yields a number, or null
+	// when the field is cleared — never the initial string.
+	assert.equal(parseGrams(1700), 1700);
+	assert.equal(parseGrams(249.6), 250);
+	assert.equal(parseGrams(null), null);
+	assert.equal(parseGrams(undefined), null);
+	assert.equal(parseGrams(0), null);
+});
+
 test('step tick-off state round-trips through localStorage', () => {
 	// SPEC.md section 9.4: the check state is persisted per session id.
 	const store = new Map<string, string>();

@@ -82,7 +82,9 @@ function openEdit(item: PantryItem) {
 async function submit(event: SubmitEvent) {
 	event.preventDefault();
 	if (!picked || saving) return;
-	const quantity = formQuantity.trim() === '' ? null : Number(formQuantity.replace(',', '.'));
+	// A number input binds a number (or null), not a string.
+	const rawQuantity = String(formQuantity ?? '').trim();
+	const quantity = rawQuantity === '' ? null : Number(rawQuantity.replace(',', '.'));
 	if (quantity !== null && (!Number.isFinite(quantity) || quantity <= 0)) {
 		formError = 'Die Menge muss eine positive Zahl in Gramm sein.';
 		return;

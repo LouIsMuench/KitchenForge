@@ -30,6 +30,13 @@
 	--z-index-modal: 70;
 }
 
+/* Sticky/fixed action bars sit flush on top of the mobile bottom nav: its
+   56 px slots + 1 px border + the device's safe area. Any other offset leaves a
+   gap where scrolled content peeks through. Desktop uses `md:bottom-0`. */
+@utility bottom-above-nav {
+	bottom: calc(3.5rem + 1px + env(safe-area-inset-bottom));
+}
+
 /* SPEC.md section 9.0: touch targets are at least 44 px. */
 @layer base {
 	html {

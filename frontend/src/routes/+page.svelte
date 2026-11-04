@@ -205,7 +205,10 @@
 	<div class="mb-4 space-y-3">
 		<!-- Tag chips, horizontally scrollable, multi-select (SPEC.md 9.1). -->
 		{#if allTags.length > 0}
-			<ul class="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1" aria-label="Nach Tag filtern">
+			<ul
+				class="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none]"
+				aria-label="Nach Tag filtern"
+			>
 				{#each allTags as tag (tag.name)}
 					<li>
 						<button
@@ -225,16 +228,18 @@
 			</ul>
 		{/if}
 
-		<!-- Protein source / carb base dropdowns and the sort selector. -->
-		<div class="flex flex-wrap gap-2">
+		<!-- Protein source / carb base dropdowns and the sort selector. Two columns
+		     so no label is cut off at phone width; sort takes the full row unless
+		     the reset button shares it. -->
+		<div class="grid grid-cols-2 gap-2">
 			{#if proteinOptions.length > 0}
-				<label class="flex-1 text-xs font-medium text-zinc-500 dark:text-zinc-400">
+				<label class="text-xs font-medium text-zinc-500 dark:text-zinc-400">
 					<span class="sr-only">Proteinquelle</span>
 					<select
 						bind:value={proteinFilter}
-						class="min-h-[44px] w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+						class="min-h-[44px] w-full truncate rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
 					>
-						<option value="">Proteinquelle: alle</option>
+						<option value="">Protein: alle</option>
 						{#each proteinOptions as option (option)}
 							<option value={option}>{option}</option>
 						{/each}
@@ -242,11 +247,11 @@
 				</label>
 			{/if}
 			{#if carbOptions.length > 0}
-				<label class="flex-1 text-xs font-medium text-zinc-500 dark:text-zinc-400">
+				<label class="text-xs font-medium text-zinc-500 dark:text-zinc-400">
 					<span class="sr-only">Carb-Basis</span>
 					<select
 						bind:value={carbFilter}
-						class="min-h-[44px] w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+						class="min-h-[44px] w-full truncate rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
 					>
 						<option value="">Carb-Basis: alle</option>
 						{#each carbOptions as option (option)}
@@ -255,21 +260,25 @@
 					</select>
 				</label>
 			{/if}
-			<label class="flex-1 text-xs font-medium text-zinc-500 dark:text-zinc-400">
+			<label
+				class="text-xs font-medium text-zinc-500 dark:text-zinc-400 {filtering
+					? ''
+					: 'col-span-2'}"
+			>
 				<span class="sr-only">Sortierung</span>
 				<select
 					bind:value={sort}
-					class="min-h-[44px] w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+					class="min-h-[44px] w-full truncate rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
 				>
 					{#each sortLabels as option (option.value)}
-						<option value={option.value}>Sortierung: {option.label}</option>
+						<option value={option.value}>Sortieren: {option.label}</option>
 					{/each}
 				</select>
 			</label>
 			{#if filtering}
 				<button
 					type="button"
-					class="flex min-h-[44px] items-center gap-1.5 rounded-lg border border-zinc-300 px-3 py-2 text-sm font-medium text-zinc-600 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
+					class="flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-zinc-300 px-3 py-2 text-sm font-medium text-zinc-600 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
 					onclick={resetFilters}
 				>
 					<SlidersHorizontal size={16} aria-hidden="true" />

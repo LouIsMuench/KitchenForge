@@ -68,8 +68,11 @@ export function plateMacros(per100g: MacroValues, amountG: number): MacroValues 
 }
 
 /** SPEC.md sections 4 and 6.4: amounts are entered in 1 g steps. */
-export function parseGrams(value: string): number | null {
-	const normalised = value.trim().replace(',', '.');
+export function parseGrams(value: string | number | null | undefined): number | null {
+	// `bind:value` on an <input type="number"> yields a number (or null when
+	// cleared), not the string the state was initialised with — calling
+	// `.trim()` on that crashed the cook-mode completion card.
+	const normalised = String(value ?? '').trim().replace(',', '.');
 	if (normalised === '') return null;
 	const parsed = Number(normalised);
 	if (!Number.isFinite(parsed) || parsed <= 0) return null;
