@@ -6,10 +6,17 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlmodel import Session, select
+from sqlalchemy import delete
+from sqlmodel import Session, func, select
 
 from app.db import get_session
-from app.models import Ingredient, Recipe, RecipeIngredient
+from app.models import (
+    CookSessionIngredient,
+    Ingredient,
+    PantryItem,
+    Recipe,
+    RecipeIngredient,
+)
 from app.schemas import IngredientCreate, IngredientRead, IngredientUpdate
 
 router = APIRouter(prefix="/api/ingredients", tags=["ingredients"])
@@ -49,6 +56,14 @@ def recipes_using(session: Session, ingredient_id: int) -> list[str]:
         .distinct()
     )
     return list(session.exec(statement).all())
+
+
+def cook_sessions_using(session: Session, ingredient_id: int) -> int:
+    """Count the cook sessions whose snapshot contains this ingredient."""
+    statement = select(
+        func.count(func.distinct(CookSessionIngredient.session_id))
+    ).where(CookSessionIngredient.ingredient_id == ingredient_id)
+    return session.exec(statement).one()
 
 
 @router.get("", response_model=list[IngredientRead])
@@ -123,6 +138,11 @@ def delete_ingredient(
 
     The error message lists the blocking recipes so the UI can show them.
     """
+    # TODO(ANNahme): SPEC.md section 5 only names recipes as blockers. A cook
+    # session snapshot (even after the recipe dropped the ingredient) blocks too,
+    # because deleting it would rewrite that session's history; a pantry entry
+    # does not, since "I have X" means nothing once X is gone, so it is removed
+    # along with the ingredient.
     ingredient = get_ingredient_or_404(session, ingredient_id)
     blocking = recipes_using(session, ingredient_id)
     if blocking:
@@ -134,5 +154,15 @@ def delete_ingredient(
                 f"verwendet und kann nicht gelöscht werden: {listed}."
             ),
         )
+    session_count = cook_sessions_using(session, ingredient_id)
+    if session_count:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                f"Zutat „{ingredient.name}“ ist in {session_count} "
+                "Kochvorgang/Kochvorgängen erfasst und kann nicht gelöscht werden."
+            ),
+        )
+    session.exec(delete(PantryItem).where(PantryItem.ingredient_id == ingredient_id))  # type: ignore[call-overload]
     session.delete(ingredient)
     session.commit()

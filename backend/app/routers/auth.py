@@ -7,11 +7,13 @@ No users, no roles, no password store.
 
 The cookie carries an HMAC of the passcode rather than the passcode itself, so a
 stolen database or a leaked log line is not a leaked secret; changing the
-passcode invalidates every existing cookie, which is the wanted behaviour.
+passcode invalidates every existing cookie, which is the wanted behaviour. The
+HMAC key is random per installation and lives on the data volume, so a captured
+cookie cannot be brute-forced against a key every install shares.
 
-Only `/api` is guarded. Everything else is the static SPA shell, and the login
-screen itself lives in that shell, so it has to load before a cookie exists.
-The API is where the data is.
+`/api` and the recipe photos under `/images` are guarded. Everything else is the
+static SPA shell, and the login screen itself lives in that shell, so it has to
+load before a cookie exists.
 """
 
 from __future__ import annotations
@@ -19,11 +21,14 @@ from __future__ import annotations
 import hashlib
 import hmac
 import os
+import secrets
+from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.types import ASGIApp
 
+from app.db import DATA_DIR
 from app.schemas import AuthStatus, LoginRequest
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
@@ -31,7 +36,40 @@ router = APIRouter(prefix="/api/auth", tags=["auth"])
 COOKIE_NAME = "kitchenforge_session"
 # SPEC.md section 10: the cookie lasts 30 days.
 COOKIE_MAX_AGE_SECONDS = 30 * 24 * 60 * 60
-_COOKIE_SECRET = b"kitchenforge-passcode-cookie"
+SECRET_FILE = DATA_DIR / "cookie-secret"
+_SECRET_BYTES = 32
+_cookie_secret: bytes | None = None
+
+
+def load_cookie_secret(path: Path = SECRET_FILE) -> bytes:
+    """The per-installation HMAC key, created on first use.
+
+    `O_EXCL` makes the first writer win, so two processes starting at once still
+    agree on one key. The file survives restarts on the data volume; deleting it
+    logs every device out.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    except FileExistsError:
+        existing = path.read_bytes()
+        if len(existing) >= _SECRET_BYTES:
+            return existing
+        # A truncated file (crash mid-write) is replaced rather than trusted.
+        path.unlink()
+        return load_cookie_secret(path)
+    secret = secrets.token_bytes(_SECRET_BYTES)
+    with os.fdopen(fd, "wb") as handle:
+        handle.write(secret)
+    return secret
+
+
+def cookie_secret() -> bytes:
+    """The cached HMAC key (read from disk once per process)."""
+    global _cookie_secret
+    if _cookie_secret is None:
+        _cookie_secret = load_cookie_secret()
+    return _cookie_secret
 
 
 def get_passcode() -> str | None:
@@ -54,7 +92,7 @@ def auth_required() -> bool:
 
 def cookie_token(passcode: str) -> str:
     """The cookie value for a passcode: an HMAC, never the passcode itself."""
-    return hmac.new(_COOKIE_SECRET, passcode.encode("utf-8"), hashlib.sha256).hexdigest()
+    return hmac.new(cookie_secret(), passcode.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
 def is_authenticated(request: Request) -> bool:
@@ -112,7 +150,7 @@ def logout(response: Response) -> AuthStatus:
 
 
 class PasscodeMiddleware(BaseHTTPMiddleware):
-    """Reject unauthenticated `/api` calls with 401 (SPEC.md section 10).
+    """Reject unauthenticated `/api` and `/images` calls with 401 (SPEC.md 10).
 
     Runs in front of the routers so a new endpoint cannot forget the check. The
     handful of paths that must work *before* login are listed in `PUBLIC_PATHS`.
@@ -132,7 +170,11 @@ class PasscodeMiddleware(BaseHTTPMiddleware):
 
     async def dispatch(self, request: Request, call_next):
         path = request.url.path
-        if not auth_required() or path in self.PUBLIC_PATHS or not _is_api(path):
+        if (
+            not auth_required()
+            or path in self.PUBLIC_PATHS
+            or not _is_protected(path)
+        ):
             return await call_next(request)
         if is_authenticated(request):
             return await call_next(request)
@@ -144,9 +186,9 @@ class PasscodeMiddleware(BaseHTTPMiddleware):
         )
 
 
-def _is_api(path: str) -> bool:
-    """True for `/api` and everything below it (SPEC.md section 3)."""
-    return path == "/api" or path.startswith("/api/")
+def _is_protected(path: str) -> bool:
+    """True for `/api`, the recipe photos under `/images`, and below them."""
+    return path in ("/api", "/images") or path.startswith(("/api/", "/images/"))
 
 
 def require_auth(request: Request) -> None:

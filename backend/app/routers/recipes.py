@@ -42,7 +42,7 @@ from app.schemas import (
     RecipeWrite,
     TagRead,
 )
-from app.services import images, macros, taxonomy
+from app.services import images, macros, taxonomy, uploads
 
 router = APIRouter(prefix="/api/recipes", tags=["recipes"])
 
@@ -418,16 +418,17 @@ async def upload_recipe_image(
 ) -> ImageUploadRead:
     """Upload a recipe photo and store it as optimised WebP (SPEC.md section 2)."""
     recipe = get_recipe_or_404(session, recipe_id)
-    data = await file.read()
+    try:
+        data = await uploads.read_limited(file, images.MAX_UPLOAD_BYTES)
+    except uploads.UploadTooLarge as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Das Bild darf höchstens 10 MB groß sein.",
+        ) from exc
     if not data:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="Die Datei ist leer.",
-        )
-    if len(data) > images.MAX_UPLOAD_BYTES:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="Das Bild darf höchstens 10 MB groß sein.",
         )
     try:
         path, size = images.store(data)

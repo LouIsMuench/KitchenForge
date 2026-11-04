@@ -378,3 +378,14 @@ def test_recipes_are_listed_newest_first_by_default(client: TestClient) -> None:
     titles = [r["title"] for r in client.get("/api/recipes").json()]
 
     assert titles.index("Zzz danach angelegt") < titles.index("Aaa zuerst angelegt")
+
+
+def test_image_paths_resolve_only_inside_the_images_dir() -> None:
+    name = "0123456789abcdef0123456789abcdef.webp"
+
+    assert images.resolve(f"/app/data/images/{name}") == images.IMAGES_DIR / name
+    assert images.resolve(f"C:\old\images\{name}") == images.IMAGES_DIR / name
+    assert images.resolve("/app/data/kitchenforge.db") is None
+    assert images.resolve("../../etc/passwd") is None
+    assert images.resolve(f"/app/data/images/{name}/..") is None
+    assert images.public_url("/app/data/kitchenforge.db") is None

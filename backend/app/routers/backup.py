@@ -10,6 +10,9 @@ database and re-inserts the dump inside one transaction, so a failed import
 cannot leave a half-written database behind. Recipe images are *not* copied:
 the dump keeps each `image_path`, and the import reports which of those files
 are missing on this volume so the user learns what did not come across.
+Imported image paths are rebased onto this volume's image directory; a path that
+`images.store` could not have written is dropped, so a crafted dump can never
+point a later image deletion at another file.
 """
 
 from __future__ import annotations
@@ -38,12 +41,16 @@ from app.models import (
     Tag,
 )
 from app.schemas import BackupSummary, ImportResult
-from app.services import images
+from app.services import images, uploads
 
 router = APIRouter(prefix="/api", tags=["backup"])
 
 # The dump format version, so a future change stays detectable.
 BACKUP_FORMAT_VERSION = 1
+# TODO(ANNahme): SPEC.md names no import limit. A single household's dump is a
+# few MB at most; 25 MB leaves ample headroom without letting an upload exhaust
+# the Pi's RAM.
+MAX_IMPORT_BYTES = 25 * 1024 * 1024
 
 # SPEC.md section 5 order matters: parents must be inserted before the children
 # that reference them, or SQLite's foreign keys reject the row.
@@ -184,6 +191,14 @@ def _referenced_images(dump: dict) -> list[str]:
     return names
 
 
+def _rebase_image_path(row: dict) -> dict:
+    """Point a recipe row's `image_path` at this volume, or drop it."""
+    if not row.get("image_path"):
+        return row
+    path = images.resolve(row["image_path"])
+    return {**row, "image_path": str(path) if path is not None else None}
+
+
 def replace_database(session: Session, dump: dict) -> ImportResult:
     """Replace the whole database with a dump (SPEC.md sections 7, 9.9).
 
@@ -200,6 +215,8 @@ def replace_database(session: Session, dump: dict) -> ImportResult:
         if not rows:
             continue
         for row in rows:
+            if table == "recipes":
+                row = _rebase_image_path(row)
             session.add(_row_from_dict(table, row))
         # SQLModel defines foreign keys but no ORM relationships, so the unit of
         # work cannot infer the insertion order on its own. Flushing after every
@@ -241,7 +258,13 @@ async def import_backup(
     server re-validates the file anyway, because a backup restore is the one
     operation that can destroy a database.
     """
-    raw = await file.read()
+    try:
+        raw = await uploads.read_limited(file, MAX_IMPORT_BYTES)
+    except uploads.UploadTooLarge as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Das Backup darf höchstens 25 MB groß sein.",
+        ) from exc
     try:
         parsed = json.loads(raw.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:

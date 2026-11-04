@@ -113,3 +113,31 @@ def test_the_cookie_never_carries_the_passcode(client: TestClient, passcode: str
     response = client.post("/api/auth/login", json={"passcode": passcode})
 
     assert passcode not in response.headers["set-cookie"]
+
+
+def test_recipe_images_need_the_cookie_too(client: TestClient, passcode: str) -> None:
+    """Private photos under /images are guarded like the API."""
+    assert client.get("/images/whatever.webp").status_code == 401
+
+    client.post("/api/auth/login", json={"passcode": passcode})
+    assert client.get("/images/whatever.webp").status_code != 401
+
+
+def test_the_cookie_secret_is_random_per_install_and_persisted(tmp_path) -> None:
+    first = auth.load_cookie_secret(tmp_path / "a" / "cookie-secret")
+    again = auth.load_cookie_secret(tmp_path / "a" / "cookie-secret")
+    other = auth.load_cookie_secret(tmp_path / "b" / "cookie-secret")
+
+    assert len(first) == 32
+    assert first == again
+    assert first != other
+
+
+def test_a_truncated_secret_file_is_replaced(tmp_path) -> None:
+    path = tmp_path / "cookie-secret"
+    path.write_bytes(b"short")
+
+    secret = auth.load_cookie_secret(path)
+
+    assert len(secret) == 32
+    assert path.read_bytes() == secret

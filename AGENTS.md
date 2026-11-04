@@ -148,8 +148,8 @@ Layout fixed by SPEC §3. What exists today:
   `barcode.py` (cache → OFF, else the §6.7 "nicht gefunden / offline" 404),
   `backup.py` (`/export` download + `/import` replacing the whole DB in one
   transaction, reporting `missing_images`) and `auth.py` (`/auth/status|login|
-  logout` plus `PasscodeMiddleware` guarding `/api`; the cookie is an HMAC of
-  the passcode, never the passcode).
+  logout` plus `PasscodeMiddleware` guarding `/api` **and** `/images`; the
+  cookie is an HMAC of the passcode, never the passcode).
 - **Phase 5 added (frontend):** `lib/barcode.ts` (native `BarcodeDetector`
   support check + code normalisation — no ZXing), `lib/stores/pantry.ts`,
   `components/BarcodeScannerModal.svelte` (§9.8 fullscreen camera, vibration,
@@ -214,3 +214,10 @@ Layout fixed by SPEC §3. What exists today:
 - Auth is optional and minimal: only when `KITCHENFORGE_PASSCODE` is set
   (HttpOnly cookie, 30 days, value is an HMAC of the passcode). No user
   management. Implemented in phase 5 (`routers/auth.py` + `PasscodeMiddleware`).
+  The HMAC key is random per install, created on first use at
+  `/app/data/cookie-secret`; deleting that file logs every device out.
+- **Image paths are untrusted input.** Always go through `images.resolve()` /
+  `images.file_name()`, which accept only `{uuid hex}.webp` inside `IMAGES_DIR`.
+  Never `Path(recipe.image_path)` directly: a backup import can carry any
+  string there. Uploads are read with `services/uploads.read_limited()`, never
+  a bare `await file.read()`.

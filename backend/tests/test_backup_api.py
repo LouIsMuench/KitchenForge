@@ -132,3 +132,56 @@ def test_import_reports_missing_images(client: TestClient) -> None:
 
     assert response.status_code == 200
     assert response.json()["missing_images"] == ["does-not-exist.webp"]
+
+
+def test_import_rebases_image_paths_onto_this_volume(client: TestClient) -> None:
+    """A dump from another machine (here: Windows) points at this volume's images."""
+    from app.services import images
+
+    name = "0123456789abcdef0123456789abcdef.webp"
+    dump = _export(client)
+    dump["tables"]["recipes"][0]["image_path"] = f"C:\kitchenforge\images\{name}"
+
+    assert _upload(client, dump).status_code == 200
+
+    recipe_id = dump["tables"]["recipes"][0]["id"]
+    body = client.get(f"/api/recipes/{recipe_id}").json()
+    assert body["image_path"] == str(images.IMAGES_DIR / name)
+    assert body["image_url"] == f"/images/{name}"
+
+
+def test_crafted_image_path_cannot_delete_other_files(client: TestClient) -> None:
+    """A dump must never steer an image deletion at the database or elsewhere."""
+    from app.db import DB_PATH, DATA_DIR
+
+    victim = DATA_DIR / "victim.txt"
+    victim.write_text("keep me", encoding="utf-8")
+    dump = _export(client)
+    recipe_id = dump["tables"]["recipes"][0]["id"]
+    dump["tables"]["recipes"][0]["image_path"] = str(victim)
+
+    response = _upload(client, dump)
+    assert response.status_code == 200
+    assert response.json()["missing_images"] == ["victim.txt"]
+    assert client.get(f"/api/recipes/{recipe_id}").json()["image_path"] is None
+
+    # Removing the (now absent) image and the recipe touches neither file.
+    client.delete(f"/api/recipes/{recipe_id}/image")
+    assert client.delete(f"/api/recipes/{recipe_id}").status_code == 204
+    assert victim.read_text(encoding="utf-8") == "keep me"
+    from pathlib import Path
+
+    assert Path(DB_PATH).is_file()
+    victim.unlink()
+
+
+def test_oversized_import_is_rejected(client: TestClient, monkeypatch) -> None:
+    from app.routers import backup
+
+    monkeypatch.setattr(backup, "MAX_IMPORT_BYTES", 1024)
+    dump = _export(client)
+
+    response = _upload(client, dump)
+
+    assert response.status_code == 422
+    assert "25 MB" in response.json()["detail"]

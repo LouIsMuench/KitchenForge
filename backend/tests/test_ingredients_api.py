@@ -208,3 +208,46 @@ def test_delete_succeeds_for_an_unused_ingredient(client: TestClient) -> None:
 
     assert client.delete(f"/api/ingredients/{ingredient_id}").status_code == 204
     assert client.get(f"/api/ingredients/{ingredient_id}").status_code == 404
+
+
+def _throwaway_ingredient(client: TestClient) -> int:
+    return client.post(
+        "/api/ingredients",
+        json={
+            "name": "Kurzlebige Zutat",
+            "kcal_per_100g": 1,
+            "protein_per_100g": 1,
+            "carbs_per_100g": 1,
+            "fat_per_100g": 1,
+        },
+    ).json()["id"]
+
+
+def test_delete_removes_the_pantry_entry_instead_of_failing(client: TestClient) -> None:
+    ingredient_id = _throwaway_ingredient(client)
+    client.post("/api/pantry", json={"ingredient_id": ingredient_id})
+
+    assert client.delete(f"/api/ingredients/{ingredient_id}").status_code == 204
+    assert client.get("/api/pantry").json() == []
+
+
+def test_delete_is_blocked_by_a_cook_session_snapshot(client: TestClient, session) -> None:
+    """A finished session keeps its snapshot even after the recipe changed."""
+    from app.models import CookSessionIngredient
+
+    ingredient_id = _throwaway_ingredient(client)
+    recipe_id = client.get("/api/recipes").json()[0]["id"]
+    started = client.post(f"/api/recipes/{recipe_id}/cook-sessions")
+    assert started.status_code in (200, 201), started.text
+    session.add(
+        CookSessionIngredient(
+            session_id=started.json()["id"], ingredient_id=ingredient_id, amount_g=100
+        )
+    )
+    session.commit()
+
+    response = client.delete(f"/api/ingredients/{ingredient_id}")
+
+    assert response.status_code == 409
+    assert "Kochvorg" in response.json()["detail"]
+    assert client.get(f"/api/ingredients/{ingredient_id}").status_code == 200

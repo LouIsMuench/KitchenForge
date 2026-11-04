@@ -8,6 +8,7 @@ with quality 80 and no EXIF metadata.
 from __future__ import annotations
 
 import io
+import re
 from pathlib import Path
 from uuid import uuid4
 
@@ -21,6 +22,9 @@ MAX_WIDTH_PX = 1200  # SPEC.md section 2
 WEBP_QUALITY = 80  # SPEC.md section 2
 
 IMAGES_DIR = DATA_DIR / "images"
+# `store` only ever writes `{uuid4().hex}.webp`. Anything else in `image_path`
+# (a hand-edited or foreign backup) is never resolved to a file.
+_IMAGE_NAME = re.compile(r"^[0-9a-f]{32}\.webp$")
 
 
 class ImagePipelineError(Exception):
@@ -75,12 +79,33 @@ def store(data: bytes) -> tuple[str, int]:
     return str(path), len(converted)
 
 
+def file_name(image_path: str | None) -> str | None:
+    """The stored file name behind an `image_path`, or None if it is not ours.
+
+    Only the last path segment counts (with Windows separators too, since a
+    backup may come from a dev machine), and only names `store` can produce are
+    accepted. This keeps a crafted path such as `/app/data/kitchenforge.db` from
+    ever reaching the filesystem.
+    """
+    if not image_path:
+        return None
+    name = image_path.replace("\\", "/").rsplit("/", 1)[-1]
+    return name if _IMAGE_NAME.fullmatch(name) else None
+
+
+def resolve(image_path: str | None) -> Path | None:
+    """The file an `image_path` refers to, always inside `IMAGES_DIR`."""
+    name = file_name(image_path)
+    return IMAGES_DIR / name if name else None
+
+
 def delete(image_path: str | None) -> None:
     """Remove a stored image, ignoring an already missing file."""
-    if not image_path:
+    path = resolve(image_path)
+    if path is None:
         return
     try:
-        Path(image_path).unlink(missing_ok=True)
+        path.unlink(missing_ok=True)
     except OSError:
         # A stale or unreadable file must never block a recipe update.
         pass
@@ -92,6 +117,5 @@ def public_url(image_path: str | None) -> str | None:
     SPEC.md section 5 stores the absolute container path
     (/app/data/images/{uuid}.webp); the API exposes the file as /images/{uuid}.
     """
-    if not image_path:
-        return None
-    return f"/images/{Path(image_path).name}"
+    name = file_name(image_path)
+    return f"/images/{name}" if name else None
