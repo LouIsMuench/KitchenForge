@@ -727,6 +727,14 @@ HTTP, ohne echten Key und ohne Netz.
   DoD: 60-s-Testvideo → Job `done` mit Entwurf (ffmpeg echt, LLM und
   Transkription gemockt); Temp-Dateien nach Erfolg und Fehler gelöscht;
   ARM64-Build mit `ffmpeg` per `buildx --platform linux/arm64` geprüft.
+- Phase 9 – UI-Check (Plan: `docs/PHASE_9_UI_CHECK.md`, Deutsch und
+  Englisch): Prüfskript im Browser (Überlauf, abgeschnittener Text,
+  Überlappung, Tap-Ziele < 44 px), Stress-Daten nur in einer Test-DB, alle
+  Seiten und Modals bei 360/375/412 px, hell/dunkel, Schrift 100/130 %;
+  Fixes nur mit festen Mustern (`min-w-0`, `truncate`/`line-clamp`,
+  `break-words` + `hyphens-auto`, `flex-wrap`, `shrink-0`). Keine neue
+  Dependency. DoD: Skript meldet 0 Befunde in der ganzen Matrix,
+  Screenshots bei 360 px durchgesehen, alle Checks grün.
 
 ## 13. Arbeitsregeln für den Agenten
 
