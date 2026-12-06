@@ -313,6 +313,30 @@ export interface BarcodeProduct {
 	fat_per_100g: number | null;
 	/** "cache" when SQLite answered, "off" when Open Food Facts did. */
 	source: 'cache' | 'off';
+	/** Search hits only (SPEC.md section 6.7). */
+	brand?: string | null;
+}
+
+/** One page of the Open Food Facts search (SPEC.md section 6.7). */
+export interface FoodSearchResult {
+	products: BarcodeProduct[];
+	more: boolean;
+}
+
+/** IngredientWrite fields a label reading can mark "Bitte prüfen". */
+export type LabelField = 'name' | 'kcal_per_100g' | 'protein_per_100g' | 'carbs_per_100g' | 'fat_per_100g';
+
+/** Values read from a label photo (SPEC.md section 6.7); nothing is stored. */
+export interface LabelReading {
+	name: string | null;
+	brand: string | null;
+	kcal_per_100g: number | null;
+	protein_per_100g: number | null;
+	carbs_per_100g: number | null;
+	fat_per_100g: number | null;
+	per_100ml: boolean;
+	uncertain: LabelField[];
+	hints: string[];
 }
 
 /** Row counts reported by an export/import (SPEC.md sections 7 and 9.9). */

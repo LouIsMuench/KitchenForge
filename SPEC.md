@@ -42,7 +42,8 @@ OUT OF SCOPE (nicht bauen):
 - PWA: `@vite-pwa/sveltekit` (Service Worker, Manifest).
 - Bilder: Pillow → WebP, max. Breite 1200 px, Qualität 80, EXIF entfernen.
 - Barcode: native `BarcodeDetector` API (kein ZXing).
-- Externe API: Open Food Facts v2 (nur Barcode-Lookup, mit SQLite-Cache).
+- Externe API: Open Food Facts v2 (Barcode-Lookup mit SQLite-Cache; dazu die
+  Volltextsuche nach Produkten, Abschnitt 6.7). Beides läuft über das Backend.
 - Keine weiteren State-Management-Frameworks (Svelte Stores genügen).
 - Kein ORM außer SQLModel, kein Redis, kein Celery.
 - Android-APK (Ergänzung, vom Nutzer beschlossen): Capacitor-Hülle unter
@@ -87,7 +88,7 @@ kitchenforge/
 │   │   ├── services/           # macros.py, taxonomy.py, shelf_life.py,
 │   │   │                       # coverage.py, images.py, off.py,
 │   │   │                       # keystore.py, llm.py, recipe_import.py,
-│   │   │                       # video.py (6.8)
+│   │   │                       # video.py (6.8), label_import.py (6.7)
 │   │   └── seed.py             # Seed-Daten (Abschnitt 11), idempotent
 │   ├── scripts/
 │   │   └── generate_pwa_icons.py  # PWA-Icons aus Code (Pillow), C1
@@ -306,6 +307,27 @@ P/C/F gesamt (farbcodiert).
   manuelles Anlegen an.
 - Nutriments: `energy-kcal_100g`, `proteins_100g`, `carbohydrates_100g`, `fat_100g`.
 - Max. 1 Request/Sekunde (einfacher Server-seitiger Throttle genügt).
+- Produktsuche (Ergänzung, Vorlage openMacro): `GET /food-search?q=&page=` ruft
+  `https://search.openfoodfacts.org/search?q=…&langs=de` (24 Treffer je Seite,
+  gleicher User-Agent und Throttle, Timeout 8 s, ein Versuch je Aufruf). Nicht
+  openMacros `cgi/search.pl`: das antwortete im Dezember 2026 auf etwa jede
+  zweite Anfrage mit 503. Nur auf
+  ausdrücklichen Tipp ("„…“ online suchen"), weil OFF etwa 10 Suchen/Minute
+  erlaubt. Treffer ohne plausible Energie werden verworfen (kcal 0–905; fehlt
+  kcal oder ist sie unplausibel, gilt kJ/4,184; Gramm-Werte > 101 gelten als
+  fehlend, 100–101 werden auf 100 gekappt). Deutscher Name bevorzugt und
+  zuerst. Die Suchwörter werden auf Buchstaben, Ziffern und Binnen-`-.,`
+  reduziert (der Dienst liest `q` als Lucene; „Ei (M“ wäre sonst ein 400);
+  lehnt OFF eine Anfrage mit 4xx ab, gibt es keine Treffer statt 503. Antwort
+  503 bei Überlast/Timeout; das Frontend versucht es dann nach 0,8 s und 3,2 s
+  erneut ("Open Food Facts ist ausgelastet – neuer Versuch …").
+- Etikett per Foto (Ergänzung, Vorlage openMacro): `POST /label-import` mit 1–2
+  Bildern (Feld `images`: Nährwerttabelle, optional Vorderseite) liest über das
+  KI-Modell aus Abschnitt 6.8 Name, Marke und kcal/kJ/P/K/F pro 100 g bzw.
+  100 ml. Speichert nichts. Unsicher gelesene Felder und Plausibilitätshinweise
+  (Energie weicht > 15 % von 4·P + 4·K + 9·F ab; Wert > 100 g; P+K+F > 100 g;
+  > 900 kcal; negativ) werden im Zutaten-Formular mit "Bitte prüfen" markiert,
+  blockieren das Speichern aber nicht. Ohne Tabelle: 422.
 
 ### 6.8 KI-Rezeptimport (Phasen 6–8)
 
@@ -410,6 +432,8 @@ Pfad (Abschnitt 6.1, Backend bleibt Autorität für Makros).
 | GET/POST/DELETE | `/pantry` | Vorrat verwalten |
 | GET | `/pantry/match` | Coverage-Liste aller Rezepte |
 | GET | `/barcode/{code}` | Cache → OFF-Fallback |
+| GET | `/food-search?q=&page=` | OFF-Produktsuche (Abschnitt 6.7) |
+| POST | `/label-import` | Nährwerte aus Etikett-Foto lesen (Abschnitt 6.7) |
 | GET/POST/PATCH/DELETE | `/container-profiles` | Tara-Profile CRUD |
 | GET | `/export` | Vollständiger JSON-Dump (Download) |
 | POST | `/import` | JSON-Dump einspielen (ersetzt DB, Confirm) |
@@ -602,7 +626,19 @@ Tab "Was kann ich kochen?":
   `['ean_13', 'ean_8', 'upc_a', 'upc_e']`. Fullscreen-Modal mit Kamerabild +
   Zielrahmen; bei Erkennung:
   kurze Vibration, Overlay "Gefunden: {Produktname}", Buttons "Übernehmen"
-  (Felder vorbefüllt) / "Erneut scannen". Kein Treffer → "Manuell anlegen".
+  (Felder vorbefüllt) / "Erneut scannen". Kein Treffer → "Manuell anlegen";
+  mit eingerichteter KI zusätzlich "Nährwerttabelle fotografieren".
+- Online-Suche: ab 2 Zeichen im Suchfeld (und im Formular "Neue Zutat" mit
+  dem eingegebenen Namen) ein Abschnitt "Online · Open Food Facts" mit Button
+  "„…“ online suchen", Lade-Platzhaltern, Treffern (Name, Marke, kcal/P/K/F
+  pro 100 g), "Mehr laden" und Fehlerhinweis mit "Noch einmal". Ein Treffer
+  füllt das Formular vor (Name mit Marke in Klammern, Barcode); ist der
+  Barcode schon im Katalog, steht "im Katalog" daneben und der Tipp öffnet
+  die vorhandene Zutat. Offline: "Offline – nur dein Katalog".
+- "Nährwerttabelle fotografieren" (nur beim Anlegen, nur mit eingerichteter
+  KI): Modal mit "Nährwerttabelle" und "Vorderseite mit Name (optional)",
+  "Werte auslesen" füllt das Formular vor, Hinweis "Aus deinem Foto gelesen.
+  Vergleiche mit dem Etikett, bevor du speicherst."
 - Löschschutz: bei Verwendung in Rezepten Fehlermeldung mit Rezeptliste.
 
 ### 9.9 Einstellungen `/einstellungen`

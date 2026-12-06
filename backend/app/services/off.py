@@ -20,8 +20,10 @@ when the API is down, which `lookup` does before giving up.
 from __future__ import annotations
 
 import json
+import re
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 from datetime import timedelta
@@ -72,6 +74,7 @@ class OffProduct:
     carbs_per_100g: float | None
     fat_per_100g: float | None
     source: str = SOURCE_OFF
+    brand: str | None = None  # search hits only; the cache does not keep it
 
     def as_cache_row(self, raw_json: str) -> BarcodeCache:
         """Build a cache row for this product (SPEC.md section 5)."""
@@ -226,3 +229,129 @@ def lookup(
         session.add(row)
     session.commit()
     return product
+
+
+# --------------------------------------------------------------- product search
+# SPEC.md section 6.7 (addition): full-text search, ported from openMacro's
+# lib/openFoodFacts.ts. One attempt per call; the frontend retries.
+# TODO(ANNahme): not openMacro's cgi/search.pl: on 2026-12-06 it answered ~half of all
+# requests with 503, while the search service answered every one in ~0.2 s.
+OFF_SEARCH_URL = "https://search.openfoodfacts.org/search"
+SEARCH_FIELDS = "code,product_name,product_name_de,brands,nutriments"
+SEARCH_TIMEOUT_SECONDS = 8.0
+SEARCH_PAGE_SIZE = 24
+KJ_PER_KCAL = 4.184
+MAX_KCAL_100G = 905  # physical limit per 100 g plus slack for label rounding
+
+
+def _grams_100g(value: object) -> float | None:
+    """(100, 101] is rounding noise and capped; above that the value is a data error."""
+    grams = _number(value)
+    if grams is None or grams > 101:
+        return None
+    return round(min(grams, 100.0), 1)
+
+
+def _kcal_100g(nutriments: dict) -> float | None:
+    """kcal, or kJ / 4.184 when the kcal field is missing or holds the kJ number."""
+    kcal = _number(nutriments.get("energy-kcal_100g"))
+    if kcal is not None and kcal <= MAX_KCAL_100G:
+        return round(kcal)
+    kj = _number(nutriments.get("energy-kj_100g", nutriments.get("energy_100g")))
+    if kj is not None and kj / KJ_PER_KCAL <= MAX_KCAL_100G:
+        return round(kj / KJ_PER_KCAL)
+    return None
+
+
+def _brand(brands: object) -> str | None:
+    """The first brand: "Ehrmann" stays, a tag such as "xx:k-classic" reads "K Classic"."""
+    first = brands[0] if isinstance(brands, list) and brands else brands
+    if not isinstance(first, str):
+        return None
+    name = first.split(",")[0].strip()
+    if ":" in name:
+        name = name.split(":", 1)[1].replace("-", " ").strip()
+        if name.islower():
+            name = name.title()
+    return name or None
+
+
+def german_rank(product: dict) -> int:
+    """A German name first (openMacro also ranked "sold in Germany", but the
+    search service returns no countries; `langs=de` already favours them)."""
+    return int(bool((product.get("product_name_de") or "").strip()))
+
+
+def parse_search_product(product: dict) -> OffProduct | None:
+    """A search hit, or None without a code, a name or plausible energy."""
+    code = str(product.get("code") or "").strip()
+    name = (product.get("product_name_de") or product.get("product_name") or "").strip()
+    nutriments = product.get("nutriments") or {}
+    kcal = _kcal_100g(nutriments)
+    if not code.isdigit() or not name or kcal is None:
+        return None
+    brand = _brand(product.get("brands"))
+    return OffProduct(
+        barcode=code,
+        product_name=name,
+        kcal_per_100g=kcal,
+        protein_per_100g=_grams_100g(nutriments.get("proteins_100g")),
+        carbs_per_100g=_grams_100g(nutriments.get("carbohydrates_100g")),
+        fat_per_100g=_grams_100g(nutriments.get("fat_100g")),
+        brand=brand,
+    )
+
+
+def _fetch_json(url: str, timeout: float) -> dict:
+    """GET a JSON document from OFF.
+
+    A 4xx other than 429 means OFF refused this query (`ProductNotFound`, no
+    retry); everything else that fails is `OffUnavailable` (busy, retried).
+    """
+    request = urllib.request.Request(url, headers={"User-Agent": OFF_USER_AGENT})
+    _throttle()
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            return json.loads(response.read().decode("utf-8", errors="replace"))
+    except urllib.error.HTTPError as exc:
+        if 400 <= exc.code < 500 and exc.code != 429:
+            raise ProductNotFound(f"Open Food Facts lehnte die Suche ab ({exc.code}).") from exc
+        raise OffUnavailable("Open Food Facts ist gerade nicht erreichbar.") from exc
+    except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError) as exc:
+        raise OffUnavailable("Open Food Facts ist gerade nicht erreichbar.") from exc
+
+
+def search_terms(query: str) -> str:
+    """Letters, digits and spaces only: the service parses `q` as Lucene, so
+    "Ei (M" or a lone quote is a 400 and AND/OR/NOT are operators."""
+    words = re.findall(r"[^\W_]+(?:[-.,][^\W_]+)*", query)  # "Coca-Cola 0,5l" stays whole
+    return " ".join(w.lower() if w in ("AND", "OR", "NOT") else w for w in words)
+
+
+def search(query: str, page: int = 1) -> tuple[list[OffProduct], bool]:
+    """One page of search hits (German first) and whether another page exists."""
+    terms = search_terms(query)
+    if not terms:
+        return [], False
+    params = urllib.parse.urlencode({
+        "q": terms, "langs": "de", "page_size": SEARCH_PAGE_SIZE, "page": page,
+        "fields": SEARCH_FIELDS,
+    })
+    try:
+        body = _fetch_json(f"{OFF_SEARCH_URL}?{params}", SEARCH_TIMEOUT_SECONDS)
+    except ProductNotFound:
+        return [], False
+    seen: set[str] = set()
+    products = []
+    for product in body.get("hits") or []:
+        code = str((product or {}).get("code") or "")
+        if code and code not in seen:
+            seen.add(code)
+            products.append(product)
+    products.sort(key=german_rank, reverse=True)  # stable within a rank
+    hits = [hit for p in products if (hit := parse_search_product(p)) is not None]
+    try:
+        more = page < int(body.get("page_count") or 0)
+    except (TypeError, ValueError):
+        more = False
+    return hits, more

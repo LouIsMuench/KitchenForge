@@ -22,6 +22,7 @@ import type {
 	CookSession,
 	CookSessionPatch,
 	CookSessionStatus,
+	FoodSearchResult,
 	HealthStatus,
 	ImageUploadResult,
 	ImportDraft,
@@ -29,6 +30,7 @@ import type {
 	ImportResult,
 	Ingredient,
 	IngredientWrite,
+	LabelReading,
 	PantryItem,
 	PantryItemWrite,
 	RecipeCoverage,
@@ -445,6 +447,23 @@ export function matchRecipes(): Promise<RecipeCoverage[]> {
  */
 export function lookupBarcode(code: string): Promise<BarcodeProduct> {
 	return request<BarcodeProduct>(`/api/barcode/${encodeURIComponent(code)}`);
+}
+
+/**
+ * One page of the Open Food Facts search (SPEC.md section 6.7). The backend
+ * tries once (8 s plus its 1 s throttle); a busy OFF is a 503 the caller retries.
+ */
+export function searchFoodProducts(query: string, page = 1): Promise<FoodSearchResult> {
+	const params = new URLSearchParams({ q: query, page: String(page) });
+	return request<FoodSearchResult>(`/api/food-search?${params}`, undefined, 15_000);
+}
+
+/** Read nutrition values from a label photo (table first, optional front). */
+export function readLabel(photos: Blob[]): Promise<LabelReading> {
+	const body = new FormData();
+	photos.forEach((photo, index) => body.append('images', photo, `label-${index}.jpg`));
+	// The model may take up to 90 s; longer here, or the banner would say offline.
+	return request<LabelReading>('/api/label-import', { method: 'POST', body }, 120_000);
 }
 
 /* ----------------------------------------------------------------- backup */

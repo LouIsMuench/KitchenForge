@@ -6,7 +6,8 @@ inventory, and pantry matching. Single household, single tenant.
 
 ## Project
 
-- **Status: Phase 8 (KI-Video-Import) complete.** Phase 1 (recipe core: data
+- **Status: Phase 8 (KI-Video-Import) complete**, plus the APK read-only
+  offline cache and the OFF food search + label photo (see Architecture). Phase 1 (recipe core: data
   model, seed, ingredient management, recipe editor, overview/detail, auto
   taxonomy, scaling), phase 2 (regex time detection, timer chips, global timer
   dock, sleep resilience, sound + vibration), phase 3 (cook sessions with
@@ -208,6 +209,25 @@ Layout fixed by SPEC §3. What exists today:
   `RecipeImportCard` (job id in localStorage `kitchenforge.importJob`, polled
   every 3 s only while the modal is open), transcription fieldset in
   `AiSettingsSection`.
+
+- **Food search + label photo added (after phase 8, by user request; UI ported
+  from the user's openMacro project):**
+  `off.search()` + `GET /api/food-search` call `search.openfoodfacts.org`
+  (`langs=de`), **not** openMacro's `cgi/search.pl`, which 503'd ~half the
+  time in Dec 2026; one attempt per call, the frontend retries 503s after
+  0.8 s / 3.2 s (`lib/foodSearch.ts withRetry`). Brands arrive as tags
+  (`xx:k-classic` → "K Classic"). `search_terms()` strips Lucene syntax
+  (`Ei (M` was a 400); a 4xx is "no hits", only 5xx/429/timeouts are 503. `services/label_import.py` + `POST
+  /api/label-import` (1–2 images, reuses phase 7's `_configured`/`_webp`)
+  return a `LabelReading` with `uncertain` form fields and German plausibility
+  hints (`check_label`, port of openMacro's `checkLabel`). Frontend:
+  `OffSearchResults.svelte` (in `/zutaten` under the list and in
+  `IngredientModal` under the name via `IngredientForm`'s `afterName`
+  snippet), `LabelPhotoModal.svelte`, "Bitte prüfen" flags in
+  `IngredientForm`. Names get the brand in brackets because `name` is unique
+  and there is no brand column. The scanner's miss state offers the photo when
+  AI is set up. Client timeouts (15 s search, 120 s label) must stay above the
+  backend's worst case, or `request()` flips the offline banner.
 
 ## Conventions
 

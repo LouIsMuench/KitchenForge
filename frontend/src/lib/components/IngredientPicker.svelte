@@ -8,7 +8,8 @@
 		ingredients: Ingredient[];
 		selected: Ingredient | null;
 		onselect: (ingredient: Ingredient) => void;
-		oncreate: () => void;
+		/** With the text typed so far (the new ingredient's name). */
+		oncreate: (typed: string) => void;
 		placeholder?: string;
 	}
 
@@ -100,7 +101,7 @@
 					onmousedown={(event) => {
 						event.preventDefault();
 						open = false;
-						oncreate();
+						oncreate(query === selected?.name ? '' : query.trim());
 					}}
 				>
 					<Plus size={16} aria-hidden="true" />

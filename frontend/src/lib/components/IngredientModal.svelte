@@ -1,9 +1,12 @@
 <script lang="ts">
-	import { X } from 'lucide-svelte';
+	import { Camera, X } from 'lucide-svelte';
 	import IngredientForm from '$lib/components/IngredientForm.svelte';
-	import { ApiError, createIngredient, updateIngredient } from '$lib/api';
+	import LabelPhotoModal from '$lib/components/LabelPhotoModal.svelte';
+	import OffSearchResults from '$lib/components/OffSearchResults.svelte';
+	import { ApiError, createIngredient, getAiSettings, updateIngredient } from '$lib/api';
+	import { labelDraft, productDraft } from '$lib/foodSearch';
 	import { pushToast } from '$lib/stores/ui';
-	import type { Ingredient, IngredientWrite } from '$lib/types';
+	import type { BarcodeProduct, Ingredient, IngredientWrite, LabelField, LabelReading } from '$lib/types';
 
 	// Shared create/edit dialog for the ingredients screen (SPEC.md section 9.8)
 	// and the editor's "+ Neue Zutat anlegen" option (SPEC.md section 9.3).
@@ -17,6 +20,12 @@
 		initial?: Partial<IngredientWrite> | null;
 		/** CHANGES.md C2: why the scanner is disabled, shown in the form. */
 		barcodeHint?: string | null;
+		/** The catalog: online hits already in it open the existing ingredient. */
+		ingredients?: Ingredient[];
+		/** An online hit is already in the catalog (SPEC.md section 9.8). */
+		onexisting?: (ingredient: Ingredient) => void;
+		/** Open "Nährwerttabelle fotografieren" right away (scanner miss). */
+		startWithPhoto?: boolean;
 		onsaved: (ingredient: Ingredient) => void;
 		onclose: () => void;
 	}
@@ -27,9 +36,21 @@
 		initialName = '',
 		initial = null,
 		barcodeHint = null,
+		ingredients = [],
+		onexisting,
+		startWithPhoto = false,
 		onsaved,
 		onclose
 	}: Props = $props();
+
+	/** Host of the configured AI provider; empty while AI is not set up. */
+	let aiHost = $state('');
+	let labelOpen = $state(false);
+	let flags = $state<LabelField[]>([]);
+	/** Set after a label photo: the "compare before saving" notice and its hints. */
+	let photoHints = $state<string[] | null>(null);
+	/** The values came from an online hit: no point offering the search again. */
+	let fromOnline = $state(false);
 
 	let form = $state<IngredientWrite>(blank());
 	let saving = $state(false);
@@ -72,7 +93,41 @@
 				}
 			: { ...blank(initialName), ...(initial ?? {}) };
 		error = null;
+		flags = [];
+		photoHints = null;
+		// A hit or a scan brings name *and* barcode; a scanner miss only the code.
+		fromOnline = !ingredient && !!(initial?.name && initial?.barcode);
+		labelOpen = false;
+		if (!ingredient) void loadAi();
 	});
+
+	async function loadAi() {
+		try {
+			const settings = await getAiSettings();
+			aiHost = settings.key_set && settings.model ? new URL(settings.base_url).host : '';
+		} catch {
+			aiHost = ''; // no AI: the photo button stays hidden
+		}
+		if (aiHost && startWithPhoto && open) labelOpen = true;
+	}
+
+	function fromProduct(product: BarcodeProduct) {
+		form = { ...form, ...productDraft(product) };
+		flags = [];
+		photoHints = null;
+		fromOnline = true;
+	}
+
+	function fromLabel(reading: LabelReading) {
+		form = { ...form, ...labelDraft(reading) };
+		flags = reading.uncertain;
+		photoHints = reading.hints;
+	}
+
+	/** The parent switches to that ingredient (edit it or select it). */
+	function existing(found: Ingredient) {
+		onexisting?.(found);
+	}
 
 	const valid = $derived(form.name.trim().length > 0);
 	const editing = $derived(ingredient !== null);
@@ -128,7 +183,29 @@
 			</div>
 
 			<form onsubmit={submit} class="space-y-4">
-				<IngredientForm value={form} onchange={(next) => (form = next)} {barcodeHint} />
+				{#if !editing && aiHost}
+					<button
+						type="button"
+						class="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-zinc-300 px-4 py-2.5 text-sm font-medium hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
+						onclick={() => (labelOpen = true)}
+					>
+						<Camera size={18} aria-hidden="true" />
+						Nährwerttabelle fotografieren
+					</button>
+				{/if}
+				{#if photoHints}
+					<div class="space-y-1 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-950/50 dark:text-amber-200" role="status">
+						<p>Aus deinem Foto gelesen. Vergleiche mit dem Etikett, bevor du speicherst.</p>
+						{#each photoHints as hint (hint)}<p>{hint}</p>{/each}
+					</div>
+				{/if}
+				<IngredientForm value={form} onchange={(next) => (form = next)} {barcodeHint} {flags}>
+					{#snippet afterName()}
+						{#if !editing && !fromOnline}
+							<OffSearchResults query={form.name} {ingredients} onpick={fromProduct} onexisting={existing} />
+						{/if}
+					{/snippet}
+				</IngredientForm>
 
 				{#if error}
 					<p class="rounded-lg bg-red-50 px-3 py-2 text-sm font-medium text-red-700 dark:bg-red-950/50 dark:text-red-300">
@@ -156,3 +233,11 @@
 		</div>
 	</div>
 {/if}
+
+<LabelPhotoModal
+	open={labelOpen}
+	provider={aiHost}
+	onresult={fromLabel}
+	onmanual={() => undefined}
+	onclose={() => (labelOpen = false)}
+/>

@@ -655,6 +655,32 @@ class BarcodeProduct(BaseModel):
     fat_per_100g: float | None = None
     # "cache" | "off" — where the answer came from, for the UI hint.
     source: str = "off"
+    brand: str | None = None  # search hits only
+
+
+class FoodSearchResult(BaseModel):
+    """One page of Open Food Facts search hits (SPEC.md section 6.7)."""
+
+    products: list[BarcodeProduct]
+    more: bool
+
+
+class LabelReading(BaseModel):
+    """Values read from a label photo (SPEC.md section 6.7); nothing is stored.
+
+    `uncertain` names IngredientWrite fields to mark "Bitte prüfen"; `hints`
+    are the German plausibility texts.
+    """
+
+    name: str | None = None
+    brand: str | None = None
+    kcal_per_100g: float | None = None
+    protein_per_100g: float | None = None
+    carbs_per_100g: float | None = None
+    fat_per_100g: float | None = None
+    per_100ml: bool = False
+    uncertain: list[str] = []
+    hints: list[str] = []
 
 
 # --------------------------------------------------------------------------- #

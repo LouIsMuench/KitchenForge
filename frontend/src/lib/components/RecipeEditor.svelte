@@ -96,6 +96,8 @@
 	let removeExistingImage = $state(false);
 
 	let modalRowKey = $state<number | null>(null);
+	/** Text typed into the row's picker, the new ingredient's starting name. */
+	let modalName = $state('');
 	/** Model notes from an AI import draft (SPEC.md section 6.8). */
 	let importNotes = $state<string[]>([]);
 	let confirmCancel = $state(false);
@@ -583,7 +585,10 @@
 									ingredients={catalog}
 									selected={row.ingredient}
 									onselect={(ingredient) => selectIngredient(row.key, ingredient)}
-									oncreate={() => (modalRowKey = row.key)}
+									oncreate={(typed) => {
+										modalName = typed;
+										modalRowKey = row.key;
+									}}
 								/>
 							</div>
 							<div class="flex shrink-0 flex-col">
@@ -859,9 +864,17 @@
 
 <IngredientModal
 	open={modalRowKey !== null}
-	initialName={rows.find((row) => row.key === modalRowKey)?.importName ?? ''}
+	initialName={rows.find((row) => row.key === modalRowKey)?.importName || modalName}
+	ingredients={catalog}
+	onexisting={(ingredient) => {
+		if (modalRowKey !== null) selectIngredient(modalRowKey, ingredient);
+		modalRowKey = null;
+	}}
 	onsaved={onIngredientCreated}
-	onclose={() => (modalRowKey = null)}
+	onclose={() => {
+		modalRowKey = null;
+		modalName = '';
+	}}
 />
 
 <ConfirmDialog

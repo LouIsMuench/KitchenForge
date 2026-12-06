@@ -1,6 +1,7 @@
 <script lang="ts">
-	import { Snowflake, Thermometer } from 'lucide-svelte';
-	import type { FreezerSuitability, IngredientWrite } from '$lib/types';
+	import type { Snippet } from 'svelte';
+	import { Info, Snowflake, Thermometer } from 'lucide-svelte';
+	import type { FreezerSuitability, IngredientWrite, LabelField } from '$lib/types';
 
 	// SPEC.md section 9.8 / 9.3 modal: every Ingredient field is editable here.
 	// Shared by the ingredients screen and the editor's "new ingredient" modal so
@@ -16,9 +17,13 @@
 		 * modal explains why the button on this screen is disabled.
 		 */
 		barcodeHint?: string | null;
+		/** Fields read from a label photo that need a second look (SPEC 6.7). */
+		flags?: LabelField[];
+		/** Rendered under the name field (the online search, SPEC 9.8). */
+		afterName?: Snippet;
 	}
 
-	let { value, onchange, compact = false, barcodeHint = null }: Props = $props();
+	let { value, onchange, compact = false, barcodeHint = null, flags = [], afterName }: Props = $props();
 
 	function patch(changes: Partial<IngredientWrite>) {
 		onchange({ ...value, ...changes });
@@ -42,6 +47,15 @@
 	const labelClass = 'block text-xs font-medium text-zinc-500 dark:text-zinc-400';
 </script>
 
+{#snippet flag(field: LabelField)}
+	{#if flags.includes(field)}
+		<span class="mt-1 flex items-center gap-1 text-xs font-medium text-amber-800 dark:text-amber-300">
+			<Info size={14} class="shrink-0" aria-hidden="true" />
+			Bitte prüfen
+		</span>
+	{/if}
+{/snippet}
+
 <div class="space-y-4">
 	<label class={labelClass}>
 		Name *
@@ -53,7 +67,9 @@
 			oninput={(event) => patch({ name: (event.currentTarget as HTMLInputElement).value })}
 			placeholder="z. B. Hähnchenbrust, roh"
 		/>
+		{@render flag('name')}
 	</label>
+	{@render afterName?.()}
 
 	<fieldset>
 		<legend class="mb-2 text-xs font-medium text-zinc-500 dark:text-zinc-400">
@@ -70,6 +86,7 @@
 					value={value.kcal_per_100g}
 					oninput={(event) => patch({ kcal_per_100g: numberOrNull((event.currentTarget as HTMLInputElement).value) ?? 0 })}
 				/>
+				{@render flag('kcal_per_100g')}
 			</label>
 			<label class={labelClass}>
 				Protein (g)
@@ -81,6 +98,7 @@
 					value={value.protein_per_100g}
 					oninput={(event) => patch({ protein_per_100g: numberOrNull((event.currentTarget as HTMLInputElement).value) ?? 0 })}
 				/>
+				{@render flag('protein_per_100g')}
 			</label>
 			<label class={labelClass}>
 				Kohlenhydrate (g)
@@ -92,6 +110,7 @@
 					value={value.carbs_per_100g}
 					oninput={(event) => patch({ carbs_per_100g: numberOrNull((event.currentTarget as HTMLInputElement).value) ?? 0 })}
 				/>
+				{@render flag('carbs_per_100g')}
 			</label>
 			<label class={labelClass}>
 				Fett (g)
@@ -103,6 +122,7 @@
 					value={value.fat_per_100g}
 					oninput={(event) => patch({ fat_per_100g: numberOrNull((event.currentTarget as HTMLInputElement).value) ?? 0 })}
 				/>
+				{@render flag('fat_per_100g')}
 			</label>
 		</div>
 	</fieldset>

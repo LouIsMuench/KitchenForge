@@ -9,14 +9,17 @@ it is raised as one.
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlmodel import Session
 
 from app.db import get_session
-from app.schemas import BarcodeProduct
+from app.schemas import BarcodeProduct, FoodSearchResult
 from app.services import off
 
 router = APIRouter(prefix="/api/barcode", tags=["barcode"])
+search_router = APIRouter(prefix="/api/food-search", tags=["barcode"])
+
+BUSY_MESSAGE = "Open Food Facts ist gerade ausgelastet oder nicht erreichbar."
 
 # SPEC.md section 6.7: the friendly text the UI shows for both failure modes.
 NOT_FOUND_MESSAGE = (
@@ -70,3 +73,32 @@ def lookup_barcode(
         fat_per_100g=product.fat_per_100g,
         source=product.source,
     )
+
+
+def _product(product: off.OffProduct) -> BarcodeProduct:
+    return BarcodeProduct(
+        barcode=product.barcode,
+        product_name=product.product_name,
+        kcal_per_100g=product.kcal_per_100g,
+        protein_per_100g=product.protein_per_100g,
+        carbs_per_100g=product.carbs_per_100g,
+        fat_per_100g=product.fat_per_100g,
+        source=product.source,
+        brand=product.brand,
+    )
+
+
+@search_router.get("", response_model=FoodSearchResult)
+def search_products(
+    q: str = Query(min_length=2, max_length=100),
+    page: int = Query(default=1, ge=1, le=20),
+) -> FoodSearchResult:
+    """Open Food Facts full-text search (SPEC.md section 6.7); 503 when busy."""
+    query = q.strip()
+    if len(query) < 2:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Bitte mindestens 2 Zeichen eingeben.")
+    try:
+        hits, more = off.search(query, page)
+    except off.OffUnavailable:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, BUSY_MESSAGE) from None
+    return FoodSearchResult(products=[_product(hit) for hit in hits], more=more)

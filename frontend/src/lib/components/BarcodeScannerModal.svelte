@@ -33,8 +33,13 @@
 		open: boolean;
 		/** Called with the resolved product; the caller pre-fills the form. */
 		onfound: (product: BarcodeProduct) => void;
-		/** Called when the user chooses "Manuell anlegen". */
-		onmanual: () => void;
+		/**
+		 * "Manuell anlegen" (`photo` false) or "Nährwerttabelle fotografieren"
+		 * (`photo` true), with the barcode that found nothing, if any.
+		 */
+		onmanual: (code: string | null, photo: boolean) => void;
+		/** AI is set up: a miss offers the label photo (SPEC.md 6.7/9.8). */
+		labelPhoto?: boolean;
 		onclose: () => void;
 		/**
 		 * CHANGES.md C2: why scanning is unavailable here. The ingredients
@@ -44,7 +49,7 @@
 		hint?: string | null;
 	}
 
-	let { open, onfound, onmanual, onclose, hint = null }: Props = $props();
+	let { open, onfound, onmanual, onclose, hint = null, labelPhoto = false }: Props = $props();
 
 	// Derived, so a prop arriving after the first render still updates both the
 	// notice text and the camera start.
@@ -63,12 +68,15 @@
 	let handling = false;
 
 	let manualCode = $state('');
+	/** The last code the lookup did not find; the form takes it over. */
+	let missedCode = $state<string | null>(null);
 
 	$effect(() => {
 		if (open) {
 			notice = null;
 			found = null;
 			manualCode = '';
+			missedCode = null;
 			if (supported) {
 				startCamera();
 			}
@@ -144,6 +152,7 @@
 		} catch (caught) {
 			// SPEC.md sections 6.7/9.8: not found or offline both offer the
 			// manual route.
+			missedCode = code;
 			notice =
 				caught instanceof ApiError
 					? caught.message
@@ -176,8 +185,8 @@
 		onclose();
 	}
 
-	function manual() {
-		onmanual();
+	function manual(photo = false) {
+		onmanual(missedCode, photo);
 		onclose();
 	}
 </script>
@@ -275,10 +284,20 @@
 					Laden
 				</button>
 			</form>
+			{#if missedCode && labelPhoto}
+				<button
+					type="button"
+					class="mt-3 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-amber-600 px-4 py-2.5 font-medium text-white"
+					onclick={() => manual(true)}
+				>
+					<Camera size={18} aria-hidden="true" />
+					Nährwerttabelle fotografieren
+				</button>
+			{/if}
 			<button
 				type="button"
 				class="mt-3 flex min-h-[44px] w-full items-center justify-center rounded-lg text-sm font-medium text-amber-400 hover:bg-white/5"
-				onclick={manual}
+				onclick={() => manual()}
 			>
 				Manuell anlegen
 			</button>

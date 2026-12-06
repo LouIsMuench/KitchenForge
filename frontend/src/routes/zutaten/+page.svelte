@@ -14,8 +14,10 @@
 	import BarcodeScannerModal from '$lib/components/BarcodeScannerModal.svelte';
 	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
 	import IngredientModal from '$lib/components/IngredientModal.svelte';
-	import { ApiError, deleteIngredient, listIngredients } from '$lib/api';
+	import OffSearchResults from '$lib/components/OffSearchResults.svelte';
+	import { ApiError, deleteIngredient, getAiSettings, listIngredients } from '$lib/api';
 	import { scanBlocker } from '$lib/barcode';
+	import { productDraft } from '$lib/foodSearch';
 	import { pushToast } from '$lib/stores/ui';
 	import type { BarcodeProduct, Ingredient, IngredientWrite } from '$lib/types';
 
@@ -37,8 +39,15 @@
 	const scanHint = scanBlocker();
 	const scannerSupported = scanHint === null;
 	let scannerOpen = $state(false);
+	/** AI is set up: a scanner miss offers "Nährwerttabelle fotografieren". */
+	let aiReady = $state(false);
+	/** Open the label photo together with the form (scanner miss). */
+	let startWithPhoto = $state(false);
 
 	onMount(async () => {
+		void getAiSettings()
+			.then((settings) => (aiReady = settings.key_set && !!settings.model))
+			.catch(() => undefined);
 		await load();
 	});
 
@@ -61,36 +70,41 @@
 		return ingredients.filter((item) => item.name.toLowerCase().includes(needle));
 	});
 
-	function openCreate() {
+	function openCreate(name = '') {
 		editing = null;
-		draft = null;
+		draft = name ? { name } : null;
+		startWithPhoto = false;
+		editorOpen = true;
+	}
+
+	/** An online hit (SPEC.md section 9.8) pre-fills a new ingredient. */
+	function openFromProduct(product: BarcodeProduct) {
+		editing = null;
+		draft = productDraft(product);
+		startWithPhoto = false;
 		editorOpen = true;
 	}
 
 	function openEdit(ingredient: Ingredient) {
 		editing = ingredient;
 		draft = null;
+		startWithPhoto = false;
 		editorOpen = true;
 	}
 
 	/** SPEC.md section 9.8: the scan pre-fills a new ingredient's fields. */
 	function onScanFound(product: BarcodeProduct) {
-		editing = null;
-		draft = {
-			name: product.product_name,
-			kcal_per_100g: product.kcal_per_100g ?? 0,
-			protein_per_100g: product.protein_per_100g ?? 0,
-			carbs_per_100g: product.carbs_per_100g ?? 0,
-			fat_per_100g: product.fat_per_100g ?? 0,
-			barcode: product.barcode
-		};
-		editorOpen = true;
+		openFromProduct(product);
 	}
 
-	/** SPEC.md section 9.8: "No hit → Manuell anlegen" opens an empty form. */
-	function onScanManual() {
+	/**
+	 * SPEC.md section 9.8: "No hit → Manuell anlegen" opens the form with the
+	 * missed barcode; "Nährwerttabelle fotografieren" also opens the photo.
+	 */
+	function onScanManual(code: string | null, photo: boolean) {
 		editing = null;
-		draft = null;
+		draft = code ? { barcode: code } : null;
+		startWithPhoto = photo;
 		editorOpen = true;
 	}
 
@@ -159,7 +173,7 @@
 		<button
 			type="button"
 			class="flex min-h-[44px] items-center gap-2 rounded-lg bg-amber-600 px-3 py-2.5 font-medium text-white"
-			onclick={openCreate}
+			onclick={() => openCreate()}
 		>
 			<Plus size={18} aria-hidden="true" />
 			Neue Zutat
@@ -282,12 +296,16 @@
 			<button
 				type="button"
 				class="rounded-lg bg-amber-600 px-4 py-2.5 font-medium text-white"
-				onclick={openCreate}
+				onclick={() => openCreate(query.trim())}
 			>
-				Neue Zutat anlegen
+				<span class="block max-w-[16rem] truncate">
+					{query.trim() ? `„${query.trim()}“ anlegen` : 'Neue Zutat anlegen'}
+				</span>
 			</button>
 		</div>
 	{/if}
+
+	<OffSearchResults {query} {ingredients} onpick={openFromProduct} onexisting={openEdit} />
 {/if}
 
 <IngredientModal
@@ -295,6 +313,9 @@
 	ingredient={editing}
 	initial={draft}
 	barcodeHint={scanHint}
+	{ingredients}
+	onexisting={openEdit}
+	{startWithPhoto}
 	onsaved={onSaved}
 	onclose={() => {
 		editorOpen = false;
@@ -306,6 +327,7 @@
 <BarcodeScannerModal
 	open={scannerOpen}
 	hint={scanHint}
+	labelPhoto={aiReady}
 	onfound={onScanFound}
 	onmanual={onScanManual}
 	onclose={() => (scannerOpen = false)}

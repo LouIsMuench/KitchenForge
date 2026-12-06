@@ -32,6 +32,7 @@ from app.routers import (
     container_profiles,
     cook_sessions,
     ingredients,
+    label_import,
     pantry,
     recipe_import,
     recipes,
@@ -86,12 +87,14 @@ app.include_router(batches.router)
 # Phase 5 (SPEC.md section 12): pantry, barcode, backup and the optional passcode.
 app.include_router(pantry.router)
 app.include_router(barcode.router)
+app.include_router(barcode.search_router)
 app.include_router(backup.router)
 app.include_router(auth.router)
 # Phase 6 (SPEC.md section 12): AI import settings.
 app.include_router(ai_settings.router)
 # Phase 7: AI recipe import (image/text → editor draft).
 app.include_router(recipe_import.router)
+app.include_router(label_import.router)
 # SPEC.md section 10: when KITCHENFORGE_PASSCODE is set, this guards every /api
 # route; when it is not, the middleware is a pass-through.
 app.add_middleware(auth.PasscodeMiddleware)
