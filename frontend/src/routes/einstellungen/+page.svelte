@@ -108,7 +108,6 @@
 		try {
 			profiles = await listContainerProfiles();
 			profilesFailed = false;
-			$online = true;
 		} catch (error) {
 			profilesFailed = true;
 			if (isOffline(error)) {

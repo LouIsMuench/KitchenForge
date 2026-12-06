@@ -11,7 +11,8 @@
 	import { onMount } from 'svelte';
 	import { ChefHat, Plus, Search, SlidersHorizontal, X } from 'lucide-svelte';
 	import RecipeCard from '$lib/components/RecipeCard.svelte';
-	import { ApiError, isOffline, listRecipes } from '$lib/api';
+	import { ApiError, getRecipe, isOffline, listRecipes } from '$lib/api';
+	import { isNativeApp } from '$lib/server';
 	import { online, pushToast } from '$lib/stores/ui';
 	import type { RecipeSort, RecipeSummary } from '$lib/types';
 
@@ -31,10 +32,25 @@
 		{ value: 'kcal', label: 'kcal/Portion' }
 	];
 
+	// The APK caches only what it has read (offlineCache.ts), so fetch every
+	// recipe once while the Pi is reachable: each stays readable offline.
+	// shortcut: one request per recipe on every overview load; send a
+	// last-modified marker if that ever weighs on the Pi.
+	async function warmRecipeCache(list: RecipeSummary[]) {
+		for (const recipe of list) {
+			try {
+				await getRecipe(recipe.id);
+				if (!$online) return; // answered from the cache: the Pi is gone
+			} catch {
+				return; // offline again or gone: the next visit retries
+			}
+		}
+	}
+
 	onMount(async () => {
 		try {
 			recipes = await listRecipes();
-			$online = true;
+			if (isNativeApp() && $online) void warmRecipeCache(recipes);
 		} catch (error) {
 			failed = true;
 			if (isOffline(error)) {

@@ -111,7 +111,6 @@
 			recipes = recipeList;
 			storageProfiles = profiles;
 			inventory = batches;
-			$online = true;
 			await initialiseSource();
 		} catch (error) {
 			failed = true;
@@ -291,7 +290,6 @@
 				});
 			}
 			inventory = await listBatches();
-			$online = true;
 			pushToast(`${batches.length} Dose(n) eingeräumt.`, 'success');
 			tab = 'inventar';
 		} catch (error) {

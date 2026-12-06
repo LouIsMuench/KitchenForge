@@ -71,7 +71,6 @@
 			]);
 			apply(loadedSession);
 			cookware = profiles;
-			$online = true;
 		} catch (caught) {
 			if (isOffline(caught)) {
 				$online = false;

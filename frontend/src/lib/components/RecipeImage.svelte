@@ -23,11 +23,19 @@
 			.join('') || '?'
 	);
 
+	// The APK has no image cache: offline, show the initials tile, not a broken image.
+	let broken = $state(false);
+	$effect(() => {
+		void imageUrl;
+		broken = false; // a new image gets a new try
+	});
+
 	const aspectClass = $derived(aspect === 'hero' ? 'aspect-[16/9] md:aspect-[21/9]' : 'aspect-video');
 </script>
 
-{#if imageUrl}
+{#if imageUrl && !broken}
 	<img
+		onerror={() => (broken = true)}
 		src={apiUrl(imageUrl)}
 		alt={title}
 		loading="lazy"

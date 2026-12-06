@@ -44,7 +44,6 @@ onMount(async () => {
 		const loaded = await getRecipe(recipeId);
 		recipe = loaded;
 		shownServings = loaded.servings;
-		$online = true;
 		const stored = localStorage.getItem(`${STORAGE_PREFIX}${recipeId}`);
 		if (stored) {
 			try {

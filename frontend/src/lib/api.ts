@@ -38,7 +38,9 @@ import type {
 	RecipeWrite,
 	Tag
 } from './types';
-import { apiUrl, needsServerSetup } from './server';
+import { isCacheable, readCache, writeCache } from './offlineCache';
+import { apiUrl, isNativeApp, needsServerSetup } from './server';
+import { online } from './stores/ui';
 
 export class ApiError extends Error {
 	readonly status: number;
@@ -60,6 +62,8 @@ export const NO_SERVER = -1;
 
 /** Default request timeout; a home-network IP that is not there never answers. */
 const TIMEOUT_MS = 10_000;
+/** Same as the service worker's networkTimeoutSeconds (vite.config.ts). */
+const CACHED_TIMEOUT_MS = 5_000;
 
 /** Resolve a backend path, failing early in the APK without a configured server. */
 function resolveUrl(path: string): string {
@@ -72,14 +76,23 @@ function resolveUrl(path: string): string {
 
 async function request<T>(path: string, init?: RequestInit, timeoutMs = TIMEOUT_MS): Promise<T> {
 	const url = resolveUrl(path);
+	// The APK has no service worker, so it caches data reads itself (offlineCache.ts).
+	const cacheKey =
+		isNativeApp() && (init?.method ?? 'GET') === 'GET' && isCacheable(path) ? url : null;
+	const cached = cacheKey ? readCache(localStorage, cacheKey) : undefined;
 	let response: Response;
 	try {
-		response = await fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
+		// With a cached copy, give up as early as the service worker does.
+		const wait = cached === undefined ? timeoutMs : CACHED_TIMEOUT_MS;
+		response = await fetch(url, { ...init, signal: AbortSignal.timeout(wait) });
 	} catch {
 		// fetch rejects with a TypeError when there is no connection at all, and
 		// with a TimeoutError when the server does not answer in time.
+		online.set(false);
+		if (cached !== undefined) return cached as T;
 		throw new ApiError(0, 'Keine Verbindung zum Server.');
 	}
+	online.set(true);
 
 	if (!response.ok) {
 		throw new ApiError(response.status, await readDetail(response));
@@ -87,7 +100,9 @@ async function request<T>(path: string, init?: RequestInit, timeoutMs = TIMEOUT_
 	if (response.status === 204) {
 		return undefined as T;
 	}
-	return (await response.json()) as T;
+	const body = (await response.json()) as T;
+	if (cacheKey) writeCache(localStorage, cacheKey, body);
+	return body;
 }
 
 async function readDetail(response: Response): Promise<string> {

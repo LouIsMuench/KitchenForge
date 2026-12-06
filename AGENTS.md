@@ -294,7 +294,12 @@ Layout fixed by SPEC §3. What exists today:
   stubbed `window.Capacitor` (setup redirect, wrong-IP error, cross-origin GET
   and JSON POST). **Not yet run on a phone.** The passcode is not supported in
   the APK (SameSite=lax cookie cannot cross from localhost to the IP).
-  **Stage B (next, agreed with the user):** offline cache + offline edits for
+  **Stage B, read part (done):** `lib/offlineCache.ts` + `request()` in
+  `api.ts` cache allow-listed GETs in localStorage (APK only, keyed by full
+  URL, 5 s timeout when a copy exists); `request()` now owns the `online`
+  store, so pages must not set `$online = true` themselves. The overview
+  pre-fetches every recipe in the APK; images fall back to the initials tile.
+  **Stage B, rest (next, agreed with the user):** offline edits for
   pantry, mealprep inventory, recipes and ingredients, synced in the home
   network — GET cache, ordered outbox with client op-IDs deduped server-side,
   temp-ID remapping, failed ops surfaced, last-write-wins; amend SPEC §1.

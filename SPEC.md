@@ -53,7 +53,12 @@ OUT OF SCOPE (nicht bauen):
   per CORS genau den Origin `http://localhost`; Klartext-HTTP ist in der APK
   erlaubt. Alle Geräte teilen weiterhin die eine SQLite-DB auf dem Pi.
   Build per Gradle in Docker, appId `app.kitchenforge` (nie ändern).
-  Ausbaustufe B (geplant, noch nicht gebaut): Offline-Cache und
+  Lesender Offline-Cache (Teil von Ausbaustufe B, gebaut): ohne Service Worker
+  speichert die APK jede Daten-Leseanfrage (Rezepte, Zutaten, Tags, Vorrat,
+  Mealprep, Tara-Profile, Kochsessions) in localStorage und zeigt sie offline
+  mit dem Banner aus 9.0; die Übersicht lädt dafür einmal jedes Rezept vor.
+  Bilder sind offline nicht verfügbar (Initialen-Kachel).
+  Ausbaustufe B, Rest (geplant, noch nicht gebaut):
   Offline-Bearbeiten für Vorrat, Mealprep-Inventar, Rezepte und Zutaten mit
   Abgleich im Heimnetz – ersetzt dann für die APK die Regel „Kein
   Offline-Schreiben“ aus Abschnitt 1.
@@ -456,6 +461,8 @@ Pfad (Abschnitt 6.1, Backend bleibt Autorität für Makros).
 - Loading: Skeletons; leere Listen: Empty-State mit CTA.
 - Offline: Banner "Offline – schreibgeschützt" wenn API nicht erreichbar;
   Service Worker cached App-Shell + GET-API (NetworkFirst) + Bilder (CacheFirst).
+  Nur über HTTPS (Tailscale Serve) bzw. localhost: über `http://<IP>:8000` gibt
+  es keinen Service Worker und damit offline nichts. Die APK: siehe Abschnitt 2.
 - PWA-Installierbarkeit: Manifest mit `name`/`short_name`, `id: "/"`,
   `start_url: "/"`, `scope: "/"`, `display: "standalone"`, `theme_color #d97706`,
   echten PNG-Icons 192×192, 512×512 und einmal 512×512 `maskable` mit
