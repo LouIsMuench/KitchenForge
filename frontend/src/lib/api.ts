@@ -25,6 +25,7 @@ import type {
 	HealthStatus,
 	ImageUploadResult,
 	ImportDraft,
+	ImportJob,
 	ImportResult,
 	Ingredient,
 	IngredientWrite,
@@ -501,4 +502,18 @@ export function importRecipeDraft(images: File[], text: string): Promise<ImportD
 	for (const image of images) body.append('images', image);
 	body.append('text', text);
 	return request<ImportDraft>('/api/recipe-import', { method: 'POST', body }, 120_000);
+}
+
+/** Phase 8: upload a screen recording (≤ 100 MB) and start an import job. */
+export function startVideoImport(video: File, images: File[], text: string): Promise<{ job_id: number }> {
+	const body = new FormData();
+	body.append('video', video);
+	for (const image of images) body.append('images', image);
+	body.append('text', text);
+	// 100 MB through a home network can take minutes.
+	return request('/api/recipe-import/video', { method: 'POST', body }, 300_000);
+}
+
+export function getImportJob(id: number): Promise<ImportJob> {
+	return request<ImportJob>(`/api/recipe-import/jobs/${id}`);
 }

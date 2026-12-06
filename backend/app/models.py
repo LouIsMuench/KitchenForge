@@ -219,3 +219,24 @@ class BarcodeCache(SQLModel, table=True):
     fat_per_100g: float | None
     raw_json: str
     fetched_at: datetime  # TTL: 90 Tage
+
+
+# SPEC.md section 6.8 (phase 8): states of a video import job.
+JOB_QUEUED = "queued"
+JOB_RUNNING = "running"
+JOB_DONE = "done"
+JOB_FAILED = "failed"
+
+
+class ImportJob(SQLModel, table=True):
+    """An asynchronous video import (SPEC.md section 6.8, phase 8).
+
+    Not part of the backup (`routers/backup.py` lists its tables explicitly):
+    a job is a short-lived draft, never recipe data.
+    """
+
+    id: int | None = Field(default=None, primary_key=True)
+    status: str = JOB_QUEUED
+    error: str | None = None
+    result_json: str | None = None  # the validated ImportDraft, unmatched
+    created_at: datetime

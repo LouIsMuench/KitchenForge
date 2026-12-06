@@ -6,7 +6,7 @@ inventory, and pantry matching. Single household, single tenant.
 
 ## Project
 
-- **Status: Phase 7 (KI-Bild-/Text-Import) complete.** Phase 1 (recipe core: data
+- **Status: Phase 8 (KI-Video-Import) complete.** Phase 1 (recipe core: data
   model, seed, ingredient management, recipe editor, overview/detail, auto
   taxonomy, scaling), phase 2 (regex time detection, timer chips, global timer
   dock, sleep resilience, sound + vibration), phase 3 (cook sessions with
@@ -16,10 +16,9 @@ inventory, and pantry matching. Single household, single tenant.
   phase 5 (pantry CRUD, coverage matcher, Open Food Facts lookup with a 90 day
   cache, native barcode scanner, JSON backup export/import, optional passcode)
   and phase 6 (AI settings: keystore file, model search, connection test)
-  and phase 7 (image/text import into an editor draft) exist and are tested.
-  Phases 0–7 of SPEC.md section 12 are done.
-  **Planned, not built:** phase 8 (video import, SPEC §6.8) — only after the
-  user's explicit go-ahead. Ordering vs. APK stage B is the user's call. Note `/api/import` is the *backup* restore; the AI import is
+  and phase 7 (image/text import into an editor draft) and phase 8 (video
+  import as a background job) exist and are tested. All phases 0–8 of SPEC.md
+  section 12 are done; APK stage B is the next agreed work. Note `/api/import` is the *backup* restore; the AI import is
   `/api/recipe-import`.
 - `SPEC.md` is the **single source of truth** ("verbindlich"). Build nothing
   that is not in it. On ambiguity: assume, mark the code `// TODO(ANNahme): …`
@@ -188,6 +187,27 @@ Layout fixed by SPEC §3. What exists today:
   row without a positive amount, blocks saving until resolved (the editor silently
   drops ingredient-less rows on save, so an import row must never reach it
   unresolved).
+
+- **Phase 8 added:** `models.ImportJob` (not in the backup; finished jobs
+  older than a day are pruned on the next create, `queued`/`running` ones are
+  failed in `lifespan` after a restart). `services/video.py`: magic-byte sniff
+  → forced demuxer (`mov`/`matroska` only, so no playlist/concat input),
+  `ffprobe` (≤ 3 min), mono 16 kHz WAV, frame 0 + scene changes (0.3) thinned
+  evenly to 8, every subprocess with a timeout; `run_job` is a *sync*
+  BackgroundTask behind a `threading.Lock` (one job at a time) and deletes its
+  temp dir in `finally`. The job stores the *unmatched* draft; `GET
+  /api/recipe-import/jobs/{id}` matches against the current catalogue.
+  `llm.transcribe()` posts multipart to `{transcribe_base_url}/audio/
+  transcriptions` with only the `transcribe_*` key (OpenRouter by default).
+  No transcription configured → frames + text only, with a note. The
+  real-ffmpeg test is skipped on this Windows host (no ffmpeg); run it in the
+  image: `docker build -t kitchenforge:phase8 .` then (Git Bash)
+  `MSYS_NO_PATHCONV=1 docker run --rm -v "<repo>/backend/tests:/app/tests:ro"
+  -v "<repo>/backend/pytest.ini:/app/pytest.ini:ro" kitchenforge:phase8
+  python -m pytest -q -p no:cacheprovider tests`. Frontend: video picker in
+  `RecipeImportCard` (job id in localStorage `kitchenforge.importJob`, polled
+  every 3 s only while the modal is open), transcription fieldset in
+  `AiSettingsSection`.
 
 ## Conventions
 

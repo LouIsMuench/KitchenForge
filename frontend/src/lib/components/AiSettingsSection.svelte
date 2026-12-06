@@ -31,6 +31,9 @@
 	let baseUrl = $state('');
 	let apiKey = $state('');
 	let model = $state('');
+	let tUrl = $state('');
+	let tModel = $state('');
+	let tKey = $state('');
 	let models = $state<AiModel[]>([]);
 	let modelHint = $state<string | null>(null);
 	let showResults = $state(false);
@@ -53,6 +56,9 @@
 		baseUrl = settings.base_url;
 		model = settings.model;
 		apiKey = '';
+		tUrl = settings.transcribe_base_url;
+		tModel = settings.transcribe_model;
+		tKey = '';
 	}
 
 	function errorText(error: unknown, fallback: string): string {
@@ -86,7 +92,16 @@
 		busy = 'save';
 		testResult = null;
 		try {
-			apply(await saveAiSettings({ base_url: baseUrl, model, api_key: apiKey || undefined }));
+			apply(
+				await saveAiSettings({
+					base_url: baseUrl,
+					model,
+					api_key: apiKey || undefined,
+					transcribe_base_url: tUrl,
+					transcribe_model: tModel,
+					transcribe_api_key: tKey || undefined
+				})
+			);
 			pushToast('KI-Einstellungen gespeichert.', 'success');
 		} catch (error) {
 			pushToast(errorText(error, 'Speichern fehlgeschlagen.'), 'error');
@@ -241,6 +256,58 @@
 			{/if}
 		</div>
 
+		<fieldset class="space-y-3 rounded-lg border border-zinc-200 p-3 dark:border-zinc-800">
+			<legend class="px-1 text-sm font-medium">Transkription (für Video-Import, optional)</legend>
+			<p class="text-xs text-zinc-500 dark:text-zinc-400">
+				Der Ton eines Videos geht an diese Adresse (…/audio/transcriptions), z.&nbsp;B. OpenRouter mit
+				<code>openai/whisper-1</code>. Ohne Eintrag wertet der Import nur Bild und Text aus.
+			</p>
+			<div>
+				<label for="ai-t-url" class="mb-1 block text-sm font-medium">API-Adresse</label>
+				<input
+					id="ai-t-url"
+					type="url"
+					inputmode="url"
+					autocomplete="off"
+					autocapitalize="off"
+					spellcheck="false"
+					placeholder="https://…/v1"
+					class={field}
+					bind:value={tUrl}
+				/>
+			</div>
+			<div>
+				<label for="ai-t-key" class="mb-1 block text-sm font-medium">API-Key</label>
+				<input
+					id="ai-t-key"
+					type="password"
+					autocomplete="new-password"
+					spellcheck="false"
+					placeholder={stored?.transcribe_key_set ? 'leer lassen = unverändert' : 'sk-…'}
+					class={field}
+					bind:value={tKey}
+				/>
+				{#if stored?.transcribe_key_set}
+					<p class="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+						gespeichert{stored.transcribe_key_hint ? ` …${stored.transcribe_key_hint}` : ''}
+					</p>
+				{/if}
+			</div>
+			<div>
+				<label for="ai-t-model" class="mb-1 block text-sm font-medium">Modell</label>
+				<input
+					id="ai-t-model"
+					type="text"
+					autocomplete="off"
+					autocapitalize="off"
+					spellcheck="false"
+					placeholder="openai/whisper-1"
+					class={field}
+					bind:value={tModel}
+				/>
+			</div>
+		</fieldset>
+
 		<div class="grid grid-cols-2 gap-2">
 			<button
 				type="submit"
@@ -284,7 +351,7 @@
 <ConfirmDialog
 	open={confirmRemove}
 	title="KI-Import entfernen?"
-	message="Adresse, Modell und API-Key werden vom Server gelöscht."
+	message="Adressen, Modelle und API-Keys (auch der Transkription) werden vom Server gelöscht."
 	confirmLabel="Entfernen"
 	danger={true}
 	busy={busy === 'delete'}

@@ -720,6 +720,10 @@ class AiSettingsRead(BaseModel):
     model: str
     key_set: bool
     key_hint: str | None
+    transcribe_base_url: str
+    transcribe_model: str
+    transcribe_key_set: bool
+    transcribe_key_hint: str | None
 
 
 class AiSettingsWrite(BaseModel):
@@ -736,6 +740,9 @@ class AiSettingsWrite(BaseModel):
     base_url: str | None = None
     model: str | None = Field(default=None, max_length=200)
     api_key: str | None = None
+    transcribe_base_url: str | None = None
+    transcribe_model: str | None = Field(default=None, max_length=200)
+    transcribe_api_key: str | None = None
 
 
 class AiModel(BaseModel):
@@ -824,3 +831,18 @@ class ImportDraftRead(BaseModel):
     ingredients: list[ImportIngredientRead]
     steps: list[str]
     notes: list[str]
+
+
+class ImportJobCreated(BaseModel):
+    """POST /api/recipe-import/video (phase 8)."""
+
+    job_id: int
+
+
+class ImportJobRead(BaseModel):
+    """GET /api/recipe-import/jobs/{id}: `draft` is set once `status == "done"`."""
+
+    id: int
+    status: str  # "queued" | "running" | "done" | "failed"
+    error: str | None
+    draft: ImportDraftRead | None

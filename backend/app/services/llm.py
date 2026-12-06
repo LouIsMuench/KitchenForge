@@ -15,6 +15,7 @@ import json
 import time
 import urllib.error
 import urllib.request
+import uuid
 from dataclasses import dataclass
 
 from app.services.keystore import AiSettings
@@ -57,8 +58,13 @@ def _open(request: urllib.request.Request, timeout: float) -> bytes:
 
 
 def _call(
-    settings: AiSettings, path: str, body: dict | None, timeout: float
+    settings: AiSettings,
+    path: str,
+    body: dict | None,
+    timeout: float,
+    raw: tuple[bytes, str] | None = None,
 ) -> dict:
+    """`body` is sent as JSON; `raw` = (bytes, content type) for anything else."""
     headers = {"User-Agent": USER_AGENT, "Accept": "application/json"}
     if settings.api_key:
         headers["Authorization"] = f"Bearer {settings.api_key}"
@@ -66,6 +72,8 @@ def _call(
     if body is not None:
         headers["Content-Type"] = "application/json"
         data = json.dumps(body).encode("utf-8")
+    if raw is not None:
+        data, headers["Content-Type"] = raw
     request = urllib.request.Request(
         settings.base_url + path, data=data, headers=headers
     )
@@ -120,6 +128,39 @@ def chat(
     except (KeyError, IndexError, TypeError, AttributeError):
         raise LlmError(502, "Antwort des Modells nicht lesbar.") from None
     return content if isinstance(content, str) else ""
+
+
+def transcribe(settings: AiSettings, wav: bytes) -> str:
+    """Speech-to-text via `{transcribe_base_url}/audio/transcriptions` (phase 8).
+
+    Uses only the transcribe_* fields, so the chat key never leaves for this host.
+    """
+    target = AiSettings(base_url=settings.transcribe_base_url, api_key=settings.transcribe_api_key)
+    boundary = "kitchenforge" + uuid.uuid4().hex
+    crlf = "\r\n"
+    head = crlf.join([
+        f"--{boundary}",
+        'Content-Disposition: form-data; name="model"',
+        "",
+        settings.transcribe_model,
+        f"--{boundary}",
+        'Content-Disposition: form-data; name="file"; filename="audio.wav"',
+        "Content-Type: audio/wav",
+        "",
+        "",
+    ])
+    parts = [head.encode(), wav, f"{crlf}--{boundary}--{crlf}".encode()]
+    payload = _call(
+        target,
+        "/audio/transcriptions",
+        None,
+        CHAT_TIMEOUT_SECONDS,
+        raw=(b"".join(parts), f"multipart/form-data; boundary={boundary}"),
+    )
+    text = payload.get("text")
+    if not isinstance(text, str):
+        raise LlmError(502, "Antwort der Transkription nicht lesbar.")
+    return text.strip()
 
 
 def test_connection(settings: AiSettings) -> None:

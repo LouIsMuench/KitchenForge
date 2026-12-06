@@ -40,6 +40,26 @@ def _clean_keystore():
     llm.reset_models_cache()
 
 
+TRANSCRIBE_DEFAULTS = {
+    "transcribe_base_url": "https://openrouter.ai/api/v1", "transcribe_model": "",
+    "transcribe_key_set": False, "transcribe_key_hint": None,
+}
+T_KEY = "sk-transcribe-key-7777"
+
+
+def test_transcription_key_is_separate_and_write_only(client: TestClient) -> None:
+    _save(client, api_key=KEY, model="m")
+    saved = _save(client, transcribe_api_key=T_KEY, transcribe_model="openai/whisper-1")
+    assert (saved["key_hint"], saved["transcribe_key_hint"]) == ("1234", "7777")
+    assert T_KEY not in client.get("/api/ai-settings").text
+    assert T_KEY not in client.get("/api/export").text
+    stored = keystore.load()
+    assert (stored.api_key, stored.transcribe_api_key) == (KEY, T_KEY)
+    # SPEC 6.8 rule applies to the transcription provider too.
+    response = client.put("/api/ai-settings", json={"transcribe_base_url": "https://api.openai.com/v1"})
+    assert response.status_code == 422 and T_KEY not in response.text
+
+
 def _http_error(code: int) -> urllib.error.HTTPError:
     return urllib.error.HTTPError("https://x", code, "err", {}, io.BytesIO(b"leak " + KEY.encode()))
 
@@ -53,12 +73,14 @@ def _save(client: TestClient, **body) -> dict:
 def test_defaults_without_a_file(client: TestClient) -> None:
     assert client.get("/api/ai-settings").json() == {
         "base_url": "https://openrouter.ai/api/v1", "model": "", "key_set": False, "key_hint": None,
+        **TRANSCRIBE_DEFAULTS,
     }
 
 
 def test_key_is_stored_but_never_returned_or_exported(client: TestClient) -> None:
     saved = _save(client, base_url="https://openrouter.ai/api/v1/", api_key=KEY, model="x/y")
-    assert saved == {"base_url": "https://openrouter.ai/api/v1", "model": "x/y", "key_set": True, "key_hint": "1234"}
+    assert saved == {"base_url": "https://openrouter.ai/api/v1", "model": "x/y", "key_set": True, "key_hint": "1234",
+                     **TRANSCRIBE_DEFAULTS}
     assert KEY not in client.get("/api/ai-settings").text
     assert KEY not in client.get("/api/export").text
     assert json.loads(keystore.KEYSTORE_FILE.read_text())["api_key"] == KEY

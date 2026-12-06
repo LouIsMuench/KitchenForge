@@ -38,7 +38,7 @@ from app.routers import (
     tags,
 )
 from app.seed import run_seed
-from app.services import images
+from app.services import images, video
 
 # Bumped per release; surfaced in the settings screen (SPEC.md section 9.9).
 APP_VERSION = "0.3.0"
@@ -63,6 +63,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     apply_migrations()
     with Session(engine) as session:
         run_seed(session)
+        video.fail_unfinished_jobs(session)
     yield
 
 

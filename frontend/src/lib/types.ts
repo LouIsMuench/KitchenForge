@@ -346,6 +346,10 @@ export interface AiSettings {
 	model: string;
 	key_set: boolean;
 	key_hint: string | null;
+	transcribe_base_url: string;
+	transcribe_model: string;
+	transcribe_key_set: boolean;
+	transcribe_key_hint: string | null;
 }
 
 /** PUT body; empty or omitted fields keep the stored value. */
@@ -353,6 +357,9 @@ export interface AiSettingsWrite {
 	base_url?: string;
 	model?: string;
 	api_key?: string;
+	transcribe_base_url?: string;
+	transcribe_model?: string;
+	transcribe_api_key?: string;
 }
 
 export interface AiModel {
@@ -387,4 +394,13 @@ export interface ImportDraft {
 	ingredients: ImportIngredient[];
 	steps: string[];
 	notes: string[];
+}
+
+/* Video import job (SPEC.md section 6.8, phase 8) */
+
+export interface ImportJob {
+	id: number;
+	status: 'queued' | 'running' | 'done' | 'failed';
+	error: string | null;
+	draft: ImportDraft | null;
 }

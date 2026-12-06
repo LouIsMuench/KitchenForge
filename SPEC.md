@@ -81,7 +81,8 @@ kitchenforge/
 │   │   │                       # ai_settings, recipe_import (6.8)
 │   │   ├── services/           # macros.py, taxonomy.py, shelf_life.py,
 │   │   │                       # coverage.py, images.py, off.py,
-│   │   │                       # keystore.py, llm.py, recipe_import.py (6.8)
+│   │   │                       # keystore.py, llm.py, recipe_import.py,
+│   │   │                       # video.py (6.8)
 │   │   └── seed.py             # Seed-Daten (Abschnitt 11), idempotent
 │   ├── scripts/
 │   │   └── generate_pwa_icons.py  # PWA-Icons aus Code (Pillow), C1
@@ -374,7 +375,10 @@ Pfad (Abschnitt 6.1, Backend bleibt Autorität für Makros).
 - `ffmpeg`: Tonspur → mono 16 kHz; Schlüsselbilder per Szenenerkennung, max. 8.
 - Transkription: `POST {transcribe_base_url}/audio/transcriptions`
   (OpenAI-kompatibel, eigener Key im Keystore).
-  `// TODO(ANNahme): vor Phase 8 prüfen, welcher Anbieter das anbietet.`
+  Laut Doku (Stand Dezember 2026) bietet OpenRouter den Endpunkt (auch
+  multipart wie OpenAI, z. B. `openai/whisper-1`), ebenso OpenAI selbst;
+  Voreinstellung daher OpenRouter. Mit echtem Key noch nicht getestet. Ohne Transkriptions-Einstellung läuft der
+  Job nur mit Bildern und Text und vermerkt das in `notes`.
 - Ein Chat-Aufruf erhält Transkript + Beschreibung + Schlüsselbilder +
   Screenshots. Vorrang bei Widersprüchen: eingeblendeter Text / Beschreibung
   vor Gesprochenem; Konflikte landen in `notes`.

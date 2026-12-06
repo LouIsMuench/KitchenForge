@@ -8,6 +8,8 @@ are read in chunks and abandoned as soon as they pass the limit.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from fastapi import UploadFile
 
 CHUNK_BYTES = 1024 * 1024
@@ -29,3 +31,16 @@ async def read_limited(file: UploadFile, max_bytes: int) -> bytes:
             raise UploadTooLarge
         chunks.append(chunk)
     return b"".join(chunks)
+
+
+async def save_limited(file: UploadFile, max_bytes: int, dest: Path) -> None:
+    """Stream an upload to `dest` (videos are too big for RAM on the Pi)."""
+    if file.size is not None and file.size > max_bytes:
+        raise UploadTooLarge
+    total = 0
+    with dest.open("wb") as out:
+        while chunk := await file.read(CHUNK_BYTES):
+            total += len(chunk)
+            if total > max_bytes:
+                raise UploadTooLarge
+            out.write(chunk)

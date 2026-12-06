@@ -151,11 +151,20 @@ def parse_answer(text: str) -> ImportDraft:
         raise llm.LlmError(502, UNREADABLE) from None
 
 
-def request_draft(settings: AiSettings, webp_images: list[bytes], text: str) -> ImportDraft:
-    """One chat call with the prompt, the user's text and the images."""
+def request_draft(
+    settings: AiSettings, webp_images: list[bytes], text: str, transcript: str = ""
+) -> ImportDraft:
+    """One chat call with the prompt, the user's text, a transcript and the images."""
     content: list[dict] = [{"type": "text", "text": PROMPT}]
     if text:
         content.append({"type": "text", "text": f"Rezepttext / Beschreibung:\n{text}"})
+    if transcript:
+        # SPEC.md section 6.8: on-screen text and the description beat speech.
+        content.append({"type": "text", "text": (
+            "Transkript der Tonspur des Videos. Bei Widersprüchen gelten der im Bild "
+            "eingeblendete Text und die Beschreibung vor dem Gesprochenen; nenne jeden "
+            f"Widerspruch in \"notes\".\n{transcript}"
+        )})
     for data in webp_images:
         url = "data:image/webp;base64," + base64.b64encode(data).decode("ascii")
         content.append({"type": "image_url", "image_url": {"url": url}})

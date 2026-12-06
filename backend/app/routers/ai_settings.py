@@ -17,15 +17,44 @@ NOT_CONFIGURED = "KI-Import nicht eingerichtet."
 MAX_KEY_LENGTH = 500
 
 
+def _hint(key: str) -> str | None:
+    # TODO(ANNahme): no hint for keys under 8 chars – 4 of them is half the key.
+    return key[-4:] if len(key) >= 8 else None
+
+
 def _read(settings: keystore.AiSettings) -> AiSettingsRead:
-    key = settings.api_key
     return AiSettingsRead(
         base_url=settings.base_url,
         model=settings.model,
-        key_set=bool(key),
-        # TODO(ANNahme): no hint for keys under 8 chars – 4 of them is half the key.
-        key_hint=key[-4:] if len(key) >= 8 else None,
+        key_set=bool(settings.api_key),
+        key_hint=_hint(settings.api_key),
+        transcribe_base_url=settings.transcribe_base_url,
+        transcribe_model=settings.transcribe_model,
+        transcribe_key_set=bool(settings.transcribe_api_key),
+        transcribe_key_hint=_hint(settings.transcribe_api_key),
     )
+
+
+def _merge(url_in: str | None, key_in: str | None, url: str, key: str) -> tuple[str, str]:
+    """Apply one provider's URL + key change; raises the router's 422s."""
+    new_key = (key_in or "").strip()
+    # Checked here, not in Pydantic, so the 422 never echoes the key.
+    if len(new_key) > MAX_KEY_LENGTH or any(c.isspace() for c in new_key):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "API-Key ist ungültig formatiert.")
+    try:
+        new_url = keystore.normalise_base_url(url_in) if url_in is not None else url
+    except ValueError as exc:
+        # Our own fixed German text, never user input.
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from None
+    if new_url != url and key and not new_key:
+        # SPEC 6.8: a stored key must never be sent to a new provider.
+        # TODO(ANNahme): only enforced when a key is stored – otherwise there is
+        # nothing to leak.
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "Bitte API-Key für den neuen Anbieter neu eingeben.",
+        )
+    return new_url, new_key or key
 
 
 @router.get("", response_model=AiSettingsRead)
@@ -36,31 +65,24 @@ def get_settings() -> AiSettingsRead:
 @router.put("", response_model=AiSettingsRead)
 def put_settings(payload: AiSettingsWrite) -> AiSettingsRead:
     current = keystore.load()
-    new_key = (payload.api_key or "").strip()
-    # Checked here, not in Pydantic, so the 422 never echoes the key.
-    if len(new_key) > MAX_KEY_LENGTH or any(c.isspace() for c in new_key):
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "API-Key ist ungültig formatiert.")
-    try:
-        base_url = (
-            keystore.normalise_base_url(payload.base_url)
-            if payload.base_url is not None
-            else current.base_url
-        )
-    except ValueError as exc:
-        # Our own fixed German text, never user input.
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from None
-    if base_url != current.base_url and current.api_key and not new_key:
-        # SPEC 6.8: a stored key must never be sent to a new provider.
-        # TODO(ANNahme): only enforced when a key is stored – otherwise there is
-        # nothing to leak.
-        raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_CONTENT,
-            "Bitte API-Key für den neuen Anbieter neu eingeben.",
-        )
+    base_url, api_key = _merge(payload.base_url, payload.api_key, current.base_url, current.api_key)
+    t_url, t_key = _merge(
+        payload.transcribe_base_url,
+        payload.transcribe_api_key,
+        current.transcribe_base_url,
+        current.transcribe_api_key,
+    )
     updated = keystore.AiSettings(
         base_url=base_url,
         model=(payload.model.strip() if payload.model is not None else current.model),
-        api_key=new_key or current.api_key,
+        api_key=api_key,
+        transcribe_base_url=t_url,
+        transcribe_model=(
+            payload.transcribe_model.strip()
+            if payload.transcribe_model is not None
+            else current.transcribe_model
+        ),
+        transcribe_api_key=t_key,
     )
     keystore.save(updated)
     return _read(updated)

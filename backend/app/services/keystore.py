@@ -31,6 +31,13 @@ class AiSettings:
     base_url: str = DEFAULT_BASE_URL
     model: str = ""
     api_key: str = ""
+    # Phase 8: speech-to-text for the video import, with its own key so the
+    # chat key never reaches the transcription host.
+    # TODO(ANNahme): OpenRouter serves /audio/transcriptions (multipart,
+    # OpenAI-compatible, e.g. openai/whisper-1), so it is the preset here too.
+    transcribe_base_url: str = DEFAULT_BASE_URL
+    transcribe_model: str = ""
+    transcribe_api_key: str = ""
 
 
 def normalise_base_url(value: str) -> str:
@@ -74,6 +81,9 @@ def load(path: Path | None = None) -> AiSettings:
         base_url=str(data.get("base_url") or DEFAULT_BASE_URL),
         model=str(data.get("model") or ""),
         api_key=str(data.get("api_key") or ""),
+        transcribe_base_url=str(data.get("transcribe_base_url") or DEFAULT_BASE_URL),
+        transcribe_model=str(data.get("transcribe_model") or ""),
+        transcribe_api_key=str(data.get("transcribe_api_key") or ""),
     )
 
 
