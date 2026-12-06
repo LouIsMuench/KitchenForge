@@ -19,7 +19,7 @@
 	import { scanBlocker } from '$lib/barcode';
 	import { productDraft } from '$lib/foodSearch';
 	import { pushToast } from '$lib/stores/ui';
-	import type { BarcodeProduct, Ingredient, IngredientWrite } from '$lib/types';
+	import type { BarcodeProduct, Ingredient, IngredientWrite, LabelField } from '$lib/types';
 
 	let ingredients = $state<Ingredient[]>([]);
 	let loading = $state(true);
@@ -30,6 +30,8 @@
 	let editing = $state<Ingredient | null>(null);
 	/** Pre-fill for a create opened from a barcode scan (SPEC.md section 9.8). */
 	let draft = $state<Partial<IngredientWrite> | null>(null);
+	/** Nutrition values the hit or scan lacked: flagged "Bitte prüfen". */
+	let draftFlags = $state<LabelField[]>([]);
 	let pendingDelete = $state<Ingredient | null>(null);
 	let deleting = $state(false);
 
@@ -72,6 +74,7 @@
 
 	function openCreate(name = '') {
 		editing = null;
+		draftFlags = [];
 		draft = name ? { name } : null;
 		startWithPhoto = false;
 		editorOpen = true;
@@ -80,13 +83,14 @@
 	/** An online hit (SPEC.md section 9.8) pre-fills a new ingredient. */
 	function openFromProduct(product: BarcodeProduct) {
 		editing = null;
-		draft = productDraft(product);
+		({ values: draft, missing: draftFlags } = productDraft(product));
 		startWithPhoto = false;
 		editorOpen = true;
 	}
 
 	function openEdit(ingredient: Ingredient) {
 		editing = ingredient;
+		draftFlags = [];
 		draft = null;
 		startWithPhoto = false;
 		editorOpen = true;
@@ -103,6 +107,7 @@
 	 */
 	function onScanManual(code: string | null, photo: boolean) {
 		editing = null;
+		draftFlags = [];
 		draft = code ? { barcode: code } : null;
 		startWithPhoto = photo;
 		editorOpen = true;
@@ -221,6 +226,14 @@
 		</button>
 	</div>
 {:else}
+	<!-- More than 5 local hits would push the online block off screen, so it
+	     moves above the list then (phase 10). TODO(ANNahme): chosen over
+	     "cut to 5 + Alle anzeigen" as the smaller diff. -->
+	{#if visible.length > 5 && query.trim().length >= 2}
+		<div class="mb-4">
+			<OffSearchResults {query} {ingredients} onpick={openFromProduct} onexisting={openEdit} />
+		</div>
+	{/if}
 	<p class="mb-2 text-xs text-zinc-500 dark:text-zinc-400">
 		{visible.length} von {ingredients.length} Zutaten
 	</p>
@@ -305,13 +318,16 @@
 		</div>
 	{/if}
 
-	<OffSearchResults {query} {ingredients} onpick={openFromProduct} onexisting={openEdit} />
+	{#if visible.length <= 5 || query.trim().length < 2}
+		<OffSearchResults {query} {ingredients} onpick={openFromProduct} onexisting={openEdit} />
+	{/if}
 {/if}
 
 <IngredientModal
 	open={editorOpen}
 	ingredient={editing}
 	initial={draft}
+	initialFlags={draftFlags}
 	barcodeHint={scanHint}
 	{ingredients}
 	onexisting={openEdit}

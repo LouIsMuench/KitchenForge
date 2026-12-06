@@ -1,6 +1,6 @@
 # Phase 10 – Review-Fixes / Review fixes
 
-Status: geplant, noch nicht begonnen. / Planned, not started.
+Status: umgesetzt am 06.12.2026, Handy-Test offen. / Done 2026-12-06, phone check open.
 Verbindlich ist der Eintrag in SPEC.md §12; diese Datei ist der Arbeitsplan.
 SPEC.md §12 is binding; this file is the working plan.
 Quelle: Code-Review vom 06.12.2026 über `c216484` (APK-Offline-Cache) und

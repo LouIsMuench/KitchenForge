@@ -42,3 +42,38 @@ export function writeCache(store: KeyValueStore, url: string, body: unknown): vo
 		// move to IndexedDB if a household ever outgrows it.
 	}
 }
+
+/**
+ * The network half of `request()` (api.ts), injected so Node tests can run it.
+ * With a cached copy the request gets the short timeout, as the service
+ * worker's NetworkFirst would. `send` resolving sets `online`, rejecting
+ * (no connection, timeout) clears it and falls back to the cached copy.
+ * Resolves to `null` when offline with nothing cached.
+ */
+export async function fetchOrCached<R>({
+	send,
+	store,
+	cacheKey,
+	timeoutMs,
+	cachedTimeoutMs,
+	setOnline
+}: {
+	send: (timeoutMs: number) => Promise<R>;
+	store: KeyValueStore;
+	/** Full URL of a cacheable read, or null to never use the cache. */
+	cacheKey: string | null;
+	timeoutMs: number;
+	cachedTimeoutMs: number;
+	setOnline: (online: boolean) => void;
+}): Promise<{ response: R } | { cached: unknown } | null> {
+	const cached = cacheKey ? readCache(store, cacheKey) : undefined;
+	let response: R;
+	try {
+		response = await send(cached === undefined ? timeoutMs : cachedTimeoutMs);
+	} catch {
+		setOnline(false);
+		return cached === undefined ? null : { cached };
+	}
+	setOnline(true);
+	return { response };
+}

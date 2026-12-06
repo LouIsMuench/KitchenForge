@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import json
 import re
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -93,15 +94,19 @@ class OffProduct:
 # The throttle is module state on purpose: section 6.7 only asks for a simple
 # server-side limiter, and one process serves the whole single household.
 _last_request_at = 0.0
+# Sync routes run in a thread pool, so a search and a barcode lookup can arrive
+# together; the lock is held through the wait so they leave one second apart.
+_throttle_lock = threading.Lock()
 
 
 def _throttle() -> None:
     """Enforce "max. 1 Request/Sekunde" between outgoing OFF calls (SPEC 6.7)."""
     global _last_request_at
-    elapsed = time.monotonic() - _last_request_at
-    if elapsed < MIN_REQUEST_INTERVAL_SECONDS:
-        time.sleep(MIN_REQUEST_INTERVAL_SECONDS - elapsed)
-    _last_request_at = time.monotonic()
+    with _throttle_lock:
+        elapsed = time.monotonic() - _last_request_at
+        if elapsed < MIN_REQUEST_INTERVAL_SECONDS:
+            time.sleep(MIN_REQUEST_INTERVAL_SECONDS - elapsed)
+        _last_request_at = time.monotonic()
 
 
 def reset_throttle() -> None:

@@ -194,3 +194,28 @@ def test_label_needs_ai_and_one_or_two_images(client: TestClient, calls) -> None
     finally:
         keystore.clear()
     assert calls == []
+
+
+def _raw_answer(text: str) -> bytes:
+    return json.dumps({"choices": [{"message": {"content": text}}]}).encode()
+
+
+def test_label_answer_is_read_leniently(client: TestClient, configured, calls) -> None:
+    """Phase 10: a sloppy provider still gives values, not a 502."""
+    sloppy = {**LABEL, "uncertain": None, "carbs": "4,0", "fat": "n/a"}
+    del sloppy["basis"]
+    calls.reply = _raw_answer("Hier die Werte:\n" + json.dumps(sloppy) + "\nViel Erfolg!")
+    response = _post(client)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert (body["kcal_per_100g"], body["carbs_per_100g"], body["fat_per_100g"]) == (63, 4.0, None)
+    # "n/a" is unreadable: null, and flagged so its 0 is not taken silently
+    assert body["per_100ml"] is False and body["uncertain"] == ["fat_per_100g"]
+
+
+def test_label_answer_without_json_object_is_502(client: TestClient, configured, calls) -> None:
+    for text in ("Ich kann das Etikett nicht lesen.", "[1, 2, 3]"):
+        calls.reply = _raw_answer(text)
+        response = _post(client)
+        assert response.status_code == 502
+        assert response.json()["detail"] == "Antwort des Modells nicht lesbar."

@@ -4,7 +4,7 @@
  * tests can load it.
  */
 
-import type { BarcodeProduct, IngredientWrite, LabelReading } from './types';
+import type { BarcodeProduct, IngredientWrite, LabelField, LabelReading } from './types';
 
 /**
  * openMacro's pauses before retry 1 and 2 (0.8 s, then 3.2 s); stays far below
@@ -49,16 +49,28 @@ export function nameWithBrand(name: string, brand?: string | null): string {
 	return `${clean} (${b})`;
 }
 
-/** The ingredient form's values for a search hit or a scanned product. */
-export function productDraft(product: BarcodeProduct): Partial<IngredientWrite> {
-	return {
+const NUTRIENTS = ['kcal_per_100g', 'protein_per_100g', 'carbs_per_100g', 'fat_per_100g'] as const;
+
+/**
+ * The ingredient form's values for a search hit or a scanned product. A value
+ * OFF lacks (or the backend dropped as implausible) becomes 0 and is listed in
+ * `missing`, so the form flags it "Bitte prüfen" instead of saving 0 silently.
+ */
+export function productDraft(product: BarcodeProduct): {
+	values: Partial<IngredientWrite>;
+	missing: LabelField[];
+} {
+	const values: Partial<IngredientWrite> = {
 		name: nameWithBrand(product.product_name, product.brand),
-		kcal_per_100g: product.kcal_per_100g ?? 0,
-		protein_per_100g: product.protein_per_100g ?? 0,
-		carbs_per_100g: product.carbs_per_100g ?? 0,
-		fat_per_100g: product.fat_per_100g ?? 0,
 		barcode: product.barcode
 	};
+	const missing: LabelField[] = [];
+	for (const field of NUTRIENTS) {
+		const value = product[field];
+		if (value === null || value === undefined) missing.push(field);
+		values[field] = value ?? 0;
+	}
+	return { values, missing };
 }
 
 /**

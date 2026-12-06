@@ -12,7 +12,7 @@ import base64
 import json
 import re
 
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, ValidationError, field_validator, model_validator
 
 from app.schemas import LabelReading
 from app.services import llm
@@ -77,6 +77,69 @@ class LabelAnswer(BaseModel):
     carbs: float | None = None
     fat: float | None = None
     uncertain: list[str] = []
+
+    @field_validator("basis", mode="before")
+    @classmethod
+    def _basis(cls, value: object) -> str:
+        """Missing, null or off-list → per 100 g, the common case."""
+        return value if value in ("per100g", "per100ml") else "per100g"
+
+    @field_validator("uncertain", mode="before")
+    @classmethod
+    def _uncertain(cls, value: object) -> list[str]:
+        """null or a non-list → nothing flagged; stray non-strings are dropped."""
+        return [v for v in value if isinstance(v, str)] if isinstance(value, list) else []
+
+    @field_validator("name", "brand", mode="before")
+    @classmethod
+    def _text(cls, value: object) -> str | None:
+        return value if isinstance(value, str) else None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _flag_unreadable(cls, data: object) -> object:
+        """A number the model sent but we cannot parse ("11 g") is flagged, so
+        its 0 in the form is never taken silently."""
+        if not isinstance(data, dict):
+            return data
+        bad = [f for f in _NUMBER_FIELDS if data.get(f) is not None and _to_float(data[f]) is None]
+        if not bad:
+            return data
+        flagged = data.get("uncertain")
+        return {**data, "uncertain": [*(flagged if isinstance(flagged, list) else []), *bad]}
+
+    @field_validator(*_NUMBER_FIELDS, mode="before")
+    @classmethod
+    def _numbers(cls, value: object) -> float | None:
+        return _to_float(value)
+
+
+def _to_float(value: object) -> float | None:
+    """Numbers and numeric strings; anything else is unread (None).
+    TODO(ANNahme): a comma is a decimal comma ("4,0" → 4.0), as on German labels."""
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, str):
+        value = value.strip().replace(",", ".")
+    try:
+        return float(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return None
+
+
+def _json_object(text: str) -> dict:
+    """The answer's JSON object, also when the model wrapped it in prose or a
+    code fence. Raises `llm.LlmError(502)` when there is none.
+    TODO(ANNahme): prose around the object is cut at the first "{" and last "}"."""
+    cleaned = re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$", "", text)
+    for candidate in (cleaned, cleaned[cleaned.find("{"):cleaned.rfind("}") + 1]):
+        try:
+            parsed = json.loads(candidate)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(parsed, dict):
+            return parsed
+    raise llm.LlmError(502, UNREADABLE)
 
 
 def check_label(kcal: float | None, protein: float | None, carbs: float | None,
@@ -150,9 +213,8 @@ def read_label(settings: AiSettings, webp_images: list[bytes]) -> LabelReading:
         url = "data:image/webp;base64," + base64.b64encode(data).decode("ascii")
         content.append({"type": "image_url", "image_url": {"url": url}})
     answer = llm.chat(settings, [{"role": "user", "content": content}], MAX_TOKENS, RESPONSE_FORMAT)
-    cleaned = re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$", "", answer)
     try:
-        parsed = LabelAnswer.model_validate(json.loads(cleaned))
-    except (json.JSONDecodeError, ValidationError):
+        parsed = LabelAnswer.model_validate(_json_object(answer))
+    except ValidationError:  # pragma: no cover - the validators accept anything
         raise llm.LlmError(502, UNREADABLE) from None
     return to_reading(parsed)

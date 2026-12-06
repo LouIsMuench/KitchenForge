@@ -105,7 +105,6 @@
 					id="label-photo-{which}"
 					type="file"
 					accept="image/*"
-					capture="environment"
 					class="sr-only"
 					disabled={reading}
 					onchange={(event) => take(event, which)}

@@ -50,12 +50,15 @@ test('the brand goes into the name once', () => {
 	assert.equal(nameWithBrand('Skyr', null), 'Skyr');
 });
 
-test('a search hit fills every nutrition field, missing ones with 0', () => {
+test('a search hit fills every nutrition field, missing ones with 0 and flagged', () => {
 	assert.deepEqual(
 		productDraft({ barcode: '4001', product_name: 'Skyr', brand: 'Arla', kcal_per_100g: 63,
 			protein_per_100g: 11, carbs_per_100g: null, fat_per_100g: 0.2, source: 'off' }),
-		{ name: 'Skyr (Arla)', kcal_per_100g: 63, protein_per_100g: 11, carbs_per_100g: 0,
-			fat_per_100g: 0.2, barcode: '4001' }
+		{
+			values: { name: 'Skyr (Arla)', kcal_per_100g: 63, protein_per_100g: 11, carbs_per_100g: 0,
+				fat_per_100g: 0.2, barcode: '4001' },
+			missing: ['carbs_per_100g']
+		}
 	);
 });
 

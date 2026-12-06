@@ -7,6 +7,8 @@ first/TTL behaviour, the parsing and both failure paths are tested offline.
 from __future__ import annotations
 
 import json
+import threading
+import time
 from datetime import timedelta
 
 import pytest
@@ -186,3 +188,38 @@ def test_the_url_and_headers_match_the_spec() -> None:
     assert off.OFF_USER_AGENT == "KitchenForge/1.0 (self-hosted, private use)"
     assert off.TIMEOUT_SECONDS == 5.0
     assert off.CACHE_TTL_DAYS == 90
+
+
+def test_concurrent_requests_leave_one_second_apart(monkeypatch) -> None:
+    """Phase 10: a search and a barcode lookup arriving together are
+    serialised. The fake clock only moves in `sleep`; reading it yields, so
+    without the lock both threads see the same "nothing sent yet" moment."""
+    clock = [100.0]
+    real_sleep = time.sleep
+
+    def monotonic() -> float:
+        real_sleep(0.02)
+        return clock[0]
+
+    def sleep(seconds: float) -> None:
+        clock[0] += seconds
+
+    monkeypatch.setattr(off.time, "monotonic", monotonic)
+    monkeypatch.setattr(off.time, "sleep", sleep)
+    off.reset_throttle()
+    start = threading.Barrier(2)
+
+    def request() -> None:
+        start.wait()
+        off._throttle()
+
+    threads = [threading.Thread(target=request) for _ in range(2)]
+    try:
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+    finally:
+        off.reset_throttle()
+    # The first request left at 100, so the clock's end is when the second did.
+    assert clock[0] - 100.0 >= off.MIN_REQUEST_INTERVAL_SECONDS

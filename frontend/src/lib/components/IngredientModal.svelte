@@ -18,6 +18,8 @@
 		initialName?: string;
 		/** Pre-fills further fields on create, e.g. the nutrition of a scan. */
 		initial?: Partial<IngredientWrite> | null;
+		/** Fields of `initial` to flag "Bitte prüfen" (values OFF lacked). */
+		initialFlags?: LabelField[];
 		/** CHANGES.md C2: why the scanner is disabled, shown in the form. */
 		barcodeHint?: string | null;
 		/** The catalog: online hits already in it open the existing ingredient. */
@@ -35,6 +37,7 @@
 		ingredient = null,
 		initialName = '',
 		initial = null,
+		initialFlags = [],
 		barcodeHint = null,
 		ingredients = [],
 		onexisting,
@@ -93,7 +96,7 @@
 				}
 			: { ...blank(initialName), ...(initial ?? {}) };
 		error = null;
-		flags = [];
+		flags = ingredient ? [] : [...initialFlags];
 		photoHints = null;
 		// A hit or a scan brings name *and* barcode; a scanner miss only the code.
 		fromOnline = !ingredient && !!(initial?.name && initial?.barcode);
@@ -112,15 +115,19 @@
 	}
 
 	function fromProduct(product: BarcodeProduct) {
-		form = { ...form, ...productDraft(product) };
-		flags = [];
+		const { values, missing } = productDraft(product);
+		form = { ...form, ...values };
+		flags = missing;
 		photoHints = null;
 		fromOnline = true;
 	}
 
 	function fromLabel(reading: LabelReading) {
-		form = { ...form, ...labelDraft(reading) };
-		flags = reading.uncertain;
+		const draft = labelDraft(reading);
+		form = { ...form, ...draft };
+		// A field OFF lacked stays flagged unless the photo read it.
+		const stillMissing = flags.filter((field) => !(field in draft));
+		flags = [...new Set([...stillMissing, ...reading.uncertain])];
 		photoHints = reading.hints;
 	}
 

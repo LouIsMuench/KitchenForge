@@ -6,7 +6,7 @@ inventory, and pantry matching. Single household, single tenant.
 
 ## Project
 
-- **Status: Phase 8 (KI-Video-Import) complete**, plus the APK read-only
+- **Status: Phase 10 (review fixes) implemented; phone check (PWA + APK) open** (phase 9 UI checkup still open), plus the APK read-only
   offline cache and the OFF food search + label photo (see Architecture). Phase 1 (recipe core: data
   model, seed, ingredient management, recipe editor, overview/detail, auto
   taxonomy, scaling), phase 2 (regex time detection, timer chips, global timer
@@ -228,6 +228,18 @@ Layout fixed by SPEC §3. What exists today:
   and there is no brand column. The scanner's miss state offers the photo when
   AI is set up. Client timeouts (15 s search, 120 s label) must stay above the
   backend's worst case, or `request()` flips the offline banner.
+- **Phase 10 (review fixes) added:** `productDraft` returns `{ values,
+  missing }`; a nutrient OFF lacks (or the backend dropped as implausible)
+  stays 0 but is flagged "Bitte prüfen" (`IngredientModal` `initialFlags` for
+  hits/scans opened from `/zutaten`). `LabelAnswer` is lenient: `uncertain:
+  null` → `[]`, missing/off-list `basis` → `per100g`, numeric strings (also
+  `"4,0"`) parse, unreadable numbers → null, JSON wrapped in prose is found;
+  only an answer without a JSON object is 502; a sent but unparseable number is
+  flagged. `off._throttle` holds a
+  `threading.Lock` through its wait (sync routes run in a thread pool). The
+  label photo input has no `capture`, so Android offers camera or gallery.
+  `/zutaten` shows the online block above the list when > 5 local hits. The
+  `request()` network/cache fallback is `offlineCache.fetchOrCached` (tested).
 
 ## Conventions
 

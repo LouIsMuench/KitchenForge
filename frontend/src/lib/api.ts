@@ -40,7 +40,7 @@ import type {
 	RecipeWrite,
 	Tag
 } from './types';
-import { isCacheable, readCache, writeCache } from './offlineCache';
+import { fetchOrCached, isCacheable, writeCache } from './offlineCache';
 import { apiUrl, isNativeApp, needsServerSetup } from './server';
 import { online } from './stores/ui';
 
@@ -81,20 +81,17 @@ async function request<T>(path: string, init?: RequestInit, timeoutMs = TIMEOUT_
 	// The APK has no service worker, so it caches data reads itself (offlineCache.ts).
 	const cacheKey =
 		isNativeApp() && (init?.method ?? 'GET') === 'GET' && isCacheable(path) ? url : null;
-	const cached = cacheKey ? readCache(localStorage, cacheKey) : undefined;
-	let response: Response;
-	try {
-		// With a cached copy, give up as early as the service worker does.
-		const wait = cached === undefined ? timeoutMs : CACHED_TIMEOUT_MS;
-		response = await fetch(url, { ...init, signal: AbortSignal.timeout(wait) });
-	} catch {
-		// fetch rejects with a TypeError when there is no connection at all, and
-		// with a TimeoutError when the server does not answer in time.
-		online.set(false);
-		if (cached !== undefined) return cached as T;
-		throw new ApiError(0, 'Keine Verbindung zum Server.');
-	}
-	online.set(true);
+	const result = await fetchOrCached({
+		send: (wait) => fetch(url, { ...init, signal: AbortSignal.timeout(wait) }),
+		store: localStorage,
+		cacheKey,
+		timeoutMs,
+		cachedTimeoutMs: CACHED_TIMEOUT_MS,
+		setOnline: (value) => online.set(value)
+	});
+	if (result === null) throw new ApiError(0, 'Keine Verbindung zum Server.');
+	if ('cached' in result) return result.cached as T;
+	const { response } = result;
 
 	if (!response.ok) {
 		throw new ApiError(response.status, await readDetail(response));
