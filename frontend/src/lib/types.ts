@@ -338,3 +338,30 @@ export interface AuthStatus {
 	required: boolean;
 	authenticated: boolean;
 }
+
+/* AI import settings (SPEC.md section 6.8, phase 6) */
+
+export interface AiSettings {
+	base_url: string;
+	model: string;
+	key_set: boolean;
+	key_hint: string | null;
+}
+
+/** PUT body; empty or omitted fields keep the stored value. */
+export interface AiSettingsWrite {
+	base_url?: string;
+	model?: string;
+	api_key?: string;
+}
+
+export interface AiModel {
+	id: string;
+	name: string;
+	vision: boolean | null;
+}
+
+export interface AiModelList {
+	models: AiModel[];
+	hint: string | null;
+}

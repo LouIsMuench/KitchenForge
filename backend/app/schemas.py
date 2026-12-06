@@ -706,3 +706,49 @@ class AuthStatus(BaseModel):
 
     required: bool
     authenticated: bool
+
+
+# --------------------------------------------------------------------------- #
+# AI import settings (SPEC.md section 6.8, phase 6)
+# --------------------------------------------------------------------------- #
+
+
+class AiSettingsRead(BaseModel):
+    """The stored settings; the key itself is never returned."""
+
+    base_url: str
+    model: str
+    key_set: bool
+    key_hint: str | None
+
+
+class AiSettingsWrite(BaseModel):
+    """PUT /api/ai-settings. Omitted or empty fields keep the stored value.
+
+    No validators here: a Pydantic error echoes its `input` (never the key) and
+    prefixes "Value error," to the German text. The router validates instead.
+    TODO(ANNahme): every field optional, omitted = keep (SPEC 7 says only
+    "setzen").
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
+    base_url: str | None = None
+    model: str | None = Field(default=None, max_length=200)
+    api_key: str | None = None
+
+
+class AiModel(BaseModel):
+    id: str
+    name: str
+    vision: bool | None
+
+
+class AiModelList(BaseModel):
+    models: list[AiModel]
+    hint: str | None = None
+
+
+class AiTestResult(BaseModel):
+    ok: bool
+    message: str

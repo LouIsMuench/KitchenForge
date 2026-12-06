@@ -24,6 +24,7 @@ from starlette.responses import Response
 
 from app.db import DB_PATH, apply_migrations, engine, ensure_db_dir
 from app.routers import (
+    ai_settings,
     auth,
     backup,
     barcode,
@@ -85,6 +86,8 @@ app.include_router(pantry.router)
 app.include_router(barcode.router)
 app.include_router(backup.router)
 app.include_router(auth.router)
+# Phase 6 (SPEC.md section 12): AI import settings.
+app.include_router(ai_settings.router)
 # SPEC.md section 10: when KITCHENFORGE_PASSCODE is set, this guards every /api
 # route; when it is not, the middleware is a pass-through.
 app.add_middleware(auth.PasscodeMiddleware)

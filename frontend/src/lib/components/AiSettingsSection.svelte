@@ -1,0 +1,293 @@
+<script lang="ts">
+	/**
+	 * SPEC.md section 9.9, "KI-Import" block (phase 6): provider address, the
+	 * write-only API key, model search with free input, test and remove.
+	 */
+
+	import { onMount } from 'svelte';
+	import { Sparkles } from 'lucide-svelte';
+	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
+	import {
+		ApiError,
+		deleteAiSettings,
+		getAiSettings,
+		saveAiSettings,
+		searchAiModels,
+		testAiSettings
+	} from '$lib/api';
+	import { pushToast } from '$lib/stores/ui';
+	import type { AiModel, AiSettings } from '$lib/types';
+	import { isNativeApp, needsServerSetup } from '$lib/server';
+
+	const PRESETS = [
+		{ label: 'OpenRouter', url: 'https://openrouter.ai/api/v1' },
+		{ label: 'OpenAI', url: 'https://api.openai.com/v1' },
+		{ label: 'Eigene', url: '' }
+	];
+	// TODO(ANNahme): SPEC names no limit; 30 rows stay scrollable on a phone.
+	const MAX_RESULTS = 30;
+
+	let stored = $state<AiSettings | null>(null);
+	let baseUrl = $state('');
+	let apiKey = $state('');
+	let model = $state('');
+	let models = $state<AiModel[]>([]);
+	let modelHint = $state<string | null>(null);
+	let showResults = $state(false);
+	let busy = $state<'save' | 'test' | 'delete' | null>(null);
+	let testResult = $state<{ ok: boolean; message: string } | null>(null);
+	let confirmRemove = $state(false);
+	let searchTimer: ReturnType<typeof setTimeout> | undefined;
+
+	onMount(async () => {
+		if (needsServerSetup()) return;
+		try {
+			apply(await getAiSettings());
+		} catch {
+			// The rest of the page already reports offline / errors.
+		}
+	});
+
+	function apply(settings: AiSettings) {
+		stored = settings;
+		baseUrl = settings.base_url;
+		model = settings.model;
+		apiKey = '';
+	}
+
+	function errorText(error: unknown, fallback: string): string {
+		return error instanceof ApiError ? error.message : fallback;
+	}
+
+	function onModelInput() {
+		showResults = true;
+		clearTimeout(searchTimer);
+		searchTimer = setTimeout(search, 300);
+	}
+
+	async function search() {
+		try {
+			const result = await searchAiModels(model);
+			models = result.models.slice(0, MAX_RESULTS);
+			modelHint = result.hint;
+		} catch (error) {
+			models = [];
+			modelHint = errorText(error, 'Modellliste nicht verfügbar.');
+		}
+	}
+
+	function pick(id: string) {
+		model = id;
+		showResults = false;
+	}
+
+	async function save(event: SubmitEvent) {
+		event.preventDefault();
+		busy = 'save';
+		testResult = null;
+		try {
+			apply(await saveAiSettings({ base_url: baseUrl, model, api_key: apiKey || undefined }));
+			pushToast('KI-Einstellungen gespeichert.', 'success');
+		} catch (error) {
+			pushToast(errorText(error, 'Speichern fehlgeschlagen.'), 'error');
+		} finally {
+			busy = null;
+		}
+	}
+
+	async function test() {
+		busy = 'test';
+		try {
+			testResult = await testAiSettings();
+		} catch (error) {
+			testResult = { ok: false, message: errorText(error, 'Test fehlgeschlagen.') };
+		} finally {
+			busy = null;
+		}
+	}
+
+	async function remove() {
+		busy = 'delete';
+		try {
+			await deleteAiSettings();
+			apply(await getAiSettings());
+			testResult = null;
+			confirmRemove = false;
+			pushToast('KI-Import entfernt.', 'success');
+		} catch (error) {
+			pushToast(errorText(error, 'Entfernen fehlgeschlagen.'), 'error');
+		} finally {
+			busy = null;
+		}
+	}
+
+	const field =
+		'min-h-[44px] w-full rounded-lg border border-zinc-300 bg-white px-3 dark:border-zinc-700 dark:bg-zinc-950';
+	const secondary =
+		'flex min-h-[44px] items-center justify-center rounded-lg border border-zinc-300 px-3 py-2.5 font-medium hover:bg-zinc-100 disabled:opacity-60 dark:border-zinc-700 dark:hover:bg-zinc-800';
+</script>
+
+<section class="mb-4 rounded-2xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900">
+	<h2 class="mb-1 flex items-center gap-2 font-semibold">
+		<Sparkles size={18} aria-hidden="true" />
+		KI-Import
+	</h2>
+	<p class="mb-3 text-sm text-zinc-500 dark:text-zinc-400">
+		Optional. Rezepte aus Bildern oder Text werden an diesen Anbieter geschickt.
+	</p>
+
+	<form class="space-y-3" onsubmit={save}>
+		<div>
+			<label for="ai-base-url" class="mb-1 block text-sm font-medium">API-Adresse</label>
+			<div class="mb-2 grid grid-cols-3 gap-2">
+				{#each PRESETS as preset (preset.label)}
+					<button
+						type="button"
+						class="{secondary} text-sm {baseUrl === preset.url ||
+						(preset.url === '' && !PRESETS.some((p) => p.url && p.url === baseUrl))
+							? 'border-amber-600 bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300'
+							: ''}"
+						onclick={() => (baseUrl = preset.url)}
+					>
+						{preset.label}
+					</button>
+				{/each}
+			</div>
+			<input
+				id="ai-base-url"
+				type="url"
+				inputmode="url"
+				autocomplete="off"
+				autocapitalize="off"
+				spellcheck="false"
+				placeholder="https://…/v1"
+				class={field}
+				bind:value={baseUrl}
+			/>
+		</div>
+
+		<div>
+			<label for="ai-key" class="mb-1 block text-sm font-medium">API-Key</label>
+			<input
+				id="ai-key"
+				type="password"
+				autocomplete="new-password"
+				spellcheck="false"
+				placeholder={stored?.key_set ? 'leer lassen = unverändert' : 'sk-…'}
+				class={field}
+				bind:value={apiKey}
+			/>
+			{#if stored?.key_set}
+				<p class="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+					gespeichert{stored.key_hint ? ` …${stored.key_hint}` : ''}
+				</p>
+			{/if}
+			{#if isNativeApp()}
+				<p class="mt-1 text-xs text-amber-700 dark:text-amber-400">
+					Der Key wird im Heimnetz unverschlüsselt (HTTP) zum Pi übertragen.
+				</p>
+			{/if}
+		</div>
+
+		<div class="relative">
+			<label for="ai-model" class="mb-1 block text-sm font-medium">Modell</label>
+			<input
+				id="ai-model"
+				type="text"
+				autocomplete="off"
+				autocapitalize="off"
+				spellcheck="false"
+				placeholder="Suchen oder Modell-ID eintippen"
+				class={field}
+				bind:value={model}
+				oninput={onModelInput}
+				onfocus={onModelInput}
+			/>
+			<p class="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+				Die Liste kommt von der gespeicherten Adresse.
+			</p>
+			{#if showResults && (models.length > 0 || modelHint)}
+				<ul
+					class="mt-1 max-h-64 overflow-y-auto rounded-lg border border-zinc-300 dark:border-zinc-700"
+					aria-label="Gefundene Modelle"
+				>
+					{#each models as item (item.id)}
+						<li>
+							<button
+								type="button"
+								class="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-sm hover:bg-zinc-100 dark:hover:bg-zinc-800"
+								onclick={() => pick(item.id)}
+							>
+								<span class="min-w-0">
+									<span class="block truncate font-medium">{item.name}</span>
+									{#if item.name !== item.id}
+										<span class="block truncate text-xs text-zinc-500">{item.id}</span>
+									{/if}
+								</span>
+								{#if item.vision}
+									<span
+										class="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
+									>
+										Bild
+									</span>
+								{/if}
+							</button>
+						</li>
+					{/each}
+					{#if modelHint}
+						<li class="px-3 py-2 text-sm text-zinc-500 dark:text-zinc-400">{modelHint}</li>
+					{/if}
+				</ul>
+			{/if}
+		</div>
+
+		<div class="grid grid-cols-2 gap-2">
+			<button
+				type="submit"
+				class="flex min-h-[44px] items-center justify-center rounded-lg bg-amber-600 px-4 font-medium text-white hover:bg-amber-700 disabled:opacity-60"
+				disabled={busy !== null}
+			>
+				{busy === 'save' ? 'Speichere …' : 'Speichern'}
+			</button>
+			<button
+				type="button"
+				class={secondary}
+				disabled={busy !== null || !stored?.key_set || !stored?.model}
+				onclick={test}
+			>
+				{busy === 'test' ? 'Teste …' : 'Verbindung testen'}
+			</button>
+		</div>
+		{#if testResult}
+			<p
+				class="text-sm {testResult.ok
+					? 'text-green-600 dark:text-green-400'
+					: 'text-red-600 dark:text-red-400'}"
+				role="status"
+			>
+				{testResult.message}
+			</p>
+		{/if}
+		{#if stored?.key_set || stored?.model}
+			<button
+				type="button"
+				class="{secondary} w-full text-red-600 dark:text-red-400"
+				disabled={busy !== null}
+				onclick={() => (confirmRemove = true)}
+			>
+				KI-Import entfernen
+			</button>
+		{/if}
+	</form>
+</section>
+
+<ConfirmDialog
+	open={confirmRemove}
+	title="KI-Import entfernen?"
+	message="Adresse, Modell und API-Key werden vom Server gelöscht."
+	confirmLabel="Entfernen"
+	danger={true}
+	busy={busy === 'delete'}
+	onconfirm={remove}
+	oncancel={() => (confirmRemove = false)}
+/>

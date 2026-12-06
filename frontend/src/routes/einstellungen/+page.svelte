@@ -5,7 +5,7 @@
 	 * Implemented here: dark mode preference, the tare-profile CRUD (SPEC.md
 	 * section 12, phase 4), the backup export/import (phase 5), link to the
 	 * ingredient management and the info block (app version, database path,
-	 * API ping).
+	 * API ping) and the AI import settings (phase 6, AiSettingsSection).
 	 */
 
 	import { onMount } from 'svelte';
@@ -25,6 +25,7 @@
 		UtensilsCrossed,
 		X
 	} from 'lucide-svelte';
+	import AiSettingsSection from '$lib/components/AiSettingsSection.svelte';
 	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
 	import {
 		ApiError,
@@ -474,6 +475,8 @@
 		</button>
 	{/if}
 </section>
+
+<AiSettingsSection />
 
 <section class="rounded-2xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900">
 	<h2 class="mb-3 flex items-center gap-2 font-semibold">

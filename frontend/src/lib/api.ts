@@ -7,6 +7,9 @@
  */
 
 import type {
+	AiModelList,
+	AiSettings,
+	AiSettingsWrite,
 	AuthStatus,
 	BarcodeProduct,
 	Batch,
@@ -461,4 +464,29 @@ export function login(passcode: string): Promise<AuthStatus> {
 
 export function logout(): Promise<AuthStatus> {
 	return request<AuthStatus>('/api/auth/logout', { method: 'POST' });
+}
+
+/* ------------------------------------------------------- AI import settings */
+
+export function getAiSettings(): Promise<AiSettings> {
+	return request<AiSettings>('/api/ai-settings');
+}
+
+export function saveAiSettings(payload: AiSettingsWrite): Promise<AiSettings> {
+	return request<AiSettings>('/api/ai-settings', { method: 'PUT', ...json(payload) });
+}
+
+export function deleteAiSettings(): Promise<void> {
+	return request<void>('/api/ai-settings', { method: 'DELETE' });
+}
+
+/** Search the provider's model list (SPEC.md section 6.8). */
+export function searchAiModels(query: string): Promise<AiModelList> {
+	const search = query.trim() ? `?q=${encodeURIComponent(query.trim())}` : '';
+	return request<AiModelList>(`/api/ai-settings/models${search}`, undefined, 30_000);
+}
+
+/** The backend waits up to 90 s for the provider, so this one waits longer. */
+export function testAiSettings(): Promise<{ ok: boolean; message: string }> {
+	return request('/api/ai-settings/test', { method: 'POST' }, 100_000);
 }

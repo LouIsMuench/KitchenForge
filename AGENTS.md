@@ -6,7 +6,7 @@ inventory, and pantry matching. Single household, single tenant.
 
 ## Project
 
-- **Status: Phase 5 (Vorrat & Barcode) complete.** Phase 1 (recipe core: data
+- **Status: Phase 6 (KI-Einstellungen) complete.** Phase 1 (recipe core: data
   model, seed, ingredient management, recipe editor, overview/detail, auto
   taxonomy, scaling), phase 2 (regex time detection, timer chips, global timer
   dock, sleep resilience, sound + vibration), phase 3 (cook sessions with
@@ -15,7 +15,13 @@ inventory, and pantry matching. Single household, single tenant.
   container split, freezer inventory with countdowns, 🔴 freezer warning) and
   phase 5 (pantry CRUD, coverage matcher, Open Food Facts lookup with a 90 day
   cache, native barcode scanner, JSON backup export/import, optional passcode)
-  exist and are tested. All phases of SPEC.md section 12 are done.
+  and phase 6 (AI settings: keystore file, model search, connection test)
+  exist and are tested. Phases 0–6 of SPEC.md section 12 are done.
+  **Planned, not built:** phases 7–8 (AI recipe import, SPEC §6.8):
+  image/text import into an editor draft, video import (phase 8 only after
+  explicit go-ahead). Ordering vs. APK stage B is the
+  user's call. Note `/api/import` is the *backup* restore; the AI import is
+  `/api/recipe-import`.
 - `SPEC.md` is the **single source of truth** ("verbindlich"). Build nothing
   that is not in it. On ambiguity: assume, mark the code `// TODO(ANNahme): …`
   (keep that exact spelling so assumptions stay greppable), and list it in the
@@ -158,6 +164,15 @@ Layout fixed by SPEC §3. What exists today:
   `/zutaten` (hidden with a hint where `BarcodeDetector` is unavailable), the
   real Export/Import in `/einstellungen` and the `/login` screen with the
   layout's auth guard. The `/vorrat` nav slot is now live.
+- **Phase 6 added:** `services/keystore.py` (`/app/data/keystore.json`, 0600,
+  temp + `os.replace`; not in SQLite, so never in `/export`), `services/llm.py`
+  (urllib, **redirects refused** so the Bearer key cannot follow a 3xx to
+  another host; one `_open` seam that tests monkeypatch; fixed German error
+  texts — upstream 401/403 → our **502** "API-Key ungültig", because our 401
+  means the passcode), `routers/ai_settings.py` (key write-only, `key_hint` =
+  last 4; every PUT field optional and the key checked in the router so a 422
+  never echoes it), `components/AiSettingsSection.svelte` in `/einstellungen`.
+  Phase 7 still has to add images + `json_schema` with the 400 retry to `llm.chat`.
 
 ## Conventions
 

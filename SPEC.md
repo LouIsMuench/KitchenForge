@@ -16,6 +16,11 @@ Roh-vs-Gekocht-Kalkulation, Mealprep-/Tiefkühl-Inventar und Pantry-Matching.
 - Endgeräte: ausschließlich Android-Smartphones (Chrome). Desktop-Ansicht
   funktioniert, ist aber zweitrangig.
 - UI-Sprache: Deutsch. Code, Identifier, Kommentare: Englisch.
+- KI-Rezeptimport (Ergänzung, vom Nutzer beschlossen, Abschnitt 6.8):
+  optional und ausgeschaltet, solange kein API-Key hinterlegt ist. Screenshots, Text und
+  (ab Phase 8) Videos werden an den eingestellten LLM-Anbieter geschickt,
+  verlassen also das Haus. Das Ergebnis ist immer nur ein Entwurf im
+  Rezept-Editor; gespeichert wird erst nach Prüfung durch den Nutzer.
 
 OUT OF SCOPE (nicht bauen):
 - Kein Kalorientagebuch / Food Diary, keine Defizit- oder Tageszielberechnung.
@@ -24,6 +29,9 @@ OUT OF SCOPE (nicht bauen):
   lassen und den Grund als Hinweis anzeigen, CHANGES.md C2).
 - Kein Offline-Schreiben. PWA-Offline = nur lesender Cache.
 - Keine Mehrbenutzerverwaltung.
+- KI-Import: kein automatisches Speichern ohne Prüfung, kein Herunterladen von
+  Instagram-/TikTok-Links (Nutzungsbedingungen, Login), keine vom Modell
+  geschätzten Makros für neue Zutaten.
 
 ## 2. Tech-Stack (fixiert)
 
@@ -49,6 +57,11 @@ OUT OF SCOPE (nicht bauen):
   Offline-Bearbeiten für Vorrat, Mealprep-Inventar, Rezepte und Zutaten mit
   Abgleich im Heimnetz – ersetzt dann für die APK die Regel „Kein
   Offline-Schreiben“ aus Abschnitt 1.
+- LLM-API (Ergänzung, Abschnitt 6.8): jede OpenAI-kompatible Chat-Completions-API
+  (Standard: OpenRouter `https://openrouter.ai/api/v1`; ebenso OpenAI, lokale
+  Server wie Ollama/LM Studio). Aufruf mit der Standardbibliothek
+  (`urllib.request`, wie `services/off.py`), keine neue Python-Abhängigkeit.
+  Ab Phase 8 zusätzlich `ffmpeg` im Runtime-Image.
 
 ## 3. Projektstruktur
 
@@ -64,9 +77,11 @@ kitchenforge/
 │   │   ├── models.py           # SQLModel-Entities (Abschnitt 5)
 │   │   ├── schemas.py          # Pydantic-Request/Response
 │   │   ├── routers/            # recipes, ingredients, tags, cook_sessions,
-│   │   │                       # batches, pantry, barcode, backup, settings
+│   │   │                       # batches, pantry, barcode, backup, settings,
+│   │   │                       # ai_settings, recipe_import (6.8)
 │   │   ├── services/           # macros.py, taxonomy.py, shelf_life.py,
-│   │   │                       # coverage.py, images.py, off.py
+│   │   │                       # coverage.py, images.py, off.py,
+│   │   │                       # keystore.py, llm.py, recipe_import.py (6.8)
 │   │   └── seed.py             # Seed-Daten (Abschnitt 11), idempotent
 │   ├── scripts/
 │   │   └── generate_pwa_icons.py  # PWA-Icons aus Code (Pillow), C1
@@ -286,6 +301,88 @@ P/C/F gesamt (farbcodiert).
 - Nutriments: `energy-kcal_100g`, `proteins_100g`, `carbohydrates_100g`, `fat_100g`.
 - Max. 1 Request/Sekunde (einfacher Server-seitiger Throttle genügt).
 
+### 6.8 KI-Rezeptimport (Phasen 6–8)
+
+**Grundsatz:** Das Modell liefert nur einen Entwurf. Der Import schreibt nichts
+in die DB; gespeichert wird ausschließlich über den normalen Editor-Speichern-
+Pfad (Abschnitt 6.1, Backend bleibt Autorität für Makros).
+
+**Keystore (`services/keystore.py`)**
+- Datei `/app/data/keystore.json`, Rechte `0600`, atomar geschrieben (temp +
+  rename), gleiches Muster wie `/app/data/cookie-secret` (Abschnitt 10).
+  Inhalt: `{"base_url", "model", "api_key"}` (ab Phase 8 zusätzlich
+  `"transcribe_base_url", "transcribe_model", "transcribe_api_key"`).
+- Liegt bewusst **nicht** in SQLite: dadurch nie im JSON-Export (Abschnitt 7
+  `/export`) und nie durch `/import` überschreibbar.
+- Keine Verschlüsselung: Der Schlüssel dafür läge auf demselben Volume und
+  brächte nur Scheinsicherheit. `// TODO(ANNahme): "Keystore" = serverseitige
+  0600-Datei, nicht der Android Keystore – der Pi ruft das LLM auf, nicht das Handy.`
+- Der Key wird nie an einen Client zurückgegeben, nie geloggt und nie in
+  Fehlermeldungen übernommen. Lesen liefert nur `key_set: bool` und
+  `key_hint` (letzte 4 Zeichen).
+- Ändert sich `base_url`, muss im selben Request ein neuer Key mitkommen,
+  sonst 422 "Bitte API-Key für den neuen Anbieter neu eingeben" (verhindert,
+  dass ein gespeicherter Key an einen fremden Server geht).
+- `base_url`: `https://…` oder `http://` nur zu Loopback-/privaten Adressen
+  (lokale Modelle im Heimnetz); kein Pfad nach `/v1` nötig, abschließender `/`
+  wird entfernt.
+
+**LLM-Client (`services/llm.py`)**
+- `POST {base_url}/chat/completions`, Header `Authorization: Bearer {key}`,
+  Timeout 90 s. Bilder als `image_url` mit `data:image/webp;base64,…`, vorher
+  über die bestehende Pillow-Pipeline (Abschnitt 2: WebP, max. 1200 px)
+  verkleinert und nicht gespeichert.
+- Strukturierte Antwort: `response_format = {"type": "json_schema", …}` mit dem
+  `ImportDraft`-Schema. Lehnt der Anbieter das mit 400 ab, genau ein zweiter
+  Versuch ohne `response_format` (das Prompt verlangt trotzdem reines JSON).
+  Die Antwort wird **immer** mit Pydantic validiert; nicht parsebar → 502
+  "Antwort des Modells nicht lesbar".
+- Modellsuche: `GET {base_url}/models`, Ergebnis 10 min im Speicher je
+  `base_url` gecacht. Tolerant gelesen: `data[].id` ist Pflicht, `name`,
+  `context_length`, `architecture.input_modalities` (OpenRouter) optional.
+  Filter `?q=` = Teilstring in `id` oder `name`, case-insensitive. Rückgabe
+  `[{id, name, vision: true|false|null}]`, Modelle mit `vision = true` zuerst.
+  `/models` nicht verfügbar → leere Liste + Hinweis; eine frei eingetippte
+  Modell-ID ist **immer** erlaubt.
+- Verbindungstest: eine Mini-Completion ("Antworte nur mit OK", max. 5 Tokens).
+
+**Schema der Modellantwort (`ImportDraft`)**
+```json
+{ "title": "str", "description": "str|null", "servings": 1,
+  "ingredients": [{ "name": "str", "amount": 2.0, "unit": "g|ml|Stück|EL|TL|Prise|null",
+                    "amount_g_estimate": 20.0, "optional": false }],
+  "steps": ["str"], "notes": ["str"] }
+```
+`servings` < 1 oder fehlend → 1. `notes` sammelt Unsicherheiten des Modells
+(z. B. "Menge Öl unleserlich") und wird im Editor als Hinweisbox gezeigt.
+
+**Zutatenabgleich & Gramm (`services/recipe_import.py`, rein, testbar)**
+1. Name exakt (case-insensitive, getrimmt) gegen `Ingredient.name` →
+   Status `matched`.
+2. Sonst `difflib.get_close_matches` (Standardbibliothek, cutoff 0,75) über alle
+   Zutatennamen → bester Treffer, Status `uncertain`.
+3. Sonst Status `unknown`, `ingredient_id = null`, Originalname bleibt erhalten.
+4. Gramm: `g` → amount; `ml` → amount (1 ml ≈ 1 g,
+   `// TODO(ANNahme): Dichte 1`); `Stück` und Zutat mit `piece_weight_g` →
+   amount × piece_weight_g; sonst `amount_g_estimate` mit Flag `estimated`;
+   ohne jede Angabe → `amount_g = null`.
+5. Gerundet auf ganze Gramm (Abschnitt 4).
+
+**Video (nur Phase 8)**
+- Upload einer Bildschirmaufnahme (max. 100 MB, max. 3 min) plus optional
+  Beschreibungstext und Screenshots.
+- `ffmpeg`: Tonspur → mono 16 kHz; Schlüsselbilder per Szenenerkennung, max. 8.
+- Transkription: `POST {transcribe_base_url}/audio/transcriptions`
+  (OpenAI-kompatibel, eigener Key im Keystore).
+  `// TODO(ANNahme): vor Phase 8 prüfen, welcher Anbieter das anbietet.`
+- Ein Chat-Aufruf erhält Transkript + Beschreibung + Schlüsselbilder +
+  Screenshots. Vorrang bei Widersprüchen: eingeblendeter Text / Beschreibung
+  vor Gesprochenem; Konflikte landen in `notes`.
+- Asynchron: Tabelle `ImportJob(id, status "queued|running|done|failed",
+  error, result_json, created_at)` und FastAPI-`BackgroundTasks`; höchstens ein
+  Job gleichzeitig (Pi). Temporäre Dateien werden nach dem Job gelöscht, auch
+  bei Fehlern.
+
 ## 7. API-Endpunkte (Prefix `/api`, JSON)
 
 | Methode | Pfad | Zweck |
@@ -307,6 +404,12 @@ P/C/F gesamt (farbcodiert).
 | GET/POST/PATCH/DELETE | `/container-profiles` | Tara-Profile CRUD |
 | GET | `/export` | Vollständiger JSON-Dump (Download) |
 | POST | `/import` | JSON-Dump einspielen (ersetzt DB, Confirm) |
+| GET/PUT/DELETE | `/ai-settings` | `{base_url, model, key_set, key_hint}` lesen / setzen (Key nur schreibbar) / alles löschen (Phase 6) |
+| GET | `/ai-settings/models` | Modellsuche `?q=` über `{base_url}/models` (Phase 6) |
+| POST | `/ai-settings/test` | Verbindungstest mit gespeicherten Werten (Phase 6) |
+| POST | `/recipe-import` | Multipart: `images[]` (max. 6) + `text` → `ImportDraft` mit Abgleich, schreibt nichts (Phase 7) |
+| POST | `/recipe-import/video` | Multipart: `video` + optional `text`, `images[]` → `{job_id}` (Phase 8) |
+| GET | `/recipe-import/jobs/{id}` | Job-Status, bei `done` der Entwurf (Phase 8) |
 
 ## 8. Edge Cases (alle behandeln)
 
@@ -319,6 +422,16 @@ P/C/F gesamt (farbcodiert).
 - Timer > 24 h → ablehnen.
 - Skalierungs-Faktor-Grenzen 0,5–10 durchsetzen.
 - Division durch `servings = 0` unmöglich (Validierung >= 1, Pydantic).
+- KI-Import ohne Key/Modell → 409 "KI-Import nicht eingerichtet", UI verweist
+  auf die Einstellungen.
+- KI-Import: Bilder wie Bild-Upload (max. 10 MB je Bild, jpeg/png/webp, gelesen
+  über `services/uploads.read_limited()`), max. 6 Bilder, `text` max.
+  20 000 Zeichen, mindestens ein Bild oder Text; sonst 422.
+- LLM-Fehler: 401/403 → "API-Key ungültig"; 429 → "Limit erreicht, später
+  erneut"; Timeout/Netz → 504 "Anbieter nicht erreichbar"; unlesbare Antwort →
+  502. Key nie in der Meldung.
+- Leerer Entwurf (keine Zutaten und keine Schritte erkannt) → 422 "Kein Rezept
+  erkannt".
 
 ## 9. UI-Spezifikation
 
@@ -391,6 +504,25 @@ P/C/F gesamt (farbcodiert).
   Sortieren per Drag-Handle (mobile: Hoch/Runter-Buttons); "+ Schritt".
 - Sticky Footer: "Speichern" (disabled ohne Titel/≥1 Zutat) + "Abbrechen" (Confirm).
 - Nach Speichern: Toast "Gespeichert. Erkannt: Proteinquelle {x}, Basis {y}".
+- KI-Import (nur `/rezepte/neu`, Phase 7): oben eine Card "Aus Bild oder Text
+  importieren" (deaktiviert mit Hinweis "In den Einstellungen einrichten",
+  solange `key_set = false`). Öffnet ein Modal: Bilder wählen (Galerie/Kamera,
+  max. 6, Vorschau-Thumbnails), Textfeld "Beschreibung / Rezepttext
+  (optional)", Datenschutz-Hinweis "Bilder und Text werden an {Anbieter-Host}
+  gesendet", Button "Entwurf erstellen" mit Ladezustand. Request-Timeout im
+  Frontend 120 s statt der üblichen 10 s, Pfad wie alle API-Aufrufe über
+  `apiUrl()`.
+- Ergebnis füllt das Formular vor (Titel, Beschreibung, Portionen, Zutaten,
+  Schritte); nichts ist gespeichert. Zeilen-Markierung:
+  `uncertain` → gelber Rahmen + "Meintest du {Zutat}?" (Tap bestätigt);
+  `estimated` → Badge "geschätzt" an der Menge;
+  `unknown` → roter Rahmen, Originalname, Button "Neue Zutat anlegen"
+  (bestehendes Modal, Name vorbefüllt, Makros leer).
+  `notes` erscheinen als Hinweisbox über den Zutaten. Speichern bleibt
+  blockiert, solange eine Zeile `unknown` ist oder `amount_g` fehlt.
+- Phase 8: im selben Modal zusätzlich "Video (Bildschirmaufnahme)"; zeigt
+  während des Jobs den Status und darf geschlossen werden (Job läuft weiter,
+  beim erneuten Öffnen wird der Status abgefragt).
 
 ### 9.4 Kochmodus `/kochen/[sessionId]`
 
@@ -470,6 +602,14 @@ Tab "Was kann ich kochen?":
 - Backup: Button "Export (JSON)" (Download), "Import" (Upload + Confirm-Dialog
   "Ersetzt alle Daten").
 - Info: App-Version, DB-Pfad, API-Status (Ping).
+- KI-Import (Phase 6): Felder "API-Adresse" (Vorbelegung OpenRouter,
+  Schnellauswahl OpenRouter | OpenAI | Eigene), "API-Key" (Passwortfeld, leer
+  lassen = unverändert; Anzeige "gespeichert …{key_hint}"), "Modell":
+  Suchfeld mit Ergebnisliste aus `/ai-settings/models` (Badge "Bild" bei
+  `vision = true`), freie Eingabe einer Modell-ID immer möglich. Buttons
+  "Speichern", "Verbindung testen", "KI-Import entfernen" (Confirm).
+  Hinweis in der APK: "Der Key wird im Heimnetz unverschlüsselt (HTTP) zum
+  Pi übertragen."
 
 ## 10. Auth (minimal)
 
@@ -513,6 +653,33 @@ Tab "Was kann ich kochen?":
 - Phase 5 – Pantry & Barcode: Pantry CRUD, Coverage-Matcher, OFF-Lookup mit
   Cache, Scanner-Modal, Backup Export/Import, optionaler Passcode.
   DoD: 🟢/🟡-Kategorisierung korrekt, Scan befüllt Zutat, Export→Import-Roundtrip.
+
+KI-Rezeptimport (Abschnitt 6.8). Die Reihenfolge gegenüber APK-Ausbaustufe B
+(Abschnitt 2) legt der Nutzer fest. Alle Backend-Tests laufen mit gemocktem
+HTTP, ohne echten Key und ohne Netz.
+
+- Phase 6 – KI-Einstellungen: `keystore.py`, `llm.py` (Client, Modellliste,
+  Test), Router `ai_settings`, UI-Block in Einstellungen (9.9).
+  DoD: Key gespeichert, `GET /ai-settings` liefert ihn nie (nur `key_hint`);
+  Datei hat `0600` und taucht im `/export` nicht auf; Modellsuche filtert
+  sowohl eine OpenRouter-artige als auch eine schlanke OpenAI-artige
+  `/models`-Antwort korrekt; frei eingetippte Modell-ID speicherbar;
+  `base_url`-Wechsel ohne neuen Key → 422; "Verbindung testen" zeigt Erfolg
+  bzw. die Fehlertexte aus Abschnitt 8.
+- Phase 7 – Bild-/Text-Import: `recipe_import.py` (Abgleich + Gramm, reine
+  Funktionen mit Tests), `POST /recipe-import`, Import-Modal und
+  Entwurfsmarkierungen im Editor (9.3).
+  DoD: gemockte Modellantwort ergibt einen Entwurf mit je einer Zeile
+  `matched`, `uncertain`, `unknown` und `estimated`; Editor ist vorbefüllt,
+  DB unverändert bis "Speichern"; Speichern blockiert bei `unknown`;
+  ungültiges JSON → 502, ohne Key → Card deaktiviert. Manuell: ein echter
+  Screenshot mit dem eigenen Key ergibt einen brauchbaren Entwurf.
+- Phase 8 – Video-Import (erst nach ausdrücklicher Freigabe durch den Nutzer
+  beginnen): `ffmpeg` im Dockerfile, Transkriptions-Einstellung im Keystore,
+  `ImportJob`, `POST /recipe-import/video`, Job-Abfrage, Video-Option im Modal.
+  DoD: 60-s-Testvideo → Job `done` mit Entwurf (ffmpeg echt, LLM und
+  Transkription gemockt); Temp-Dateien nach Erfolg und Fehler gelöscht;
+  ARM64-Build mit `ffmpeg` per `buildx --platform linux/arm64` geprüft.
 
 ## 13. Arbeitsregeln für den Agenten
 
