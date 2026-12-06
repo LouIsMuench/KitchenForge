@@ -57,7 +57,7 @@ actually touched before trusting a negative result.
 Layout fixed by SPEC §3. What exists today:
 
 - `backend/app/main.py` — FastAPI app, `/api/health`, StaticFiles mount of the
-  built frontend at `KITCHENFORGE_STATIC_DIR`. CORS is **off** (same-origin).
+  built frontend at `KITCHENFORGE_STATIC_DIR`. CORS is off except for the APK origin (see the APK note below).
   Lifespan creates the DB directory.
 - `backend/app/db.py` — engine with a connect listener applying
   `PRAGMA journal_mode=WAL` and `foreign_keys=ON`; `get_session` dependency.
@@ -217,6 +217,37 @@ Layout fixed by SPEC §3. What exists today:
   "newest stable" SvelteKit 3.x. SvelteKit is therefore pinned to the newest
   2.x (2.70.3) so the named PWA package stays. Revisit if the plugin adds Kit 3
   support.
+- **Android APK (`apk/`, added after phase 5 by user decision; stage A of 2):**
+  a Capacitor 9 shell with the frontend **bundled** (`npm run build:native` in
+  `frontend/` → `build-native/`, no PWA plugin, no SW; detected in
+  `svelte.config.js` via `npm_lifecycle_event`, because the prerender child
+  process does not see argv). It runs at `http://localhost` (`androidScheme:
+  'http'`, still a secure context) and reaches the Pi by the home-network IP
+  stored in localStorage (`lib/server.ts`: `isNativeApp()` = `window.Capacitor`,
+  `apiUrl()` prefixes every `/api` + `/images` path — **route new backend
+  URLs, including `<img src>`, through it**). The settings screen probes
+  `/api/health` for `"app": "kitchenforge"` before saving. The backend allows
+  CORS for exactly `http://localhost` (`APK_ORIGIN` in `main.py`); cleartext
+  is on app-wide via `server.cleartext`. Requests time out after 10 s.
+  `npm run apk` (in `apk/`) builds the frontend, syncs, and runs Gradle in
+  `ghcr.io/cirruslabs/android-sdk:36` (compileSdk 37 is auto-installed into
+  the `kitchenforge-android-sdk` volume). Release key: `npm run apk:keystore`
+  → `~/.kitchenforge-signing` (never in the repo); without it the build is
+  debug-signed. appId `app.kitchenforge` must never change. `versionCode` =
+  git commit count. `gradlew` is pinned to LF in `.gitattributes` because
+  `core.autocrlf` is on. Icons/splash were rendered once from
+  `frontend/static/icons/icon-512-maskable.png` (bg `#D97706`). A WebView has
+  no download handling and Capacitor sends foreign-host navigations to an
+  external browser, so `BackupDownloadPlugin.java` catches
+  `{server}/api/export` and uses DownloadManager. Verified: Gradle debug +
+  release builds, aapt/apksigner, and the whole flow in Chromium with a
+  stubbed `window.Capacitor` (setup redirect, wrong-IP error, cross-origin GET
+  and JSON POST). **Not yet run on a phone.** The passcode is not supported in
+  the APK (SameSite=lax cookie cannot cross from localhost to the IP).
+  **Stage B (next, agreed with the user):** offline cache + offline edits for
+  pantry, mealprep inventory, recipes and ingredients, synced in the home
+  network — GET cache, ordered outbox with client op-IDs deduped server-side,
+  temp-ID remapping, failed ops surfaced, last-write-wins; amend SPEC §1.
 - `lucide-svelte@1.0.1` is deprecated upstream in favour of `@lucide/svelte`;
   it is kept because SPEC §2 names it. Flagged as a future swap.
 - Auth is optional and minimal: only when `KITCHENFORGE_PASSCODE` is set

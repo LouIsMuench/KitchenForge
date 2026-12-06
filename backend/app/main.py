@@ -14,6 +14,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from sqlmodel import Session, SQLModel
@@ -44,6 +45,9 @@ APP_VERSION = "0.3.0"
 # frontend build here; locally it may not exist yet.
 STATIC_DIR = Path(os.environ.get("KITCHENFORGE_STATIC_DIR", "/app/static"))
 
+# Origin of the bundled frontend inside the Android APK (apk/capacitor.config.ts).
+APK_ORIGIN = "http://localhost"
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -64,8 +68,8 @@ app = FastAPI(
     title="KitchenForge",
     version=APP_VERSION,
     lifespan=lifespan,
-    # SPEC.md section 3: the backend serves the frontend from the same origin,
-    # so CORS stays off entirely.
+    # SPEC.md section 3: the backend serves the frontend from the same origin;
+    # CORS is enabled only for the APK origin below (SPEC.md section 2).
 )
 
 app.include_router(ingredients.router)
@@ -84,6 +88,17 @@ app.include_router(auth.router)
 # SPEC.md section 10: when KITCHENFORGE_PASSCODE is set, this guards every /api
 # route; when it is not, the middleware is a pass-through.
 app.add_middleware(auth.PasscodeMiddleware)
+# The Android APK (SPEC.md section 2) bundles the frontend and runs it at
+# http://localhost (Capacitor, androidScheme "http"), calling this server by
+# its home-network IP. Only that exact origin is allowed; the browser PWA is
+# same-origin and unaffected. Added last so it wraps the passcode middleware
+# and answers preflights itself.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[APK_ORIGIN],
+    allow_methods=["*"],
+    allow_headers=["Content-Type"],
+)
 
 
 @app.get("/api/health")
@@ -91,6 +106,9 @@ def health() -> JSONResponse:
     """Liveness probe used by docker-compose and the settings screen."""
     return JSONResponse(
         {
+            # Identity marker: the APK probes a home-network IP and must tell
+            # the Pi apart from any other device answering there.
+            "app": "kitchenforge",
             "status": "ok",
             "version": APP_VERSION,
             "database": DB_PATH,

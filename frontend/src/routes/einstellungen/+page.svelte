@@ -13,6 +13,7 @@
 		Check,
 		Database,
 		Download,
+		House,
 		Info,
 		Monitor,
 		Moon,
@@ -27,7 +28,8 @@
 	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
 	import {
 		ApiError,
-		EXPORT_URL,
+		checkServer,
+		exportUrl,
 		createContainerProfile,
 		deleteContainerProfile,
 		fetchHealth,
@@ -38,6 +40,33 @@
 	} from '$lib/api';
 	import { applyTheme, loadTheme, online, pushToast, storeTheme, type ThemePreference } from '$lib/stores/ui';
 	import type { ContainerKind, ContainerProfile } from '$lib/types';
+	import { getServer, isNativeApp, needsServerSetup, normalizeServer, setServer } from '$lib/server';
+
+	// --- Server address (APK only, SPEC.md section 2) ----------------------
+	const native = isNativeApp();
+	let serverInput = $state(getServer()?.replace(/^http:\/\//, '') ?? '');
+	let serverSaving = $state(false);
+	let serverError = $state<string | null>(null);
+
+	/** Probe the typed address and keep it only if KitchenForge answers there. */
+	async function saveServer(event: SubmitEvent) {
+		event.preventDefault();
+		const origin = normalizeServer(serverInput);
+		if (!origin) {
+			serverError = 'Bitte eine IP angeben, z. B. 192.168.1.20 oder 192.168.1.20:8000.';
+			return;
+		}
+		serverSaving = true;
+		serverError = await checkServer(origin);
+		serverSaving = false;
+		if (serverError) return;
+		const first = getServer() === null;
+		setServer(origin);
+		pushToast('Server gespeichert.', 'success');
+		// Everything on screen came from the old (or no) server: start fresh.
+		if (first) window.location.href = '/';
+		else window.location.reload();
+	}
 
 	let theme = $state<ThemePreference>('system');
 	let health = $state<{ version: string; database: string; status: string } | null>(null);
@@ -62,6 +91,9 @@
 
 	onMount(async () => {
 		theme = loadTheme();
+		// APK before its first setup: there is nothing to load yet, and a failed
+		// request would wrongly flag the app as offline.
+		if (needsServerSetup()) return;
 		try {
 			const status = await fetchHealth();
 			health = status;
@@ -96,7 +128,11 @@
 	function exportBackup() {
 		// A full-page navigation to the export endpoint triggers the browser's
 		// download handling; the backend sets Content-Disposition (SPEC §9.9).
-		window.location.href = EXPORT_URL;
+		try {
+			window.location.href = exportUrl();
+		} catch (error) {
+			if (error instanceof ApiError) pushToast(error.message, 'error');
+		}
 	}
 
 	/** SPEC.md section 9.9: choosing a file opens the "Ersetzt alle Daten" dialog. */
@@ -212,6 +248,46 @@
 </svelte:head>
 
 <h1 class="mb-4 text-2xl font-semibold tracking-tight">Einstellungen</h1>
+
+{#if native}
+	<!-- APK only: the Pi's home-network address (SPEC.md section 2). -->
+	<section class="mb-4 rounded-2xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900">
+		<h2 class="mb-1 flex items-center gap-2 font-semibold">
+			<House size={18} aria-hidden="true" />
+			Server im Heimnetz
+		</h2>
+		<p class="mb-3 text-sm text-zinc-500 dark:text-zinc-400">
+			IP-Adresse des Pi im WLAN. Ohne Port wird 8000 verwendet.
+		</p>
+		<form class="flex gap-2" onsubmit={saveServer}>
+			<input
+				type="text"
+				inputmode="url"
+				autocomplete="off"
+				autocapitalize="off"
+				spellcheck="false"
+				placeholder="192.168.1.20"
+				aria-label="Server-IP"
+				class="min-h-[44px] min-w-0 flex-1 rounded-lg border border-zinc-300 bg-white px-3 dark:border-zinc-700 dark:bg-zinc-950"
+				bind:value={serverInput}
+			/>
+			<button
+				type="submit"
+				class="flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-lg bg-amber-600 px-4 font-medium text-white hover:bg-amber-700 disabled:opacity-60"
+				disabled={serverSaving}
+			>
+				{serverSaving ? 'Prüfe …' : 'Verbinden'}
+			</button>
+		</form>
+		{#if serverError}
+			<p class="mt-2 text-sm text-red-600 dark:text-red-400" role="alert">{serverError}</p>
+		{:else if !getServer()}
+			<p class="mt-2 text-sm text-amber-700 dark:text-amber-400">
+				Noch kein Server eingestellt – ohne ihn zeigt die App keine Daten.
+			</p>
+		{/if}
+	</section>
+{/if}
 
 <section class="mb-4 rounded-2xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900">
 	<h2 class="mb-3 font-semibold">Darstellung</h2>

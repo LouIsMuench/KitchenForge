@@ -8,7 +8,11 @@
 # and assumed node:22-slim because SvelteKit requires Node >= 18.13.
 
 # ---------- Stage 1: frontend build ----------
-FROM node:22-slim AS frontend-build
+# The bundle is plain HTML/JS/CSS, so build it on the builder's own platform:
+# a cross-build for the Pi (buildx --platform linux/arm64) then runs Node
+# natively instead of under QEMU. Building on the 2 GB Pi itself ran it out of
+# memory during `vite build`.
+FROM --platform=$BUILDPLATFORM node:22-slim AS frontend-build
 
 WORKDIR /build
 

@@ -1,0 +1,19 @@
+{
+  "name": "kitchenforge-apk",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Android shell: a Capacitor WebView that loads KitchenForge from the Pi.",
+  "scripts": {
+    "apk": "node scripts/build-apk.mjs",
+    "apk:keystore": "node scripts/create-keystore.mjs"
+  },
+  "dependencies": {
+    "@capacitor/android": "^9.0.0",
+    "@capacitor/core": "^9.0.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^9.0.0",
+    "typescript": "^6.0.3"
+  }
+}

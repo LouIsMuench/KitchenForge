@@ -37,6 +37,18 @@ OUT OF SCOPE (nicht bauen):
 - Externe API: Open Food Facts v2 (nur Barcode-Lookup, mit SQLite-Cache).
 - Keine weiteren State-Management-Frameworks (Svelte Stores genügen).
 - Kein ORM außer SQLModel, kein Redis, kein Celery.
+- Android-APK (Ergänzung, vom Nutzer beschlossen): Capacitor-Hülle unter
+  `apk/` mit eingebautem Frontend (`npm run build:native`, ohne Service
+  Worker), läuft unter `http://localhost`. Den Pi erreicht sie über die
+  Heimnetz-IP, die in den Einstellungen eingetragen wird (Standard-Port 8000,
+  Prüfung über `/api/health` → `"app": "kitchenforge"`). Das Backend erlaubt
+  per CORS genau den Origin `http://localhost`; Klartext-HTTP ist in der APK
+  erlaubt. Alle Geräte teilen weiterhin die eine SQLite-DB auf dem Pi.
+  Build per Gradle in Docker, appId `app.kitchenforge` (nie ändern).
+  Ausbaustufe B (geplant, noch nicht gebaut): Offline-Cache und
+  Offline-Bearbeiten für Vorrat, Mealprep-Inventar, Rezepte und Zutaten mit
+  Abgleich im Heimnetz – ersetzt dann für die APK die Regel „Kein
+  Offline-Schreiben“ aus Abschnitt 1.
 
 ## 3. Projektstruktur
 
@@ -47,7 +59,7 @@ kitchenforge/
 ├── Dockerfile                  # Multi-Stage: Frontend-Build -> Backend serviert Static
 ├── backend/
 │   ├── app/
-│   │   ├── main.py             # FastAPI-App, Static Files, CORS (same-origin: aus)
+│   │   ├── main.py             # FastAPI-App, Static Files, CORS nur für die APK (Abschnitt 2)
 │   │   ├── db.py               # Engine, WAL, Session
 │   │   ├── models.py           # SQLModel-Entities (Abschnitt 5)
 │   │   ├── schemas.py          # Pydantic-Request/Response
@@ -59,11 +71,12 @@ kitchenforge/
 │   ├── scripts/
 │   │   └── generate_pwa_icons.py  # PWA-Icons aus Code (Pillow), C1
 │   └── requirements.txt
-└── frontend/
-    ├── src/routes/             # siehe Abschnitt 9 (UI)
-    ├── src/lib/components/
-    ├── src/lib/stores/         # timerStore, pantryStore
-    └── ...
+├── frontend/
+│   ├── src/routes/             # siehe Abschnitt 9 (UI)
+│   ├── src/lib/components/
+│   ├── src/lib/stores/         # timerStore, pantryStore
+│   └── ...
+└── apk/                        # Capacitor-Hülle (Abschnitt 2): android/, scripts/
 ```
 
 ## 4. Einheiten, Mengen & Portionen

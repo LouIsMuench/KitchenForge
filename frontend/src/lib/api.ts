@@ -33,6 +33,7 @@ import type {
 	RecipeWrite,
 	Tag
 } from './types';
+import { apiUrl, needsServerSetup } from './server';
 
 export class ApiError extends Error {
 	readonly status: number;
@@ -49,12 +50,29 @@ export function isOffline(error: unknown): boolean {
 	return error instanceof TypeError || (error instanceof ApiError && error.status === 0);
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+/** ApiError status of a request the APK made before any server was set up. */
+export const NO_SERVER = -1;
+
+/** Default request timeout; a home-network IP that is not there never answers. */
+const TIMEOUT_MS = 10_000;
+
+/** Resolve a backend path, failing early in the APK without a configured server. */
+function resolveUrl(path: string): string {
+	if (needsServerSetup()) {
+		// Not status 0: an unconfigured APK is not "offline" (isOffline stays false).
+		throw new ApiError(NO_SERVER, 'Kein Server eingestellt – bitte in den Einstellungen die IP angeben.');
+	}
+	return apiUrl(path);
+}
+
+async function request<T>(path: string, init?: RequestInit, timeoutMs = TIMEOUT_MS): Promise<T> {
+	const url = resolveUrl(path);
 	let response: Response;
 	try {
-		response = await fetch(path, init);
+		response = await fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
 	} catch {
-		// fetch rejects with a TypeError when there is no connection at all.
+		// fetch rejects with a TypeError when there is no connection at all, and
+		// with a TimeoutError when the server does not answer in time.
 		throw new ApiError(0, 'Keine Verbindung zum Server.');
 	}
 
@@ -101,6 +119,27 @@ function json(body: unknown): RequestInit {
 
 export function fetchHealth(): Promise<HealthStatus> {
 	return request<HealthStatus>('/api/health');
+}
+
+/**
+ * Probe a candidate server before the APK stores it. On a foreign Wi-Fi the
+ * same IP can belong to any device, so the answer must identify itself as
+ * KitchenForge (`app` in /api/health). Resolves to an error message or null.
+ */
+export async function checkServer(origin: string): Promise<string | null> {
+	let response: Response;
+	try {
+		response = await fetch(`${origin}/api/health`, { signal: AbortSignal.timeout(5_000) });
+	} catch {
+		return 'Keine Antwort. Stimmt die IP, und ist das Handy im Heimnetz?';
+	}
+	try {
+		const payload = (await response.json()) as Partial<HealthStatus>;
+		if (response.ok && payload.app === 'kitchenforge') return null;
+	} catch {
+		// Not JSON: some other device answered.
+	}
+	return 'Unter dieser Adresse antwortet kein KitchenForge-Server.';
 }
 
 /* ------------------------------------------------------------- ingredients */
@@ -202,8 +241,15 @@ export function uploadRecipeImageWithProgress(
 		const body = new FormData();
 		body.append('file', file);
 
+		let url: string;
+		try {
+			url = resolveUrl(`/api/recipes/${id}/image`);
+		} catch (error) {
+			reject(error);
+			return;
+		}
 		const xhr = new XMLHttpRequest();
-		xhr.open('POST', `/api/recipes/${id}/image`);
+		xhr.open('POST', url);
 		xhr.responseType = 'json';
 
 		xhr.upload.onprogress = (event) => {
@@ -383,14 +429,21 @@ export function lookupBarcode(code: string): Promise<BarcodeProduct> {
 
 /* ----------------------------------------------------------------- backup */
 
-/** The download URL of the full JSON dump (SPEC.md sections 7, 9.9). */
-export const EXPORT_URL = '/api/export';
+/**
+ * The download URL of the full JSON dump (SPEC.md sections 7, 9.9). In the
+ * APK it points at the configured server; apk/'s BackupDownloadPlugin catches
+ * that navigation and saves the file via Android's DownloadManager.
+ */
+export function exportUrl(): string {
+	return resolveUrl('/api/export');
+}
 
 /** Replace all data with an uploaded dump (SPEC.md sections 7, 9.9). */
 export async function importBackup(file: File): Promise<ImportResult> {
 	const body = new FormData();
 	body.append('file', file);
-	return request<ImportResult>('/api/import', { method: 'POST', body });
+	// A whole-database import can take a while on the Pi.
+	return request<ImportResult>('/api/import', { method: 'POST', body }, 120_000);
 }
 
 /* ------------------------------------------------------------------- auth */

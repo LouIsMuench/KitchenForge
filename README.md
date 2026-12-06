@@ -48,6 +48,42 @@ ein Login verlangt. In eine lokale `.env` legen, niemals committen:
 KITCHENFORGE_PASSCODE=dein-passcode
 ```
 
+## Android-App (APK)
+
+`apk/` ist eine Capacitor-Hülle mit eingebauter Oberfläche. Beim ersten Start
+fragt die App in den Einstellungen nach der IP des Pi im Heimnetz (z. B.
+`192.168.1.20`, ohne Port gilt 8000) und prüft, ob dort wirklich KitchenForge
+antwortet. Alle Handys arbeiten auf derselben Datenbank auf dem Pi. Offline
+gibt es bisher nur die eingebaute Oberfläche ohne Daten; Offline-Cache und
+Offline-Bearbeiten folgen als nächste Ausbaustufe.
+
+Auf dem PC wird nur Node (>= 24) und Docker Desktop gebraucht, kein Android
+Studio. Die Oberfläche steckt in der APK: Nach Frontend-Änderungen muss die
+APK neu gebaut und installiert werden.
+
+Einmalig den Release-Schlüssel anlegen (liegt danach in
+`~/.kitchenforge-signing`, **doppelt sichern**: ohne ihn installiert Android
+kein Update mehr, nur Deinstallieren hilft):
+
+```bash
+cd apk
+npm install
+npm run apk:keystore
+```
+
+Bauen (baut auch `frontend/build-native`, dafür muss `frontend/` installiert
+sein):
+
+```bash
+cd apk
+npm run apk
+```
+
+Das Ergebnis liegt in `apk/dist/`. Ohne Keystore entsteht eine Debug-APK zum
+Testen. Installieren per `adb install -r apk/dist/<datei>.apk` oder Datei aufs
+Handy kopieren. Vorher committen, denn der `versionCode` ist die Anzahl der
+Git-Commits und muss bei Updates steigen.
+
 ## Entwicklung ohne Docker
 
 Backend (venv auf Python 3.11+; die Entwicklungsmaschine nutzt 3.14, das

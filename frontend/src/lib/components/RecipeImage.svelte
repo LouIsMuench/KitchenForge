@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { ImageOff } from 'lucide-svelte';
+	import { apiUrl } from '$lib/server';
 
 	// SPEC.md section 8: without an image the UI shows a generated SVG tile
 	// with the recipe's initials instead of a broken image.
@@ -27,7 +28,7 @@
 
 {#if imageUrl}
 	<img
-		src={imageUrl}
+		src={apiUrl(imageUrl)}
 		alt={title}
 		loading="lazy"
 		decoding="async"

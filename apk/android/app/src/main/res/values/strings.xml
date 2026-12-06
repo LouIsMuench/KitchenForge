@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">KitchenForge</string>
+    <string name="title_activity_main">KitchenForge</string>
+    <string name="package_name">app.kitchenforge</string>
+    <string name="custom_url_scheme">app.kitchenforge</string>
+</resources>

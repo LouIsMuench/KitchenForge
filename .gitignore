@@ -14,6 +14,7 @@ data/
 # Frontend
 node_modules/
 frontend/build/
+frontend/build-native/
 frontend/.svelte-kit/
 frontend/dev-dist/
 
@@ -27,3 +28,6 @@ frontend/dev-dist/
 .idea/
 .DS_Store
 Thumbs.db
+
+# APK shell (apk/): built APKs
+apk/dist/

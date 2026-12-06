@@ -1,0 +1,3 @@
+# The Gradle wrapper runs inside a Linux container; CRLF would break it.
+apk/android/gradlew text eol=lf
+*.bat text eol=crlf

@@ -188,6 +188,8 @@ export interface CookSessionPatch {
 }
 
 export interface HealthStatus {
+	/** Always "kitchenforge"; lets the APK tell the Pi from another device. */
+	app: string;
 	status: string;
 	version: string;
 	database: string;

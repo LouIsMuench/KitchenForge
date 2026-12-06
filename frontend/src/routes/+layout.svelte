@@ -6,6 +6,7 @@
 	import TimerDock from '$lib/components/TimerDock.svelte';
 	import ToastHost from '$lib/components/ToastHost.svelte';
 	import { fetchAuthStatus } from '$lib/api';
+	import { needsServerSetup } from '$lib/server';
 	import { applyTheme, loadTheme, online } from '$lib/stores/ui';
 	import { initTimerStore } from '$lib/stores/timer';
 	import { WifiOff } from 'lucide-svelte';
@@ -16,6 +17,11 @@
 	// every route redirects to the login screen. With no passcode the check is a
 	// no-op (the API reports `required: false`).
 	onMount(async () => {
+		// The APK cannot do anything before it knows the Pi's address.
+		if (needsServerSetup()) {
+			if (page.url.pathname !== '/einstellungen') await goto('/einstellungen');
+			return;
+		}
 		try {
 			const status = await fetchAuthStatus();
 			if (status.required && !status.authenticated && page.url.pathname !== '/login') {
@@ -31,9 +37,14 @@
 	onMount(() => {
 		const preference = loadTheme();
 		applyTheme(preference);
-		void import('virtual:pwa-register').then(({ registerSW }) => {
-			registerSW({ immediate: true });
-		});
+		// The native build (apk/) ships without the PWA plugin: the APK already
+		// carries every file, and a service worker inside the WebView would only
+		// pin stale bundles. The constant folds away, dropping the import there.
+		if (import.meta.env.MODE !== 'native') {
+			void import('virtual:pwa-register').then(({ registerSW }) => {
+				registerSW({ immediate: true });
+			});
+		}
 	});
 
 	// SPEC.md sections 6.3 and 9.5: the timer store rehydrates persisted timers

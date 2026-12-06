@@ -6,10 +6,14 @@ import { defineConfig } from 'vite';
 // SPEC.md section 9.0: the service worker caches the app shell plus GET API
 // (NetworkFirst) and images (CacheFirst). Offline writes are explicitly out of
 // scope, so the runtime caching rules are read-only.
-export default defineConfig({
+// `vite build --mode native` (npm run build:native) is the bundle for the
+// Android APK (apk/, SPEC.md section 2): same app, but no service worker and
+// no manifest — the APK carries every file itself.
+export default defineConfig(({ mode }) => ({
 	plugins: [
 		tailwindcss(),
 		sveltekit(),
+		mode !== 'native' &&
 		SvelteKitPWA({
 			registerType: 'autoUpdate',
 			// The service worker is registered explicitly from client code
@@ -79,4 +83,4 @@ export default defineConfig({
 			devOptions: { enabled: false }
 		})
 	]
-});
+}));

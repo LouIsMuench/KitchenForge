@@ -17,6 +17,7 @@ import { ChefHat, Info, PackagePlus, Pencil, Plus, Trash2, X } from 'lucide-svel
 import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
 import IngredientPicker from '$lib/components/IngredientPicker.svelte';
 import { ApiError, listIngredients } from '$lib/api';
+import { apiUrl } from '$lib/server';
 import { expiryClass, expiryLevel, formatCountdown, parseIsoDate } from '$lib/mhd';
 import {
 	coverage,
@@ -291,7 +292,7 @@ function levelClass(entry: RecipeCoverage): string {
 					>
 						{#if entry.image_url}
 							<img
-								src={entry.image_url}
+								src={apiUrl(entry.image_url)}
 								alt=""
 								class="h-16 w-16 shrink-0 rounded-lg object-cover"
 								loading="lazy"
