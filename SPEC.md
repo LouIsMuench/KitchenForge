@@ -735,6 +735,12 @@ HTTP, ohne echten Key und ohne Netz.
   `break-words` + `hyphens-auto`, `flex-wrap`, `shrink-0`). Keine neue
   Dependency. DoD: Skript meldet 0 Befunde in der ganzen Matrix,
   Screenshots bei 360 px durchgesehen, alle Checks grün.
+- Phase 10 – Review-Fixes (Plan: `docs/PHASE_10_REVIEW_FIXES.md`, Deutsch
+  und Englisch; unabhängig von Phase 9): fehlende OFF-Nährwerte mit „Bitte
+  prüfen“ markieren statt still 0; Etikett-Antwort nachsichtig lesen
+  (`uncertain: null`, fehlendes `basis`); Galerie beim Etikett-Foto erlauben;
+  OFF-Throttle threadsicher; Online-Treffer in `/zutaten` sichtbar halten;
+  `request()`-Offline-Fallback als reine Funktion testen. DoD siehe Plan.
 
 ## 13. Arbeitsregeln für den Agenten
 
