@@ -752,3 +752,75 @@ class AiModelList(BaseModel):
 class AiTestResult(BaseModel):
     ok: bool
     message: str
+
+
+# ---------------------------------------------------------------- AI import
+
+IMPORT_UNITS = ("g", "ml", "Stück", "EL", "TL", "Prise")
+
+
+class ImportDraftIngredient(BaseModel):
+    """One ingredient line as the model reports it (SPEC.md section 6.8)."""
+
+    name: str = Field(min_length=1)
+    amount: float | None = None
+    unit: str | None = None
+    amount_g_estimate: float | None = None
+    optional: bool = False
+
+    @field_validator("unit", mode="before")
+    @classmethod
+    def _known_unit(cls, value: object) -> object:
+        # TODO(ANNahme): an off-list unit ("Dose", "Tasse") becomes null, so the
+        # gram estimate is used instead of rejecting the whole draft with 502.
+        if isinstance(value, str):
+            for unit in IMPORT_UNITS:
+                if value.strip().lower() == unit.lower():
+                    return unit
+        return None
+
+
+class ImportDraft(BaseModel):
+    """The model's answer, always validated before use (SPEC.md section 6.8)."""
+
+    title: str = ""
+    description: str | None = None
+    servings: int | None = None
+    ingredients: list[ImportDraftIngredient] = []
+    steps: list[str] = []
+    notes: list[str] = []
+
+    @field_validator("title", mode="before")
+    @classmethod
+    def _title(cls, value: object) -> object:
+        return "" if value is None else value  # the user types one in the editor
+
+    @field_validator("servings", mode="before")
+    @classmethod
+    def _servings(cls, value: object) -> object:
+        # SPEC.md section 6.8: below 1 or missing -> 1.
+        if isinstance(value, (int, float)) and not isinstance(value, bool) and value >= 1:
+            return int(value)
+        return 1
+
+
+class ImportIngredientRead(BaseModel):
+    """A draft line after matching against the catalogue and gram conversion."""
+
+    name: str
+    status: str  # "matched" | "uncertain" | "unknown"
+    ingredient: IngredientRead | None
+    amount_g: int | None
+    estimated: bool
+    is_optional: bool
+
+
+class ImportDraftRead(BaseModel):
+    """POST /api/recipe-import: a draft for the editor; nothing is stored."""
+
+    title: str
+    description: str | None
+    servings: int
+    ingredients: list[ImportIngredientRead]
+    steps: list[str]
+    notes: list[str]

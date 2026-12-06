@@ -24,6 +24,7 @@ import type {
 	CookSessionStatus,
 	HealthStatus,
 	ImageUploadResult,
+	ImportDraft,
 	ImportResult,
 	Ingredient,
 	IngredientWrite,
@@ -489,4 +490,15 @@ export function searchAiModels(query: string): Promise<AiModelList> {
 /** The backend waits up to 90 s for the provider, so this one waits longer. */
 export function testAiSettings(): Promise<{ ok: boolean; message: string }> {
 	return request('/api/ai-settings/test', { method: 'POST' }, 100_000);
+}
+
+/**
+ * AI recipe import (SPEC.md section 6.8): images and/or text → editor draft.
+ * Writes nothing. The provider may take up to 90 s, hence the 120 s timeout.
+ */
+export function importRecipeDraft(images: File[], text: string): Promise<ImportDraft> {
+	const body = new FormData();
+	for (const image of images) body.append('images', image);
+	body.append('text', text);
+	return request<ImportDraft>('/api/recipe-import', { method: 'POST', body }, 120_000);
 }

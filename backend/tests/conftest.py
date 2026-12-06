@@ -43,3 +43,27 @@ def session_fixture() -> Iterator[Session]:
     """A session against the same seeded database the client uses."""
     with Session(engine) as session:
         yield session
+
+
+@pytest.fixture
+def calls(monkeypatch: pytest.MonkeyPatch):
+    """Mock the LLM provider: record requests and answer with `calls.reply`.
+
+    `reply` is bytes or an exception; a list is consumed one entry per call.
+    """
+    from app.services import llm
+
+    class Calls(list):
+        reply: object = b"{}"
+
+    recorded = Calls()
+
+    def fake_open(request, timeout):
+        recorded.append(request)
+        reply = recorded.reply.pop(0) if isinstance(recorded.reply, list) else recorded.reply
+        if isinstance(reply, BaseException):
+            raise reply
+        return reply
+
+    monkeypatch.setattr(llm, "_open", fake_open)
+    return recorded

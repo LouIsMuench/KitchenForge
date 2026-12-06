@@ -22,6 +22,7 @@
 	import IngredientModal from '$lib/components/IngredientModal.svelte';
 	import MacroBar from '$lib/components/MacroBar.svelte';
 	import RecipeImage from '$lib/components/RecipeImage.svelte';
+	import RecipeImportCard from '$lib/components/RecipeImportCard.svelte';
 	import TagInput from '$lib/components/TagInput.svelte';
 	import {
 		ApiError,
@@ -34,8 +35,10 @@
 	} from '$lib/api';
 	import { computeMacros, type MacroLine } from '$lib/macros';
 	import { pushToast } from '$lib/stores/ui';
+	import { blocksSave, draftRow, type DraftRowFields } from '$lib/recipeImport';
 	import { firstDuration, findDurations } from '$lib/time';
 	import type {
+		ImportDraft,
 		Ingredient,
 		RecipeDetail,
 		RecipeIngredientWrite,
@@ -50,15 +53,14 @@
 
 	let { recipeId }: Props = $props();
 
-	interface IngredientRow {
+	interface IngredientRow extends DraftRowFields {
 		key: number;
-		ingredient: Ingredient | null;
-		amount_g: number;
 		/** "g" or "piece"; only switchable when the ingredient has a piece weight. */
 		unit: 'g' | 'piece';
 		pieces: number;
-		is_optional: boolean;
 	}
+
+	const NOT_IMPORTED = { mark: null, importName: '', estimated: false, imported: false } as const;
 
 	interface StepRow {
 		key: number;
@@ -94,10 +96,12 @@
 	let removeExistingImage = $state(false);
 
 	let modalRowKey = $state<number | null>(null);
+	/** Model notes from an AI import draft (SPEC.md section 6.8). */
+	let importNotes = $state<string[]>([]);
 	let confirmCancel = $state(false);
 
 	function newRow(): IngredientRow {
-		return { key: nextKey(), ingredient: null, amount_g: 100, unit: 'g', pieces: 1, is_optional: false };
+		return { key: nextKey(), ingredient: null, amount_g: 100, unit: 'g', pieces: 1, is_optional: false, ...NOT_IMPORTED };
 	}
 
 	function newStep(): StepRow {
@@ -134,7 +138,8 @@
 						pieces: line.ingredient.piece_weight_g
 							? round1(line.amount_g / line.ingredient.piece_weight_g)
 							: 1,
-						is_optional: line.is_optional
+						is_optional: line.is_optional,
+						...NOT_IMPORTED
 					}))
 				: [newRow()];
 		steps =
@@ -144,6 +149,31 @@
 						text: step.text,
 						duration_seconds: step.duration_seconds
 					}))
+				: [newStep()];
+	}
+
+	/** Prefill the form from an AI import draft; nothing is saved (SPEC.md 9.3). */
+	function applyDraft(draft: ImportDraft) {
+		title = draft.title;
+		description = draft.description ?? '';
+		servings = draft.servings;
+		importNotes = draft.notes;
+		rows =
+			draft.ingredients.length > 0
+				? draft.ingredients.map((line) => {
+						const fields = draftRow(line);
+						const pieceWeight = fields.ingredient?.piece_weight_g;
+						return {
+							key: nextKey(),
+							unit: 'g' as const,
+							pieces: pieceWeight ? round1(fields.amount_g / pieceWeight) : 1,
+							...fields
+						};
+					})
+				: [newRow()];
+		steps =
+			draft.steps.length > 0
+				? draft.steps.map((text) => ({ key: nextKey(), text, duration_seconds: null }))
 				: [newStep()];
 	}
 
@@ -191,9 +221,11 @@
 
 	/* ------------------------------------------------------------ validation */
 
+	const draftBlocked = $derived(rows.some((row) => blocksSave(row, effectiveAmount(row))));
 	const valid = $derived(
 		title.trim().length > 0 &&
-			rows.some((row) => row.ingredient !== null && effectiveAmount(row) > 0)
+			rows.some((row) => row.ingredient !== null && effectiveAmount(row) > 0) &&
+			!draftBlocked
 	);
 
 	/* -------------------------------------------------------- ingredient rows */
@@ -222,6 +254,7 @@
 				? {
 						...row,
 						ingredient,
+						mark: null,
 						unit: pieceWeight ? row.unit : 'g',
 						pieces: pieceWeight ? round1(row.amount_g / pieceWeight) : 1
 					}
@@ -386,6 +419,21 @@
 			{recipeId === undefined ? 'Neues Rezept' : 'Rezept bearbeiten'}
 		</h1>
 
+		{#if recipeId === undefined}
+			<RecipeImportCard onresult={applyDraft} />
+		{/if}
+
+		{#if importNotes.length > 0}
+			<section class="mb-5 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm dark:border-amber-800 dark:bg-amber-950/40">
+				<h2 class="mb-2 font-semibold">Hinweise des Modells</h2>
+				<ul class="list-disc space-y-1 pl-5">
+					{#each importNotes as note, index (index)}
+						<li>{note}</li>
+					{/each}
+				</ul>
+			</section>
+		{/if}
+
 		<!-- Section: photo (SPEC.md section 9.3). -->
 		<section class="mb-5 rounded-2xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900">
 			<h2 class="mb-3 font-semibold">Foto</h2>
@@ -502,7 +550,33 @@
 			<h2 class="mb-3 font-semibold">Zutaten *</h2>
 			<ul class="space-y-3">
 				{#each rows as row, index (row.key)}
-					<li class="rounded-xl border border-zinc-200 p-3 dark:border-zinc-800">
+					<li
+						class="rounded-xl border p-3 {row.mark === 'unknown'
+							? 'border-2 border-red-500'
+							: row.mark === 'uncertain'
+								? 'border-2 border-yellow-400'
+								: 'border-zinc-200 dark:border-zinc-800'}"
+					>
+						{#if row.mark === 'unknown'}
+							<div class="mb-2 flex flex-wrap items-center gap-2 text-sm">
+								<span class="font-medium text-red-700 dark:text-red-400">Unbekannt: {row.importName}</span>
+								<button
+									type="button"
+									class="min-h-[44px] rounded-lg border border-zinc-300 px-3 py-2 font-medium hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
+									onclick={() => (modalRowKey = row.key)}
+								>
+									Neue Zutat anlegen
+								</button>
+							</div>
+						{:else if row.mark === 'uncertain' && row.ingredient}
+							<button
+								type="button"
+								class="mb-2 min-h-[44px] w-full rounded-lg bg-yellow-100 px-3 py-2 text-left text-sm font-medium text-yellow-900 dark:bg-yellow-900/40 dark:text-yellow-200"
+								onclick={() => (row.mark = null)}
+							>
+								„{row.importName}“ – Meintest du {row.ingredient.name}? Tippen zum Bestätigen
+							</button>
+						{/if}
 						<div class="flex items-start gap-2">
 							<div class="min-w-0 flex-1">
 								<IngredientPicker
@@ -562,9 +636,13 @@
 										min="1"
 										step="1"
 										bind:value={row.amount_g}
+										oninput={() => (row.estimated = false)}
 										class="mt-1 min-h-[44px] w-24 rounded-lg border border-zinc-300 bg-white px-3 py-2 text-base dark:border-zinc-700 dark:bg-zinc-900"
 									/>
 								</label>
+							{/if}
+							{#if row.estimated}
+								<span class="mb-2 rounded-full bg-zinc-200 px-2.5 py-1 text-xs font-medium dark:bg-zinc-700">geschätzt</span>
 							{/if}
 
 							{#if row.ingredient?.piece_weight_g}
@@ -749,6 +827,8 @@
 				<p class="flex-1 text-xs text-zinc-500 dark:text-zinc-400">
 					{#if title.trim().length === 0}
 						Titel fehlt.
+					{:else if draftBlocked}
+						Markierte Zutaten prüfen: bestätigen, zuordnen, Menge ergänzen oder entfernen.
 					{:else}
 						Mindestens eine Zutat mit Menge nötig.
 					{/if}
@@ -779,6 +859,7 @@
 
 <IngredientModal
 	open={modalRowKey !== null}
+	initialName={rows.find((row) => row.key === modalRowKey)?.importName ?? ''}
 	onsaved={onIngredientCreated}
 	onclose={() => (modalRowKey = null)}
 />

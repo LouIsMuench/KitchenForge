@@ -28,10 +28,11 @@ USER_AGENT = "KitchenForge/1.0 (self-hosted, private use)"
 class LlmError(Exception):
     """A provider failure, carrying the HTTP status and German text for the UI."""
 
-    def __init__(self, status_code: int, message: str) -> None:
+    def __init__(self, status_code: int, message: str, upstream: int | None = None) -> None:
         super().__init__(message)
         self.status_code = status_code
         self.message = message
+        self.upstream = upstream  # the provider's HTTP status, if it sent one
 
 
 @dataclass(frozen=True)
@@ -77,7 +78,9 @@ def _call(
             raise LlmError(502, "API-Key ungültig.") from None
         if exc.code == 429:
             raise LlmError(429, "Limit erreicht, später erneut versuchen.") from None
-        raise LlmError(502, f"Anbieter antwortete mit Fehler {exc.code}.") from None
+        raise LlmError(
+            502, f"Anbieter antwortete mit Fehler {exc.code}.", upstream=exc.code
+        ) from None
     except (urllib.error.URLError, TimeoutError, OSError):
         raise LlmError(504, "Anbieter nicht erreichbar.") from None
     try:
@@ -89,14 +92,29 @@ def _call(
     return payload
 
 
-def chat(settings: AiSettings, messages: list[dict], max_tokens: int) -> str:
-    """One chat completion; returns the first choice's text (may be empty)."""
-    payload = _call(
-        settings,
-        "/chat/completions",
-        {"model": settings.model, "messages": messages, "max_tokens": max_tokens},
-        CHAT_TIMEOUT_SECONDS,
-    )
+def chat(
+    settings: AiSettings,
+    messages: list[dict],
+    max_tokens: int,
+    response_format: dict | None = None,
+) -> str:
+    """One chat completion; returns the first choice's text (may be empty).
+
+    With `response_format`, a provider that rejects it (400) gets exactly one
+    retry without it (SPEC.md section 6.8); the prompt asks for JSON anyway.
+    """
+    body = {"model": settings.model, "messages": messages, "max_tokens": max_tokens}
+    try:
+        payload = _call(
+            settings,
+            "/chat/completions",
+            body | ({"response_format": response_format} if response_format else {}),
+            CHAT_TIMEOUT_SECONDS,
+        )
+    except LlmError as exc:
+        if not response_format or exc.upstream != 400:
+            raise
+        payload = _call(settings, "/chat/completions", body, CHAT_TIMEOUT_SECONDS)
     try:
         content = payload["choices"][0]["message"].get("content")
     except (KeyError, IndexError, TypeError, AttributeError):

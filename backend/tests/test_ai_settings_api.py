@@ -40,25 +40,6 @@ def _clean_keystore():
     llm.reset_models_cache()
 
 
-@pytest.fixture
-def calls(monkeypatch: pytest.MonkeyPatch):
-    """Record outgoing requests; tests set `calls.reply` to bytes or an exception."""
-
-    class Calls(list):
-        reply: object = b"{}"
-
-    recorded = Calls()
-
-    def fake_open(request, timeout):
-        recorded.append(request)
-        if isinstance(recorded.reply, BaseException):
-            raise recorded.reply
-        return recorded.reply
-
-    monkeypatch.setattr(llm, "_open", fake_open)
-    return recorded
-
-
 def _http_error(code: int) -> urllib.error.HTTPError:
     return urllib.error.HTTPError("https://x", code, "err", {}, io.BytesIO(b"leak " + KEY.encode()))
 

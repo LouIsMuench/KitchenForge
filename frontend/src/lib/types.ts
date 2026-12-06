@@ -365,3 +365,26 @@ export interface AiModelList {
 	models: AiModel[];
 	hint: string | null;
 }
+
+/* AI recipe import (SPEC.md section 6.8, phase 7) */
+
+export type ImportStatus = 'matched' | 'uncertain' | 'unknown';
+
+export interface ImportIngredient {
+	name: string;
+	status: ImportStatus;
+	ingredient: Ingredient | null;
+	amount_g: number | null;
+	estimated: boolean;
+	is_optional: boolean;
+}
+
+/** A draft for the editor; nothing is stored until "Speichern". */
+export interface ImportDraft {
+	title: string;
+	description: string | null;
+	servings: number;
+	ingredients: ImportIngredient[];
+	steps: string[];
+	notes: string[];
+}

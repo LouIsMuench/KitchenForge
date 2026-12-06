@@ -6,7 +6,7 @@ inventory, and pantry matching. Single household, single tenant.
 
 ## Project
 
-- **Status: Phase 6 (KI-Einstellungen) complete.** Phase 1 (recipe core: data
+- **Status: Phase 7 (KI-Bild-/Text-Import) complete.** Phase 1 (recipe core: data
   model, seed, ingredient management, recipe editor, overview/detail, auto
   taxonomy, scaling), phase 2 (regex time detection, timer chips, global timer
   dock, sleep resilience, sound + vibration), phase 3 (cook sessions with
@@ -16,11 +16,10 @@ inventory, and pantry matching. Single household, single tenant.
   phase 5 (pantry CRUD, coverage matcher, Open Food Facts lookup with a 90 day
   cache, native barcode scanner, JSON backup export/import, optional passcode)
   and phase 6 (AI settings: keystore file, model search, connection test)
-  exist and are tested. Phases 0–6 of SPEC.md section 12 are done.
-  **Planned, not built:** phases 7–8 (AI recipe import, SPEC §6.8):
-  image/text import into an editor draft, video import (phase 8 only after
-  explicit go-ahead). Ordering vs. APK stage B is the
-  user's call. Note `/api/import` is the *backup* restore; the AI import is
+  and phase 7 (image/text import into an editor draft) exist and are tested.
+  Phases 0–7 of SPEC.md section 12 are done.
+  **Planned, not built:** phase 8 (video import, SPEC §6.8) — only after the
+  user's explicit go-ahead. Ordering vs. APK stage B is the user's call. Note `/api/import` is the *backup* restore; the AI import is
   `/api/recipe-import`.
 - `SPEC.md` is the **single source of truth** ("verbindlich"). Build nothing
   that is not in it. On ambiguity: assume, mark the code `// TODO(ANNahme): …`
@@ -172,7 +171,23 @@ Layout fixed by SPEC §3. What exists today:
   means the passcode), `routers/ai_settings.py` (key write-only, `key_hint` =
   last 4; every PUT field optional and the key checked in the router so a 422
   never echoes it), `components/AiSettingsSection.svelte` in `/einstellungen`.
-  Phase 7 still has to add images + `json_schema` with the 400 retry to `llm.chat`.
+- **Phase 7 added:** `llm.chat(..., response_format=)` retries exactly once
+  without it when the provider answers 400 (`LlmError.upstream` carries the
+  provider status). `services/recipe_import.py` holds the hand-written
+  `json_schema` (not Pydantic's — strict providers reject it), the prompt, and
+  the pure `match_ingredient` (exact → difflib 0.75 on lowercased names) and
+  `to_grams`; `schemas.ImportDraft` coerces (servings → ≥ 1, off-list unit →
+  null) instead of rejecting. `routers/recipe_import.py` (`POST
+  /api/recipe-import`, multipart field `images`, writes nothing) runs Pillow and
+  the urllib call in `run_in_threadpool` so a 90 s LLM call never blocks the
+  event loop. The `calls` LLM mock fixture now lives in `conftest.py` (a list
+  reply is consumed per call). Frontend: `components/RecipeImportCard.svelte`
+  (card + modal, only on `/rezepte/neu`), `lib/recipeImport.ts` (pure
+  `draftRow`/`blocksSave`, tested) and draft markers in `RecipeEditor` —
+  `uncertain` pre-selects the suggestion but, like `unknown` and any imported
+  row without a positive amount, blocks saving until resolved (the editor silently
+  drops ingredient-less rows on save, so an import row must never reach it
+  unresolved).
 
 ## Conventions
 
