@@ -10,7 +10,7 @@ from fastapi import APIRouter, File, HTTPException, UploadFile
 from starlette.concurrency import run_in_threadpool
 
 from app.routers.recipe_import import _configured, _unprocessable, _webp
-from app.schemas import LabelReading
+from app.schemas import LabelReading, ModelAnswer
 from app.services import label_import, llm
 
 router = APIRouter(prefix="/api/label-import", tags=["label-import"])
@@ -31,3 +31,12 @@ async def read_label(
     except llm.LlmError as exc:
         raise HTTPException(exc.status_code, exc.message) from None
 
+
+
+@router.post("/answer", response_model=LabelReading)
+def parse_label_answer(payload: ModelAnswer) -> LabelReading:
+    """The APK called the model itself; parse and check its answer here."""
+    try:
+        return label_import.parse_label(payload.answer)
+    except llm.LlmError as exc:
+        raise HTTPException(exc.status_code, exc.message) from None

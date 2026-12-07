@@ -2,6 +2,10 @@
 	/**
 	 * SPEC.md section 9.9, "KI-Import" block (phase 6): provider address, the
 	 * write-only API key, model search with free input, test and remove.
+	 *
+	 * `device` (APK only): the same form for the phone's own settings
+	 * (lib/deviceAi.ts) – the key stays on the phone. Without it in the APK the
+	 * block only serves the video import, which still runs on the Pi.
 	 */
 
 	import { onMount } from 'svelte';
@@ -10,14 +14,49 @@
 	import {
 		ApiError,
 		deleteAiSettings,
-		getAiSettings,
+		getPiAiSettings,
 		saveAiSettings,
 		searchAiModels,
 		testAiSettings
 	} from '$lib/api';
 	import { pushToast } from '$lib/stores/ui';
-	import type { AiModel, AiSettings } from '$lib/types';
+	import type { AiModel, AiSettings, AiSettingsWrite } from '$lib/types';
 	import { isNativeApp, needsServerSetup } from '$lib/server';
+	import {
+		DeviceAiError,
+		deleteDeviceAiSettings,
+		getDeviceAiSettings,
+		listDeviceModels,
+		saveDeviceAiSettings,
+		testDeviceAi
+	} from '$lib/deviceAi';
+
+	let { device = false }: { device?: boolean } = $props();
+	const native = isNativeApp();
+	const id = $derived(device ? 'dev-ai' : 'ai');
+
+	const NO_TRANSCRIBE = {
+		transcribe_base_url: '',
+		transcribe_model: '',
+		transcribe_key_set: false,
+		transcribe_key_hint: null
+	};
+	// Phone or Pi: the same five operations.
+	const ops = $derived(device
+		? {
+				get: async (): Promise<AiSettings> => ({ ...NO_TRANSCRIBE, ...(await getDeviceAiSettings()) }),
+				save: async (w: AiSettingsWrite): Promise<AiSettings> => ({ ...NO_TRANSCRIBE, ...(await saveDeviceAiSettings(w)) }),
+				search: listDeviceModels,
+				test: testDeviceAi,
+				remove: deleteDeviceAiSettings
+			}
+		: {
+				get: getPiAiSettings,
+				save: saveAiSettings,
+				search: searchAiModels,
+				test: testAiSettings,
+				remove: deleteAiSettings
+			});
 
 	const PRESETS = [
 		{ label: 'OpenRouter', url: 'https://openrouter.ai/api/v1' },
@@ -43,9 +82,9 @@
 	let searchTimer: ReturnType<typeof setTimeout> | undefined;
 
 	onMount(async () => {
-		if (needsServerSetup()) return;
+		if (needsServerSetup() && !device) return;
 		try {
-			apply(await getAiSettings());
+			apply(await ops.get());
 		} catch {
 			// The rest of the page already reports offline / errors.
 		}
@@ -62,7 +101,7 @@
 	}
 
 	function errorText(error: unknown, fallback: string): string {
-		return error instanceof ApiError ? error.message : fallback;
+		return error instanceof ApiError || error instanceof DeviceAiError ? error.message : fallback;
 	}
 
 	function onModelInput() {
@@ -73,7 +112,7 @@
 
 	async function search() {
 		try {
-			const result = await searchAiModels(model);
+			const result = await ops.search(model);
 			models = result.models.slice(0, MAX_RESULTS);
 			modelHint = result.hint;
 		} catch (error) {
@@ -93,7 +132,7 @@
 		testResult = null;
 		try {
 			apply(
-				await saveAiSettings({
+				await ops.save({
 					base_url: baseUrl,
 					model,
 					api_key: apiKey || undefined,
@@ -113,7 +152,7 @@
 	async function test() {
 		busy = 'test';
 		try {
-			testResult = await testAiSettings();
+			testResult = await ops.test();
 		} catch (error) {
 			testResult = { ok: false, message: errorText(error, 'Test fehlgeschlagen.') };
 		} finally {
@@ -124,8 +163,8 @@
 	async function remove() {
 		busy = 'delete';
 		try {
-			await deleteAiSettings();
-			apply(await getAiSettings());
+			await ops.remove();
+			apply(await ops.get());
 			testResult = null;
 			confirmRemove = false;
 			pushToast('KI-Import entfernt.', 'success');
@@ -145,15 +184,22 @@
 <section class="mb-4 rounded-2xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900">
 	<h2 class="mb-1 flex items-center gap-2 font-semibold">
 		<Sparkles size={18} aria-hidden="true" />
-		KI-Import
+		{device ? 'KI auf diesem Handy' : native ? 'Video-Import (über den Pi)' : 'KI-Import'}
 	</h2>
 	<p class="mb-3 text-sm text-zinc-500 dark:text-zinc-400">
-		Optional. Rezepte aus Bildern oder Text werden an diesen Anbieter geschickt.
+		{#if device}
+			Etikett-Foto und Rezept-Import aus Bildern oder Text gehen direkt vom Handy an diesen Anbieter.
+			Der Key bleibt verschlüsselt auf dem Handy.
+		{:else if native}
+			Nur nötig für den Video-Import: Den verarbeitet der Pi, er braucht dafür einen eigenen Key.
+		{:else}
+			Optional. Rezepte aus Bildern oder Text werden an diesen Anbieter geschickt.
+		{/if}
 	</p>
 
 	<form class="space-y-3" onsubmit={save}>
 		<div>
-			<label for="ai-base-url" class="mb-1 block text-sm font-medium">API-Adresse</label>
+			<label for="{id}-base-url" class="mb-1 block text-sm font-medium">API-Adresse</label>
 			<div class="mb-2 grid grid-cols-3 gap-2">
 				{#each PRESETS as preset (preset.label)}
 					<button
@@ -169,7 +215,7 @@
 				{/each}
 			</div>
 			<input
-				id="ai-base-url"
+				id="{id}-base-url"
 				type="url"
 				inputmode="url"
 				autocomplete="off"
@@ -182,9 +228,9 @@
 		</div>
 
 		<div>
-			<label for="ai-key" class="mb-1 block text-sm font-medium">API-Key</label>
+			<label for="{id}-key" class="mb-1 block text-sm font-medium">API-Key</label>
 			<input
-				id="ai-key"
+				id="{id}-key"
 				type="password"
 				autocomplete="new-password"
 				spellcheck="false"
@@ -197,7 +243,7 @@
 					gespeichert{stored.key_hint ? ` …${stored.key_hint}` : ''}
 				</p>
 			{/if}
-			{#if isNativeApp()}
+			{#if native && !device}
 				<p class="mt-1 text-xs text-amber-700 dark:text-amber-400">
 					Der Key wird im Heimnetz unverschlüsselt (HTTP) zum Pi übertragen.
 				</p>
@@ -205,9 +251,9 @@
 		</div>
 
 		<div class="relative">
-			<label for="ai-model" class="mb-1 block text-sm font-medium">Modell</label>
+			<label for="{id}-model" class="mb-1 block text-sm font-medium">Modell</label>
 			<input
-				id="ai-model"
+				id="{id}-model"
 				type="text"
 				autocomplete="off"
 				autocapitalize="off"
@@ -256,6 +302,7 @@
 			{/if}
 		</div>
 
+		{#if !device}
 		<fieldset class="space-y-3 rounded-lg border border-zinc-200 p-3 dark:border-zinc-800">
 			<legend class="px-1 text-sm font-medium">Transkription (für Video-Import, optional)</legend>
 			<p class="text-xs text-zinc-500 dark:text-zinc-400">
@@ -263,9 +310,9 @@
 				<code>openai/whisper-1</code>. Ohne Eintrag wertet der Import nur Bild und Text aus.
 			</p>
 			<div>
-				<label for="ai-t-url" class="mb-1 block text-sm font-medium">API-Adresse</label>
+				<label for="{id}-t-url" class="mb-1 block text-sm font-medium">API-Adresse</label>
 				<input
-					id="ai-t-url"
+					id="{id}-t-url"
 					type="url"
 					inputmode="url"
 					autocomplete="off"
@@ -277,9 +324,9 @@
 				/>
 			</div>
 			<div>
-				<label for="ai-t-key" class="mb-1 block text-sm font-medium">API-Key</label>
+				<label for="{id}-t-key" class="mb-1 block text-sm font-medium">API-Key</label>
 				<input
-					id="ai-t-key"
+					id="{id}-t-key"
 					type="password"
 					autocomplete="new-password"
 					spellcheck="false"
@@ -294,9 +341,9 @@
 				{/if}
 			</div>
 			<div>
-				<label for="ai-t-model" class="mb-1 block text-sm font-medium">Modell</label>
+				<label for="{id}-t-model" class="mb-1 block text-sm font-medium">Modell</label>
 				<input
-					id="ai-t-model"
+					id="{id}-t-model"
 					type="text"
 					autocomplete="off"
 					autocapitalize="off"
@@ -307,6 +354,7 @@
 				/>
 			</div>
 		</fieldset>
+		{/if}
 
 		<div class="grid grid-cols-2 gap-2">
 			<button
@@ -342,7 +390,7 @@
 				disabled={busy !== null}
 				onclick={() => (confirmRemove = true)}
 			>
-				KI-Import entfernen
+				{device ? 'Vom Handy entfernen' : 'KI-Import entfernen'}
 			</button>
 		{/if}
 	</form>
@@ -351,7 +399,9 @@
 <ConfirmDialog
 	open={confirmRemove}
 	title="KI-Import entfernen?"
-	message="Adressen, Modelle und API-Keys (auch der Transkription) werden vom Server gelöscht."
+	message={device
+		? 'Adresse, Modell und API-Key werden von diesem Handy gelöscht.'
+		: 'Adressen, Modelle und API-Keys (auch der Transkription) werden vom Server gelöscht.'}
 	confirmLabel="Entfernen"
 	danger={true}
 	busy={busy === 'delete'}

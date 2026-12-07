@@ -6,7 +6,7 @@ inventory, and pantry matching. Single household, single tenant.
 
 ## Project
 
-- **Status: Phase 10 (review fixes) implemented; phone check (PWA + APK) open** (phase 9 UI checkup still open), plus the APK read-only
+- **Status: Phase 10 (review fixes) implemented; phone check (PWA + APK) open** (phase 9 UI checkup done in the browser, phone check open), plus the APK read-only
   offline cache and the OFF food search + label photo (see Architecture). Phase 1 (recipe core: data
   model, seed, ingredient management, recipe editor, overview/detail, auto
   taxonomy, scaling), phase 2 (regex time detection, timer chips, global timer
@@ -248,6 +248,25 @@ Layout fixed by SPEC §3. What exists today:
   scanner (no camera permission; needs Play Services) instead of
   `BarcodeDetector`, which a WebView lacks. Deviation from SPEC §2 ("native
   BarcodeDetector") for the APK only; the browser path is unchanged.
+- **OFF search moved to the client (by user request, copied from openMacro):**
+  `foodSearch.searchOff` calls `world.openfoodfacts.org/cgi/search.pl`
+  directly from the device (CORS, `search_simple=1`, no `cc`/`lc`, 8 s
+  timeout; 503/429/time-out/TypeError → `OffBusyError`, retried by
+  `withRetry`). Backend `/api/food-search` + `off.search()` are now unused.
+  The recipe editor's `IngredientPicker` (`onproduct`) shows the OFF block
+  instead of "+ Neue Zutat anlegen"; a complete hit is created on tap, one
+  with a missing nutrient opens the form flagged. `/vorrat` keeps `oncreate`.
+- **APK calls the AI itself (SPEC §6.8 "KI vom Handy aus"):** `lib/deviceAi.ts`
+  keeps base URL + model in localStorage and the key in `SecureKeyPlugin`
+  (apk/, Android Keystore AES-GCM; @aparajita/capacitor-secure-storage has no
+  Capacitor 9 release). `api.ts` branches `readLabel`/`importRecipeDraft`/
+  `getAiSettings` on `isNativeApp()`: prompt from `/api/ai-settings/prompts`,
+  model call from the phone (`deviceChat`, `redirect: 'error'`, 400 → retry
+  without `response_format`), answer to `/api/{label,recipe}-import/answer`
+  for parsing/matching. A 404 there means an outdated Pi. Provider calls do
+  **not** go through `request()` (a slow model must not flip `online`).
+  `AiSettingsSection device` is the phone block; the plain section in the APK
+  only serves the video import (Pi, `getPiAiSettings`). Not run on a phone.
 
 ## Conventions
 
@@ -276,6 +295,18 @@ Layout fixed by SPEC §3. What exists today:
 - **Sticky action bars** use the `bottom-above-nav` utility (`app.css`) plus a
   solid `bg-zinc-50/95 dark:bg-zinc-950/95` strip and `md:bottom-0`; hand-picked
   `bottom-16`/`bottom-20` offsets left gaps over the bottom nav.
+- **Long words wrap globally** (`overflow-wrap: anywhere` on `body`, phase 9).
+  That also lets flex items squeeze *numbers*: give big figures
+  `whitespace-nowrap` (see `MacroBar`). Inputs next to buttons in a flex row
+  need `min-w-0`, the button `shrink-0`.
+- **Top safe area:** the layout pads by `env(safe-area-inset-top)` and draws an
+  opaque strip there (APK is edge-to-edge); sticky top bars use
+  `top-[env(safe-area-inset-top)]`, full-screen overlays pad top and bottom.
+- **UI check (phase 9):** start the "ui-check" preview (scratch DB), seed it
+  with `node scripts/ui-stress-data.mjs http://127.0.0.1:8765`, copy
+  `scripts/ui-check.js` into `build/`, then eval it in each route via iframes
+  (360/375/412 × light/dark × 100/130 %). It finds overflow, clipping, spills,
+  overlaps and small tap targets, not ugly-but-fitting layouts: still look.
 - **PWA:** `injectRegister` is disabled and the service worker is registered
   explicitly in `+layout.svelte` via `virtual:pwa-register`, and the manifest is
   linked explicitly in `app.html`. `adapter-static` rewrites `index.html` after

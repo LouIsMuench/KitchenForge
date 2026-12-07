@@ -1,6 +1,15 @@
 # Phase 9 – UI-Check / UI checkup
 
-Status: geplant, noch nicht begonnen. / Planned, not started.
+Status: umgesetzt am 07.12.2026, Handy-Test offen. / Done 2026-12-07, phone check open.
+
+Ergebnis / Result: `frontend/scripts/ui-check.js` meldet über 10 Routen ×
+360/375/412 px × hell/dunkel × 100/130 % Schrift keine Befunde mehr.
+Behoben: globaler Umbruch langer Wörter (`overflow-wrap: anywhere` am
+`body`), Zahlen in der Makro-Leiste `whitespace-nowrap`, Tag-Eingabe
+(`min-w-0` + `shrink-0`), Zutatenzeile im Editor neu (Suche volle Breite,
+Pfeile/Löschen hinter „optional“), Dauer-Zeile der Schritte `flex-wrap`,
+Statusleiste der APK (`env(safe-area-inset-top)` im Layout, in der
+Makro-Leiste und im Scanner).
 Verbindlich ist der Eintrag in SPEC.md §12; diese Datei ist der Arbeitsplan.
 SPEC.md §12 is binding; this file is the working plan.
 

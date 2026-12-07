@@ -355,6 +355,21 @@ Pfad (Abschnitt 6.1, Backend bleibt Autorität für Makros).
   (lokale Modelle im Heimnetz); kein Pfad nach `/v1` nötig, abschließender `/`
   wird entfernt.
 
+**KI vom Handy aus (Android-App, Ergänzung, vom Nutzer beschlossen 07.12.2026)**
+- In der Android-App ruft das **Handy** den Anbieter für Etikett-Foto (6.7)
+  und Rezept-Import aus Bildern/Text auf, wie in openMacro. Der Key liegt
+  verschlüsselt im Android Keystore des Handys (`SecureKeyPlugin`, AES-GCM)
+  und geht nie zum Pi; Adresse und Modell liegen im localStorage der App.
+- Prompts, Schemas, Auswertung und Zutaten-Abgleich bleiben auf dem Pi:
+  `GET /ai-settings/prompts`, `POST /label-import/answer` und
+  `POST /recipe-import/answer` (Body `{"answer": "<Modelltext>"}`, gleiche
+  Antworten und Fehler wie die bisherigen Endpunkte, ohne Modellaufruf).
+- Gleiche Regeln wie auf dem Pi: https bzw. http nur zu privaten Adressen,
+  keine Weiterleitungen, neue Adresse nur mit neuem Key, Bilder vorher auf
+  ≤ 1568 px verkleinert (JPEG), max. 6 Bilder / 20 000 Zeichen.
+- Video-Import (Phase 8) läuft weiter auf dem Pi (`ffmpeg`) und braucht dort
+  einen eigenen Key. Im Browser bleibt alles beim Pi-Keystore oben.
+
 **LLM-Client (`services/llm.py`)**
 - `POST {base_url}/chat/completions`, Header `Authorization: Bearer {key}`,
   Timeout 90 s. Bilder als `image_url` mit `data:image/webp;base64,…`, vorher

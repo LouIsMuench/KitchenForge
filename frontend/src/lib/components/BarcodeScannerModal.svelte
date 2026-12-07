@@ -208,7 +208,7 @@
 
 {#if open}
 	<div
-		class="fixed inset-0 z-70 flex flex-col bg-black text-white"
+		class="fixed inset-0 z-70 flex flex-col bg-black pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] text-white"
 		role="dialog"
 		aria-modal="true"
 		aria-label="Barcode scannen"

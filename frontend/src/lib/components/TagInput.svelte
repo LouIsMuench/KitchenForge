@@ -95,11 +95,11 @@
 				onblur={() => setTimeout(() => (focused = false), 150)}
 				placeholder="Tag eingeben und Enter drücken"
 				aria-label="Tag hinzufügen"
-				class="min-h-[44px] flex-1 rounded-lg border border-zinc-200 bg-transparent px-3 py-2 text-base dark:border-zinc-700"
+				class="min-h-[44px] min-w-0 flex-1 rounded-lg border border-zinc-200 bg-transparent px-3 py-2 text-base dark:border-zinc-700"
 			/>
 			<button
 				type="button"
-				class="flex min-h-[44px] items-center gap-1 rounded-lg border border-zinc-300 px-3 py-2 text-sm font-medium hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
+				class="flex min-h-[44px] shrink-0 items-center gap-1 rounded-lg border border-zinc-300 px-3 py-2 text-sm font-medium hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
 				onclick={() => add(draft)}
 			>
 				<Plus size={16} aria-hidden="true" />

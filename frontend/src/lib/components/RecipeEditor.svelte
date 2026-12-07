@@ -26,6 +26,7 @@
 	import TagInput from '$lib/components/TagInput.svelte';
 	import {
 		ApiError,
+		createIngredient,
 		createRecipe,
 		deleteRecipeImage,
 		getRecipe,
@@ -33,13 +34,17 @@
 		updateRecipe,
 		uploadRecipeImageWithProgress
 	} from '$lib/api';
+	import { productDraft } from '$lib/foodSearch';
 	import { computeMacros, type MacroLine } from '$lib/macros';
 	import { pushToast } from '$lib/stores/ui';
 	import { blocksSave, draftRow, type DraftRowFields } from '$lib/recipeImport';
 	import { firstDuration, findDurations } from '$lib/time';
 	import type {
+		BarcodeProduct,
 		ImportDraft,
 		Ingredient,
+		IngredientWrite,
+		LabelField,
 		RecipeDetail,
 		RecipeIngredientWrite,
 		RecipeStepWrite,
@@ -98,6 +103,9 @@
 	let modalRowKey = $state<number | null>(null);
 	/** Text typed into the row's picker, the new ingredient's starting name. */
 	let modalName = $state('');
+	/** An Open Food Facts hit with gaps: the form opens pre-filled and flagged. */
+	let modalInitial = $state<Partial<IngredientWrite> | null>(null);
+	let modalFlags = $state<LabelField[]>([]);
 	/** Model notes from an AI import draft (SPEC.md section 6.8). */
 	let importNotes = $state<string[]>([]);
 	let confirmCancel = $state(false);
@@ -276,6 +284,45 @@
 			}
 			return row;
 		});
+	}
+
+	/**
+	 * An Open Food Facts hit becomes an ingredient right away. Only one with a
+	 * missing nutrient (or a failed save) opens the form, so 0 is never saved silently.
+	 */
+	async function addProduct(key: number, product: BarcodeProduct) {
+		const { values, missing } = productDraft(product);
+		const name = values.name ?? product.product_name;
+		const same = catalog.find((item) => item.name.toLowerCase() === name.toLowerCase());
+		if (same) return selectIngredient(key, same);
+		if (missing.length === 0) {
+			try {
+				const created = await createIngredient({
+					name,
+					kcal_per_100g: 0,
+					protein_per_100g: 0,
+					carbs_per_100g: 0,
+					fat_per_100g: 0,
+					piece_weight_g: null,
+					shelf_life_fridge_days: null,
+					shelf_life_freezer_months: null,
+					freezer_suitability: null,
+					is_staple: false,
+					is_carb_base: false,
+					barcode: null,
+					...values
+				});
+				catalog = [...catalog, created].sort((a, b) => a.name.localeCompare(b.name, 'de'));
+				selectIngredient(key, created);
+				pushToast(`Zutat „${created.name}“ angelegt.`, 'success');
+				return;
+			} catch {
+				// e.g. offline: fall through to the form, which shows the error on save
+			}
+		}
+		modalInitial = values;
+		modalFlags = missing;
+		modalRowKey = key;
 	}
 
 	function onIngredientCreated(ingredient: Ingredient) {
@@ -579,47 +626,12 @@
 								„{row.importName}“ – Meintest du {row.ingredient.name}? Tippen zum Bestätigen
 							</button>
 						{/if}
-						<div class="flex items-start gap-2">
-							<div class="min-w-0 flex-1">
-								<IngredientPicker
-									ingredients={catalog}
-									selected={row.ingredient}
-									onselect={(ingredient) => selectIngredient(row.key, ingredient)}
-									oncreate={(typed) => {
-										modalName = typed;
-										modalRowKey = row.key;
-									}}
-								/>
-							</div>
-							<div class="flex shrink-0 flex-col">
-								<button
-									type="button"
-									class="flex size-11 items-center justify-center rounded-lg hover:bg-zinc-100 disabled:opacity-30 dark:hover:bg-zinc-800"
-									aria-label="Zutat nach oben"
-									disabled={index === 0}
-									onclick={() => moveRow(index, -1)}
-								>
-									<ChevronUp size={16} aria-hidden="true" />
-								</button>
-								<button
-									type="button"
-									class="flex size-11 items-center justify-center rounded-lg hover:bg-zinc-100 disabled:opacity-30 dark:hover:bg-zinc-800"
-									aria-label="Zutat nach unten"
-									disabled={index === rows.length - 1}
-									onclick={() => moveRow(index, 1)}
-								>
-									<ChevronDown size={16} aria-hidden="true" />
-								</button>
-							</div>
-							<button
-								type="button"
-								class="flex size-11 shrink-0 items-center justify-center rounded-lg text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40"
-								aria-label="Zutat entfernen"
-								onclick={() => removeRow(row.key)}
-							>
-								<Trash2 size={16} aria-hidden="true" />
-							</button>
-						</div>
+						<IngredientPicker
+							ingredients={catalog}
+							selected={row.ingredient}
+							onselect={(ingredient) => selectIngredient(row.key, ingredient)}
+							onproduct={(product) => addProduct(row.key, product)}
+						/>
 
 						<div class="mt-3 flex flex-wrap items-end gap-3">
 							{#if row.unit === 'piece' && row.ingredient?.piece_weight_g}
@@ -692,10 +704,38 @@
 										);
 									}}
 								/>
-								(optional)
+								optional
 							</label>
-						</div>
-					</li>
+								<div class="flex shrink-0">
+									<button
+										type="button"
+										class="flex size-11 items-center justify-center rounded-lg hover:bg-zinc-100 disabled:opacity-30 dark:hover:bg-zinc-800"
+										aria-label="Zutat nach oben"
+										disabled={index === 0}
+										onclick={() => moveRow(index, -1)}
+									>
+										<ChevronUp size={16} aria-hidden="true" />
+									</button>
+									<button
+										type="button"
+										class="flex size-11 items-center justify-center rounded-lg hover:bg-zinc-100 disabled:opacity-30 dark:hover:bg-zinc-800"
+										aria-label="Zutat nach unten"
+										disabled={index === rows.length - 1}
+										onclick={() => moveRow(index, 1)}
+									>
+										<ChevronDown size={16} aria-hidden="true" />
+									</button>
+									<button
+										type="button"
+										class="flex size-11 shrink-0 items-center justify-center rounded-lg text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40"
+										aria-label="Zutat entfernen"
+										onclick={() => removeRow(row.key)}
+									>
+										<Trash2 size={16} aria-hidden="true" />
+									</button>
+								</div>
+							</div>
+						</li>
 				{/each}
 			</ul>
 			<button
@@ -767,7 +807,7 @@
 							</ul>
 						{/if}
 
-						<label class="mt-2 ml-9 flex items-center gap-2 text-xs font-medium text-zinc-500 dark:text-zinc-400">
+						<label class="mt-2 ml-9 flex flex-wrap items-center gap-2 text-xs font-medium text-zinc-500 dark:text-zinc-400">
 							Dauer (Minuten, optional)
 							<input
 								type="number"
@@ -865,6 +905,8 @@
 <IngredientModal
 	open={modalRowKey !== null}
 	initialName={rows.find((row) => row.key === modalRowKey)?.importName || modalName}
+	initial={modalInitial}
+	initialFlags={modalFlags}
 	ingredients={catalog}
 	onexisting={(ingredient) => {
 		if (modalRowKey !== null) selectIngredient(modalRowKey, ingredient);
@@ -874,6 +916,8 @@
 	onclose={() => {
 		modalRowKey = null;
 		modalName = '';
+		modalInitial = null;
+		modalFlags = [];
 	}}
 />
 

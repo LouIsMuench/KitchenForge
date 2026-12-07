@@ -22,7 +22,6 @@ import type {
 	CookSession,
 	CookSessionPatch,
 	CookSessionStatus,
-	FoodSearchResult,
 	HealthStatus,
 	ImageUploadResult,
 	ImportDraft,
@@ -41,6 +40,12 @@ import type {
 	Tag
 } from './types';
 import { fetchOrCached, isCacheable, writeCache } from './offlineCache';
+import {
+	DeviceAiError,
+	deviceChat,
+	getDeviceAiSettings,
+	toJpegDataUrl
+} from './deviceAi';
 import { apiUrl, isNativeApp, needsServerSetup } from './server';
 import { online } from './stores/ui';
 
@@ -446,17 +451,16 @@ export function lookupBarcode(code: string): Promise<BarcodeProduct> {
 	return request<BarcodeProduct>(`/api/barcode/${encodeURIComponent(code)}`);
 }
 
-/**
- * One page of the Open Food Facts search (SPEC.md section 6.7). The backend
- * tries once (8 s plus its 1 s throttle); a busy OFF is a 503 the caller retries.
- */
-export function searchFoodProducts(query: string, page = 1): Promise<FoodSearchResult> {
-	const params = new URLSearchParams({ q: query, page: String(page) });
-	return request<FoodSearchResult>(`/api/food-search?${params}`, undefined, 15_000);
-}
-
 /** Read nutrition values from a label photo (table first, optional front). */
 export function readLabel(photos: Blob[]): Promise<LabelReading> {
+	if (isNativeApp()) {
+		// Same framing text as services/label_import.read_label.
+		const text =
+			photos.length > 1
+				? 'Foto 1 zeigt die Nährwerttabelle, Foto 2 die Vorderseite. Lies das Etikett.'
+				: 'Das Foto zeigt die Nährwerttabelle. Lies das Etikett.';
+		return askOnDevice('label', [{ type: 'text', text }], photos, '/api/label-import/answer');
+	}
 	const body = new FormData();
 	photos.forEach((photo, index) => body.append('images', photo, `label-${index}.jpg`));
 	// The model may take up to 90 s; longer here, or the banner would say offline.
@@ -501,8 +505,73 @@ export function logout(): Promise<AuthStatus> {
 
 /* ------------------------------------------------------- AI import settings */
 
-export function getAiSettings(): Promise<AiSettings> {
+/** The Pi's own settings (browser AI, and the video import in the APK). */
+export function getPiAiSettings(): Promise<AiSettings> {
 	return request<AiSettings>('/api/ai-settings');
+}
+
+/**
+ * The settings that gate the AI features. In the APK the phone calls the
+ * model itself (lib/deviceAi.ts), so the key comes from the phone; only the
+ * transcription fields (video import, on the Pi) come from the Pi.
+ */
+export async function getAiSettings(): Promise<AiSettings> {
+	if (!isNativeApp()) return getPiAiSettings();
+	return viaDevice(async () => {
+		const device = await getDeviceAiSettings();
+		const pi = await getPiAiSettings().catch(() => null);
+		return {
+			transcribe_base_url: pi?.transcribe_base_url ?? '',
+			transcribe_model: pi?.transcribe_model ?? '',
+			transcribe_key_set: pi?.transcribe_key_set ?? false,
+			transcribe_key_hint: pi?.transcribe_key_hint ?? null,
+			...device
+		};
+	});
+}
+
+const PI_OUTDATED = 'Der Pi kennt diese Funktion noch nicht – bitte KitchenForge auf dem Pi aktualisieren.';
+
+/** Device errors and a Pi without the answer endpoints become `ApiError`s. */
+async function viaDevice<T>(work: () => Promise<T>): Promise<T> {
+	try {
+		return await work();
+	} catch (e) {
+		if (e instanceof DeviceAiError) throw new ApiError(e.status, e.message);
+		if (e instanceof ApiError && e.status === 404) throw new ApiError(404, PI_OUTDATED);
+		throw e;
+	}
+}
+
+interface AiPrompt {
+	prompt: string;
+	response_format: object;
+	max_tokens: number;
+}
+
+/** APK: prompt from the Pi, model call from the phone, parsing on the Pi. */
+async function askOnDevice<T>(
+	kind: 'label' | 'recipe',
+	parts: object[],
+	photos: Blob[],
+	answerPath: string
+): Promise<T> {
+	return viaDevice(async () => {
+		const prompts = await request<Record<'label' | 'recipe', AiPrompt>>('/api/ai-settings/prompts');
+		const spec = prompts[kind];
+		const images = await Promise.all(
+			photos.map(async (photo) => {
+				try {
+					return { type: 'image_url', image_url: { url: await toJpegDataUrl(photo) } };
+				} catch {
+					throw new DeviceAiError(422, 'Ein Bild konnte nicht gelesen werden.');
+				}
+			})
+		);
+		const content = [{ type: 'text', text: spec.prompt }, ...parts, ...images];
+		const answer = await deviceChat(content, spec.max_tokens, spec.response_format);
+		return request<T>(answerPath, { method: 'POST', ...json({ answer }) });
+	});
 }
 
 export function saveAiSettings(payload: AiSettingsWrite): Promise<AiSettings> {
@@ -529,6 +598,15 @@ export function testAiSettings(): Promise<{ ok: boolean; message: string }> {
  * Writes nothing. The provider may take up to 90 s, hence the 120 s timeout.
  */
 export function importRecipeDraft(images: File[], text: string): Promise<ImportDraft> {
+	if (isNativeApp()) {
+		if (text.length > 20_000) {
+			return Promise.reject(new ApiError(422, 'Der Text darf höchstens 20 000 Zeichen lang sein.'));
+		}
+		// Same framing text as services/recipe_import.request_draft.
+		const parts = text ? [{ type: 'text', text: `Rezepttext / Beschreibung:
+${text}` }] : [];
+		return askOnDevice('recipe', parts, images, '/api/recipe-import/answer');
+	}
 	const body = new FormData();
 	for (const image of images) body.append('images', image);
 	body.append('text', text);

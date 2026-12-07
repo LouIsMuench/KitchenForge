@@ -7,8 +7,8 @@ from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException, Response, status
 
-from app.schemas import AiModel, AiModelList, AiSettingsRead, AiSettingsWrite, AiTestResult
-from app.services import keystore, llm
+from app.schemas import AiModel, AiModelList, AiPrompt, AiPrompts, AiSettingsRead, AiSettingsWrite, AiTestResult
+from app.services import keystore, label_import, llm, recipe_import
 
 router = APIRouter(prefix="/api/ai-settings", tags=["ai-settings"])
 
@@ -123,3 +123,15 @@ def test_settings() -> AiTestResult:
     except llm.LlmError as exc:
         raise HTTPException(exc.status_code, exc.message) from None
     return AiTestResult(ok=True, message=f"Verbindung zu {settings.model} funktioniert.")
+
+
+@router.get("/prompts", response_model=AiPrompts)
+def prompts() -> AiPrompts:
+    """Prompts and schemas for the APK, which calls the model itself; one
+    source for both paths."""
+    return AiPrompts(
+        label=AiPrompt(prompt=label_import.PROMPT, response_format=label_import.RESPONSE_FORMAT,
+                       max_tokens=label_import.MAX_TOKENS),
+        recipe=AiPrompt(prompt=recipe_import.PROMPT, response_format=recipe_import.RESPONSE_FORMAT,
+                        max_tokens=recipe_import.MAX_TOKENS),
+    )

@@ -26,7 +26,7 @@ from starlette.concurrency import run_in_threadpool
 from app.db import get_session
 from app.models import JOB_DONE, ImportJob, Ingredient
 from app.routers.ai_settings import NOT_CONFIGURED
-from app.schemas import ImportDraft, ImportDraftRead, ImportJobCreated, ImportJobRead
+from app.schemas import ImportDraft, ImportDraftRead, ImportJobCreated, ImportJobRead, ModelAnswer
 from app.services import images, keystore, llm, recipe_import, uploads, video
 
 router = APIRouter(prefix="/api/recipe-import", tags=["recipe-import"])
@@ -89,10 +89,24 @@ async def import_recipe(
     except llm.LlmError as exc:
         raise HTTPException(exc.status_code, exc.message) from None
 
+    return _matched(draft, session)
+
+
+def _matched(draft: ImportDraft, session: Session) -> ImportDraftRead:
     if not draft.ingredients and not draft.steps:
         raise _unprocessable("Kein Rezept erkannt.")
     catalog = list(session.exec(select(Ingredient)).all())
     return recipe_import.build_draft(draft, catalog)
+
+
+@router.post("/answer", response_model=ImportDraftRead)
+def import_answer(payload: ModelAnswer, session: Session = Depends(get_session)) -> ImportDraftRead:
+    """The APK called the model itself; validate and match its answer here."""
+    try:
+        draft = recipe_import.parse_answer(payload.answer)
+    except llm.LlmError as exc:
+        raise HTTPException(exc.status_code, exc.message) from None
+    return _matched(draft, session)
 
 
 @router.post("/video", response_model=ImportJobCreated, status_code=status.HTTP_202_ACCEPTED)

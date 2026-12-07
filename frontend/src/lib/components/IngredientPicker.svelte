@@ -1,15 +1,19 @@
 <script lang="ts">
 	import { Plus, Search } from 'lucide-svelte';
-	import type { Ingredient } from '$lib/types';
+	import OffSearchResults from '$lib/components/OffSearchResults.svelte';
+	import type { BarcodeProduct, Ingredient } from '$lib/types';
 
-	// SPEC.md section 9.3: autocomplete ingredient field with a
-	// "+ Neue Zutat anlegen" option at the end of the list.
+	// SPEC.md section 9.3: autocomplete ingredient field. With `onproduct` the
+	// end of the list searches Open Food Facts (by user request, replaces
+	// "+ Neue Zutat anlegen"); otherwise it offers `oncreate`.
 	interface Props {
 		ingredients: Ingredient[];
 		selected: Ingredient | null;
 		onselect: (ingredient: Ingredient) => void;
 		/** With the text typed so far (the new ingredient's name). */
-		oncreate: (typed: string) => void;
+		oncreate?: (typed: string) => void;
+		/** An Open Food Facts hit that is not in the catalog yet. */
+		onproduct?: (product: BarcodeProduct) => void;
 		placeholder?: string;
 	}
 
@@ -18,6 +22,7 @@
 		selected,
 		onselect,
 		oncreate,
+		onproduct,
 		placeholder = 'Zutat suchen …'
 	}: Props = $props();
 
@@ -71,8 +76,10 @@
 	</div>
 
 	{#if open}
+		<!-- mousedown keeps the focus in the field, so a tap does not close the list. -->
+		<div role="presentation" onmousedown={(event) => event.preventDefault()}>
 		<ul
-			class="absolute inset-x-0 top-full z-30 mt-1 max-h-72 overflow-auto rounded-xl border border-zinc-200 bg-white shadow-lg dark:border-zinc-700 dark:bg-zinc-900"
+			class="absolute inset-x-0 top-full z-30 mt-1 max-h-96 overflow-auto rounded-xl border border-zinc-200 bg-white shadow-lg dark:border-zinc-700 dark:bg-zinc-900"
 		>
 			{#each matches as ingredient (ingredient.id)}
 				<li>
@@ -94,6 +101,19 @@
 			{#if matches.length === 0}
 				<li class="px-3 py-2 text-sm text-zinc-500 dark:text-zinc-400">Keine Treffer</li>
 			{/if}
+			{#if onproduct}
+				<li class="border-t border-zinc-200 px-2 pb-2 dark:border-zinc-700">
+					<OffSearchResults
+						query={query === selected?.name ? '' : query}
+						{ingredients}
+						onpick={(product) => {
+							open = false;
+							onproduct(product);
+						}}
+						onexisting={choose}
+					/>
+				</li>
+			{:else if oncreate}
 			<li class="border-t border-zinc-200 dark:border-zinc-700">
 				<button
 					type="button"
@@ -108,6 +128,8 @@
 					Neue Zutat anlegen
 				</button>
 			</li>
+			{/if}
 		</ul>
+		</div>
 	{/if}
 </div>

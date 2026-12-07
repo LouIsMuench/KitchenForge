@@ -219,3 +219,33 @@ def test_label_answer_without_json_object_is_502(client: TestClient, configured,
         response = _post(client)
         assert response.status_code == 502
         assert response.json()["detail"] == "Antwort des Modells nicht lesbar."
+
+
+# --------------------------------------------- APK: the phone calls the model
+
+
+def test_prompts_are_served_for_the_phone(client: TestClient) -> None:
+    body = client.get("/api/ai-settings/prompts").json()
+    assert body["label"]["response_format"]["json_schema"]["name"] == "nutrition_label"
+    assert body["recipe"]["prompt"].startswith("Du extrahierst ein Rezept")
+    assert body["recipe"]["max_tokens"] == 4096
+
+
+def test_phone_label_answer_is_parsed_on_the_pi(client: TestClient, calls) -> None:
+    response = client.post("/api/label-import/answer", json={"answer": "```json\n" + json.dumps(LABEL) + "\n```"})
+    assert response.status_code == 200, response.text
+    assert response.json()["uncertain"] == ["fat_per_100g"]
+    assert client.post("/api/label-import/answer", json={"answer": "kein JSON"}).status_code == 502
+    assert calls == []  # the Pi never called a model
+
+
+def test_phone_recipe_answer_is_matched_on_the_pi(client: TestClient, calls) -> None:
+    draft = {"title": "Test", "description": None, "servings": 2,
+             "ingredients": [{"name": "Zwiebel", "amount": 100, "unit": "g", "optional": False}],
+             "steps": ["Schneiden."], "notes": []}
+    response = client.post("/api/recipe-import/answer", json={"answer": json.dumps(draft)})
+    assert response.status_code == 200, response.text
+    assert response.json()["ingredients"][0]["amount_g"] == 100
+    empty = {**draft, "ingredients": [], "steps": []}
+    assert client.post("/api/recipe-import/answer", json={"answer": json.dumps(empty)}).status_code == 422
+    assert calls == []

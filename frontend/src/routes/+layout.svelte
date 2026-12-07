@@ -55,7 +55,10 @@
 
 <!-- SPEC.md section 9.0: content is max-w-2xl and centred, padded clear of the
      bottom navigation on mobile and of the sidebar from md up. -->
-<div class="md:pl-56">
+<!-- APK edge-to-edge: content starts below the status bar, and an opaque strip
+     keeps scrolled content from showing behind its icons (0 px in a browser). -->
+<div class="fixed inset-x-0 top-0 z-40 h-[env(safe-area-inset-top)] bg-zinc-50 dark:bg-zinc-950"></div>
+<div class="pt-[env(safe-area-inset-top)] md:pl-56">
 	{#if !$online}
 		<!-- SPEC.md section 9.0: offline is read-only, so the banner says so. -->
 		<div

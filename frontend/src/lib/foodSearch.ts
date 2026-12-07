@@ -4,7 +4,7 @@
  * tests can load it.
  */
 
-import type { BarcodeProduct, IngredientWrite, LabelField, LabelReading } from './types';
+import type { BarcodeProduct, FoodSearchResult, IngredientWrite, LabelField, LabelReading } from './types';
 
 /**
  * openMacro's pauses before retry 1 and 2 (0.8 s, then 3.2 s); stays far below
@@ -90,4 +90,124 @@ export function labelDraft(reading: LabelReading): Partial<IngredientWrite> {
 /** Format one decimal the German way (search rows). */
 export function fmt1(value: number | null | undefined): string {
 	return (value ?? 0).toLocaleString('de-DE', { maximumFractionDigits: 1 });
+}
+
+/* ------------------------------------------------------------ OFF search
+ * Copied from openMacro (lib/openFoodFacts.ts `searchOnce`): the phone asks
+ * world.openfoodfacts.org/cgi/search.pl itself (CORS), not the Pi. */
+
+export const OFF_SEARCH_URL = 'https://world.openfoodfacts.org/cgi/search.pl';
+const OFF_FIELDS = 'code,product_name,product_name_de,product_name_en,generic_name,brands,nutriments,countries_tags';
+export const OFF_TIMEOUT_MS = 8000;
+const PAGE_SIZE = 24;
+const KJ_PER_KCAL = 4.184;
+const MAX_KCAL_100G = 905;
+
+/** OFF is overloaded or slow (503/429, time-out, CORS-less error page): retry. */
+export class OffBusyError extends Error {}
+
+type OffProduct = {
+	code?: string;
+	product_name?: string;
+	product_name_de?: string;
+	product_name_en?: string;
+	generic_name?: string;
+	brands?: string;
+	nutriments?: Record<string, unknown>;
+	countries_tags?: string[];
+};
+
+const num = (v: unknown): number | null => {
+	const n = typeof v === 'string' ? Number(v) : v;
+	return typeof n === 'number' && Number.isFinite(n) ? n : null;
+};
+/** (100, 101] is rounding noise and capped; below 0 or above 101 is missing. */
+const grams100 = (v: unknown): number | null => {
+	const g = num(v);
+	if (g === null || g < 0 || g > 101) return null;
+	return Math.round(Math.min(g, 100) * 10) / 10;
+};
+const kcalInRange = (v: number | null): v is number => v !== null && v >= 0 && v <= MAX_KCAL_100G;
+
+/** Sold in Germany and a German name first (search.pl cannot filter by country). */
+export function germanRank(p: OffProduct): number {
+	return (
+		Number(!!p.product_name_de?.trim()) +
+		Number(!!p.countries_tags?.some((c) => c === 'en:germany' || c === 'en:deutschland'))
+	);
+}
+
+/** A search hit, or null without a digit code or plausible energy. Missing macros stay null. */
+export function parseOffProduct(p: OffProduct): BarcodeProduct | null {
+	const code = (p.code ?? '').trim();
+	const n = p.nutriments ?? {};
+	// A kcal field out of range is often the kJ number in the wrong field.
+	const kcalField = num(n['energy-kcal_100g']);
+	const kj = num(n.energy_100g);
+	const fromKj = kj !== null ? kj / KJ_PER_KCAL : null;
+	const kcal = kcalInRange(kcalField) ? kcalField : kcalInRange(fromKj) ? fromKj : null;
+	if (!/^\d+$/.test(code) || kcal === null) return null;
+	const name =
+		(p.product_name_de || p.product_name || p.product_name_en || p.generic_name || '').trim() ||
+		`Produkt ${code}`;
+	return {
+		barcode: code,
+		product_name: name,
+		brand: p.brands?.split(',')[0]?.trim() || null,
+		kcal_per_100g: Math.round(kcal),
+		protein_per_100g: grams100(n.proteins_100g),
+		carbs_per_100g: grams100(n.carbohydrates_100g),
+		fat_per_100g: grams100(n.fat_100g),
+		source: 'off'
+	};
+}
+
+/** One page of hits. Throws `OffBusyError` when worth retrying (see `withRetry`). */
+export async function searchOff(
+	query: string,
+	page = 1,
+	fetchImpl: typeof fetch = fetch
+): Promise<FoodSearchResult> {
+	// Adding cc/lc makes search.pl answer 503 (openMacro, Nov 2026): keep it plain.
+	const params = new URLSearchParams({
+		search_terms: query.trim(),
+		search_simple: '1',
+		action: 'process',
+		json: '1',
+		page_size: String(PAGE_SIZE),
+		page: String(page),
+		fields: OFF_FIELDS
+	});
+	const ctrl = new AbortController();
+	const timer = setTimeout(() => ctrl.abort(), OFF_TIMEOUT_MS);
+	let body: { products?: OffProduct[]; count?: number | string };
+	try {
+		const res = await fetchImpl(`${OFF_SEARCH_URL}?${params}`, {
+			headers: { Accept: 'application/json' },
+			signal: ctrl.signal
+		});
+		if (res.status === 503 || res.status === 429) throw new OffBusyError('busy');
+		if (!res.ok) throw new Error(`Open Food Facts: HTTP ${res.status}`);
+		body = await res.json();
+	} catch (e) {
+		// A time-out or OFF's CORS-less 503 page (a bare TypeError) is "busy".
+		if (e instanceof OffBusyError || e instanceof TypeError || ctrl.signal.aborted) {
+			throw new OffBusyError('busy');
+		}
+		throw e;
+	} finally {
+		clearTimeout(timer);
+	}
+	const seen = new Set<string>();
+	const products = (body.products ?? []).filter((p) => {
+		const code = p?.code ?? '';
+		if (!code || seen.has(code)) return false;
+		seen.add(code);
+		return true;
+	});
+	products.sort((a, b) => germanRank(b) - germanRank(a));
+	return {
+		products: products.flatMap((p) => parseOffProduct(p) ?? []),
+		more: page * PAGE_SIZE < Number(body.count ?? 0)
+	};
 }

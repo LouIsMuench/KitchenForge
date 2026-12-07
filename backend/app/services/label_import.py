@@ -213,6 +213,11 @@ def read_label(settings: AiSettings, webp_images: list[bytes]) -> LabelReading:
         url = "data:image/webp;base64," + base64.b64encode(data).decode("ascii")
         content.append({"type": "image_url", "image_url": {"url": url}})
     answer = llm.chat(settings, [{"role": "user", "content": content}], MAX_TOKENS, RESPONSE_FORMAT)
+    return parse_label(answer)
+
+
+def parse_label(answer: str) -> LabelReading:
+    """The model's text → reading; also used when the phone called the model."""
     try:
         parsed = LabelAnswer.model_validate(_json_object(answer))
     except ValidationError:  # pragma: no cover - the validators accept anything

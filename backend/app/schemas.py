@@ -872,3 +872,21 @@ class ImportJobRead(BaseModel):
     status: str  # "queued" | "running" | "done" | "failed"
     error: str | None
     draft: ImportDraftRead | None
+
+
+class ModelAnswer(BaseModel):
+    """The text a model returned to the phone (APK: the phone calls the AI
+    itself, the Pi only parses and matches). Never carries the key."""
+
+    answer: str = Field(max_length=200_000)
+
+
+class AiPrompt(BaseModel):
+    prompt: str
+    response_format: dict
+    max_tokens: int
+
+
+class AiPrompts(BaseModel):
+    label: AiPrompt
+    recipe: AiPrompt

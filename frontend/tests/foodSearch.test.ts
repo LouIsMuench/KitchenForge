@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { labelDraft, nameWithBrand, productDraft, withRetry } from '../src/lib/foodSearch.ts';
+import { labelDraft, nameWithBrand, OffBusyError, productDraft, searchOff, withRetry } from '../src/lib/foodSearch.ts';
 
 const busy = Object.assign(new Error('busy'), { status: 503 });
 const retryable = (error: unknown) => (error as { status?: number }).status === 503;
@@ -68,4 +68,39 @@ test('a label reading only sets what was read', () => {
 			carbs_per_100g: 4, fat_per_100g: 0, per_100ml: false, uncertain: [], hints: [] }),
 		{ kcal_per_100g: 63, carbs_per_100g: 4, fat_per_100g: 0 }
 	);
+});
+
+test('openMacro search: direct search.pl call, German first, gaps stay null', async () => {
+	let url = '';
+	const body = {
+		count: 30,
+		products: [
+			{ code: '1', product_name: 'Milk', nutriments: { 'energy-kcal_100g': 64, proteins_100g: 3.4 } },
+			{ code: '2', product_name_de: 'Skyr', brands: 'Arla, Arla Foods', countries_tags: ['en:germany'],
+				nutriments: { 'energy-kcal_100g': '2650', energy_100g: 266, proteins_100g: 11, carbohydrates_100g: 4, fat_100g: 0.2 } },
+			{ code: '2', product_name: 'Duplikat', nutriments: { 'energy-kcal_100g': 1 } },
+			{ code: 'abc', product_name: 'Kein Code', nutriments: { 'energy-kcal_100g': 1 } },
+			{ code: '3', product_name: 'Ohne Energie', nutriments: {} }
+		]
+	};
+	const result = await searchOff('Skyr', 1, (async (input: string) => {
+		url = input;
+		return new Response(JSON.stringify(body));
+	}) as unknown as typeof fetch);
+	assert.match(url, /^https:\/\/world\.openfoodfacts\.org\/cgi\/search\.pl\?search_terms=Skyr&search_simple=1/);
+	assert.equal(result.more, true);
+	assert.deepEqual(result.products.map((p) => p.barcode), ['2', '1']);
+	// kcal field holding the kJ number falls back to kJ / 4.184
+	assert.deepEqual(result.products[0], { barcode: '2', product_name: 'Skyr', brand: 'Arla', kcal_per_100g: 64,
+		protein_per_100g: 11, carbs_per_100g: 4, fat_per_100g: 0.2, source: 'off' });
+	assert.equal(result.products[1].carbs_per_100g, null);
+});
+
+test('a busy or unreachable search.pl is retryable', async () => {
+	const busy503 = (async () => new Response('', { status: 503 })) as unknown as typeof fetch;
+	await assert.rejects(searchOff('x', 1, busy503), OffBusyError);
+	const cors = (async () => {
+		throw new TypeError('Failed to fetch');
+	}) as unknown as typeof fetch;
+	await assert.rejects(searchOff('x', 1, cors), OffBusyError);
 });

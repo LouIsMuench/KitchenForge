@@ -19,6 +19,7 @@ public class MainActivity extends BridgeActivity {
     protected void onCreate(Bundle savedInstanceState) {
         // Local plugins must be registered before the bridge starts.
         registerPlugin(BackupDownloadPlugin.class);
+        registerPlugin(SecureKeyPlugin.class);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
         requestLocalNetworkAccess();

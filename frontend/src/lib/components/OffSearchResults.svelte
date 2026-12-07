@@ -6,8 +6,7 @@
 	 * 3.2 s. A hit whose barcode is already in the catalog opens that ingredient.
 	 */
 	import { Check, Plus, Search } from 'lucide-svelte';
-	import { ApiError, searchFoodProducts } from '$lib/api';
-	import { fmt1, withRetry } from '$lib/foodSearch';
+	import { fmt1, OffBusyError, searchOff, withRetry } from '$lib/foodSearch';
 	import { online } from '$lib/stores/ui';
 	import type { BarcodeProduct, Ingredient } from '$lib/types';
 
@@ -47,7 +46,7 @@
 		}
 	});
 
-	const busy = (error: unknown) => error instanceof ApiError && error.status === 503;
+	const busy = (error: unknown) => error instanceof OffBusyError;
 
 	function byBarcode(code: string): Ingredient | undefined {
 		return ingredients.find((item) => item.barcode === code);
@@ -59,7 +58,7 @@
 		searchedFor = term;
 		view = { phase: 'loading', retrying: false };
 		try {
-			const result = await withRetry(() => searchFoodProducts(term), busy, {
+			const result = await withRetry(() => searchOff(term), busy, {
 				onRetry: () => {
 					if (mine === ticket) view = { phase: 'loading', retrying: true };
 				}
@@ -77,7 +76,7 @@
 		loadingMore = true;
 		moreFailed = false;
 		try {
-			const next = await withRetry(() => searchFoodProducts(searchedFor, prev.page + 1), busy);
+			const next = await withRetry(() => searchOff(searchedFor, prev.page + 1), busy);
 			if (mine !== ticket) return;
 			const seen = new Set(prev.products.map((p) => p.barcode));
 			view = {
