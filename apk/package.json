@@ -9,7 +9,9 @@
     "apk:keystore": "node scripts/create-keystore.mjs"
   },
   "dependencies": {
+    "@capacitor-mlkit/barcode-scanning": "8.2.2",
     "@capacitor/android": "^9.0.0",
+    "@capacitor/camera": "9.0.0",
     "@capacitor/core": "^9.0.0"
   },
   "devDependencies": {

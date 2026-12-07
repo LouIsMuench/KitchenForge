@@ -8,6 +8,8 @@
 	import { onDestroy } from 'svelte';
 	import { Camera, X } from 'lucide-svelte';
 	import { ApiError, readLabel } from '$lib/api';
+	import { CameraDeniedError, takePhoto } from '$lib/native';
+	import { isNativeApp } from '$lib/server';
 	import type { LabelReading } from '$lib/types';
 
 	interface Props {
@@ -45,11 +47,32 @@
 		reading = false;
 	}
 
+	/** The APK asks the system camera ("Kamera oder Galerie", as in openMacro). */
+	const native = isNativeApp();
+
 	function take(event: Event, which: 'table' | 'front') {
 		const input = event.currentTarget as HTMLInputElement;
 		const file = input.files?.[0];
 		input.value = '';
-		if (!file) return;
+		if (file) setPhoto(file, which);
+	}
+
+	async function shoot(which: 'table' | 'front') {
+		if (!native) {
+			document.getElementById(`label-photo-${which}`)?.click();
+			return;
+		}
+		try {
+			const file = await takePhoto();
+			if (file) setPhoto(file, which);
+		} catch (caught) {
+			if (caught instanceof CameraDeniedError) {
+				error = 'Die Kamera ist nicht erlaubt. Erlaube sie in den Systemeinstellungen oder fülle die Werte von Hand aus.';
+			}
+		}
+	}
+
+	function setPhoto(file: File, which: 'table' | 'front') {
 		const photo = { file, url: URL.createObjectURL(file) };
 		const old = which === 'table' ? table : front;
 		if (old) URL.revokeObjectURL(old.url);
@@ -99,17 +122,23 @@
 		{/if}
 		<div class="min-w-0 flex-1 space-y-2">
 			<p class="text-sm font-medium">{title}</p>
-			<label class="{buttonClass} cursor-pointer {reading ? 'pointer-events-none opacity-50' : ''}">
-				{photo ? 'Neu aufnehmen' : 'Foto aufnehmen'}
-				<input
-					id="label-photo-{which}"
-					type="file"
-					accept="image/*"
-					class="sr-only"
-					disabled={reading}
-					onchange={(event) => take(event, which)}
-				/>
-			</label>
+			{#if native}
+				<button type="button" class={buttonClass} disabled={reading} onclick={() => shoot(which)}>
+					{photo ? 'Neu aufnehmen' : 'Foto aufnehmen'}
+				</button>
+			{:else}
+				<label class="{buttonClass} cursor-pointer {reading ? 'pointer-events-none opacity-50' : ''}">
+					{photo ? 'Neu aufnehmen' : 'Foto aufnehmen'}
+					<input
+						id="label-photo-{which}"
+						type="file"
+						accept="image/*"
+						class="sr-only"
+						disabled={reading}
+						onchange={(event) => take(event, which)}
+					/>
+				</label>
+			{/if}
 		</div>
 	</div>
 {/snippet}
@@ -149,7 +178,7 @@
 					<div class="rounded-lg bg-zinc-100 px-3 py-3 text-sm dark:bg-zinc-800" role="alert">
 						<p>Im Foto wurde keine Nährwerttabelle gefunden.</p>
 						<div class="mt-2 grid grid-cols-2 gap-2">
-							<button type="button" class="{buttonClass} bg-white dark:bg-zinc-900" onclick={() => document.getElementById('label-photo-table')?.click()}>
+							<button type="button" class="{buttonClass} bg-white dark:bg-zinc-900" onclick={() => shoot('table')}>
 								Neu aufnehmen
 							</button>
 							<button type="button" class="{buttonClass} bg-white dark:bg-zinc-900" onclick={byHand}>

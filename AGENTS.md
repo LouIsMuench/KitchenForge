@@ -240,6 +240,14 @@ Layout fixed by SPEC §3. What exists today:
   label photo input has no `capture`, so Android offers camera or gallery.
   `/zutaten` shows the online block above the list when > 5 local hits. The
   `request()` network/cache fallback is `offlineCache.fetchOrCached` (tested).
+- **APK camera + barcode (by user request, copied from openMacro):**
+  `apk/` depends on `@capacitor/camera` 9 and `@capacitor-mlkit/barcode-scanning`;
+  `lib/native.ts` calls them through `Capacitor.nativePromise` (no plugin JS
+  in the frontend). In the APK the label photo uses `getPhoto` with
+  `source: PROMPT` (camera or gallery), and the scanner opens Google's ML Kit
+  scanner (no camera permission; needs Play Services) instead of
+  `BarcodeDetector`, which a WebView lacks. Deviation from SPEC §2 ("native
+  BarcodeDetector") for the APK only; the browser path is unchanged.
 
 ## Conventions
 

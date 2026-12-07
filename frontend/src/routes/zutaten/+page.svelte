@@ -18,6 +18,7 @@
 	import { ApiError, deleteIngredient, getAiSettings, listIngredients } from '$lib/api';
 	import { scanBlocker } from '$lib/barcode';
 	import { productDraft } from '$lib/foodSearch';
+	import { isNativeApp } from '$lib/server';
 	import { pushToast } from '$lib/stores/ui';
 	import type { BarcodeProduct, Ingredient, IngredientWrite, LabelField } from '$lib/types';
 
@@ -38,7 +39,8 @@
 	// CHANGES.md C2: the button is always visible; this names what is missing
 	// (no Chrome, no HTTPS or no camera) and drives the disabled state. The
 	// modal takes the same text, so it explains itself too.
-	const scanHint = scanBlocker();
+	// The APK scans with Google's ML Kit scanner (lib/native.ts), not BarcodeDetector.
+	const scanHint = isNativeApp() ? null : scanBlocker();
 	const scannerSupported = scanHint === null;
 	let scannerOpen = $state(false);
 	/** AI is set up: a scanner miss offers "Nährwerttabelle fotografieren". */

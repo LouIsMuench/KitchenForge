@@ -26,7 +26,8 @@
 		normaliseBarcode,
 		UNSUPPORTED_HINT
 	} from '$lib/barcode';
-	import { pushToast } from '$lib/stores/ui';
+	import { scanBarcodeNative } from '$lib/native';
+	import { isNativeApp } from '$lib/server';
 	import type { BarcodeProduct } from '$lib/types';
 
 	interface Props {
@@ -53,7 +54,9 @@
 
 	// Derived, so a prop arriving after the first render still updates both the
 	// notice text and the camera start.
-	const blocker = $derived(hint ?? scanBlocker());
+	/** The APK uses Google's ML Kit scanner screen instead of the camera view. */
+	const native = isNativeApp();
+	const blocker = $derived(native ? null : (hint ?? scanBlocker()));
 	const supported = $derived(blocker === null);
 
 	let video = $state<HTMLVideoElement | null>(null);
@@ -90,6 +93,7 @@
 
 	async function startCamera() {
 		stopCamera();
+		if (native) return void scanNative();
 		try {
 			stream = await navigator.mediaDevices.getUserMedia({
 				video: { facingMode: 'environment' }
@@ -121,6 +125,17 @@
 			stream = null;
 		}
 		if (video) video.srcObject = null;
+	}
+
+	/** openMacro's NativeScanner: open the scanner, look the code up. */
+	async function scanNative() {
+		try {
+			const raw = await scanBarcodeNative();
+			const code = raw ? normaliseBarcode(raw) : null;
+			if (code) await handleCode(code);
+		} catch {
+			notice = 'Der Scanner konnte nicht starten. Bitte den Barcode eingeben.';
+		}
 	}
 
 	async function scanFrame() {
@@ -242,6 +257,18 @@
 						Erneut scannen
 					</button>
 				</div>
+			</div>
+		{:else if native}
+			<div class="flex flex-1 flex-col items-center justify-center gap-4 px-6 text-center">
+				<Barcode size={40} class="text-amber-400" aria-hidden="true" />
+				<button
+					type="button"
+					disabled={busy}
+					class="flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-amber-600 px-6 py-3 font-medium text-white disabled:opacity-50"
+					onclick={scanNative}
+				>
+					{busy ? 'Suche Produkt …' : 'Barcode scannen'}
+				</button>
 			</div>
 		{:else}
 			<!-- Camera feed with the SPEC.md section 9.8 target frame. -->
