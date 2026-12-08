@@ -9,7 +9,7 @@
 	 */
 
 	import { onMount } from 'svelte';
-	import { Sparkles } from 'lucide-svelte';
+	import Icon from '$lib/components/ui/Icon.svelte';
 	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
 	import {
 		ApiError,
@@ -183,7 +183,7 @@
 
 <section class="mb-4 rounded-2xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900">
 	<h2 class="mb-1 flex items-center gap-2 font-semibold">
-		<Sparkles size={18} aria-hidden="true" />
+		<Icon name="auto_awesome" size={18} />
 		{device ? 'KI auf diesem Handy' : native ? 'Video-Import (über den Pi)' : 'KI-Import'}
 	</h2>
 	<p class="mb-3 text-sm text-zinc-500 dark:text-zinc-400">

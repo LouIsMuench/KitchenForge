@@ -8,7 +8,7 @@
 	 */
 
 	import { onDestroy, onMount } from 'svelte';
-	import { Film, Sparkles, Trash2, Upload, X } from 'lucide-svelte';
+	import Icon from '$lib/components/ui/Icon.svelte';
 	import { ApiError, getAiSettings, getImportJob, importRecipeDraft, startVideoImport } from '$lib/api';
 	import type { AiSettings, ImportDraft } from '$lib/types';
 
@@ -176,7 +176,7 @@
 		class="flex min-h-[44px] w-full items-center gap-3 text-left disabled:opacity-50"
 		onclick={() => (open = true)}
 	>
-		<Sparkles size={20} class="shrink-0 text-amber-600" aria-hidden="true" />
+		<Icon name="auto_awesome" size={20} class="shrink-0 text-amber-600" />
 		<span class="font-semibold">Aus Bild oder Text importieren</span>
 	</button>
 	{#if ready && jobId !== null}
@@ -214,7 +214,7 @@
 					aria-label="Dialog schließen"
 					onclick={() => (open = false)}
 				>
-					<X size={18} aria-hidden="true" />
+					<Icon name="close" size={18} />
 				</button>
 			</div>
 
@@ -230,7 +230,7 @@
 								aria-label="Bild {index + 1} entfernen"
 								onclick={() => unpick(index)}
 							>
-								<Trash2 size={16} aria-hidden="true" />
+								<Icon name="delete" size={16} />
 							</button>
 						</li>
 					{/each}
@@ -242,7 +242,7 @@
 				<label
 					class="flex min-h-[44px] cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed border-zinc-300 px-3 py-2 text-sm font-medium hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
 				>
-					<Upload size={16} aria-hidden="true" />
+					<Icon name="upload" size={16} />
 					Bilder wählen ({picked.length}/{MAX_IMAGES})
 					<input
 						type="file"
@@ -257,7 +257,7 @@
 
 			{#if video}
 				<div class="flex min-h-[44px] items-center gap-2 rounded-lg border border-zinc-300 px-3 text-sm dark:border-zinc-700">
-					<Film size={16} class="shrink-0" aria-hidden="true" />
+					<Icon name="movie" size={16} class="shrink-0" />
 					<span class="min-w-0 flex-1 truncate">{video.name}</span>
 					<button
 						type="button"
@@ -266,14 +266,14 @@
 						aria-label="Video entfernen"
 						onclick={() => (video = null)}
 					>
-						<Trash2 size={16} aria-hidden="true" />
+						<Icon name="delete" size={16} />
 					</button>
 				</div>
 			{:else}
 				<label
 					class="flex min-h-[44px] cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed border-zinc-300 px-3 py-2 text-sm font-medium hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
 				>
-					<Film size={16} aria-hidden="true" />
+					<Icon name="movie" size={16} />
 					Video (Bildschirmaufnahme, max. 3 min)
 					<input
 						type="file"

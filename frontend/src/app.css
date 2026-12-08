@@ -2,32 +2,208 @@
 
 /* SPEC.md section 9.0: dark mode uses the `class` strategy and follows the
    system unless the user overrides it in the settings screen. Tailwind v4 has
-   no JS config, so the variant is declared here. */
+   no JS config, so the variant is declared here. The class is set before the
+   first paint by the inline script in app.html (phase 11a, no theme flash). */
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* Design tokens from SPEC.md section 9.0. `static` forces every variable to be
-   emitted even when no component uses it yet — a declared design system must
-   exist in the CSS rather than being tree-shaken away. */
-@theme static {
-	--color-primary: var(--color-amber-600);
-	--color-surface: var(--color-zinc-50);
-	--color-surface-dark: var(--color-zinc-950);
-
-	--color-macro-protein: var(--color-sky-500);
-	--color-macro-carbs: var(--color-amber-500);
-	--color-macro-fat: var(--color-rose-400);
-
-	--color-status-success: var(--color-green-500);
-	--color-status-warning: var(--color-amber-500);
-	--color-status-error: var(--color-red-500);
+/* ------------------------------------------------------------------ fonts
+   Phase 11a: self-hosted (static/fonts/, fetched once by
+   scripts/fetch-fonts.mjs). Nothing is loaded from Google at runtime. */
+@font-face {
+	font-family: 'DM Sans';
+	font-style: normal;
+	font-weight: 400 700;
+	font-display: swap;
+	src: url('/fonts/dm-sans-latin.woff2') format('woff2');
+	unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+		U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+	font-family: 'DM Sans';
+	font-style: normal;
+	font-weight: 400 700;
+	font-display: swap;
+	src: url('/fonts/dm-sans-latin-ext.woff2') format('woff2');
+	unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329,
+		U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+/* Arial scaled to DM Sans' metrics (unitsPerEm 1000, ascender 992, descender
+   −310), so text does not jump when the web font swaps in. */
+@font-face {
+	font-family: 'DM Sans Fallback';
+	src: local('Arial'), local('Roboto'), local('Helvetica');
+	size-adjust: 104.53%;
+	ascent-override: 94.9%;
+	descent-override: 29.66%;
+	line-gap-override: 0%;
+}
+/* Digits and ":" only (decision 4): DM Sans as served has no working tabular
+   figures, so changing numbers use DM Mono and fall back to DM Sans for the rest. */
+@font-face {
+	font-family: 'DM Mono Digits';
+	font-style: normal;
+	font-weight: 500;
+	font-display: swap;
+	src: url('/fonts/dm-mono-500-digits.woff2') format('woff2');
+	unicode-range: U+0030-003A;
+}
+@font-face {
+	font-family: 'Material Symbols Rounded';
+	font-style: normal;
+	font-weight: 400;
+	font-display: block;
+	src: url('/fonts/material-symbols-rounded.woff2') format('woff2');
 }
 
-/* SPEC.md section 9.0: the toast host and dialogs sit above the navigation.
-   Declared as theme z-index tokens so they are not tree-shaken away. */
+/* ----------------------------------------------------------------- tokens
+   Phase 11a design system (docs/PHASE_11_UX_UI_REVAMP.md, "Design-System").
+   Colours switch with the theme through the --kf-* variables below; the
+   contrast of every allowed pair is checked by tests/tokens.test.ts, which
+   reads the hex values straight from this file. `static` keeps every token
+   in the CSS even before a component uses it. */
 @theme static {
-	--z-index-dock: 50;
-	--z-index-toast: 60;
-	--z-index-modal: 70;
+	--font-sans: 'DM Sans', 'DM Sans Fallback', ui-sans-serif, system-ui, sans-serif;
+	--font-num: 'DM Mono Digits', 'DM Sans', 'DM Sans Fallback', ui-sans-serif, system-ui, sans-serif;
+
+	--color-bg: var(--kf-bg);
+	--color-surface: var(--kf-surface);
+	--color-surface-2: var(--kf-surface-2);
+	--color-border: var(--kf-border);
+	--color-outline: var(--kf-outline);
+	--color-text: var(--kf-text);
+	--color-text-2: var(--kf-text-2);
+	--color-text-3: var(--kf-text-3);
+	--color-primary: var(--kf-primary);
+	--color-on-primary: var(--kf-on-primary);
+	--color-primary-soft: var(--kf-primary-soft);
+	--color-on-primary-soft: var(--kf-on-primary-soft);
+	--color-success: var(--kf-success);
+	--color-warning: var(--kf-warning);
+	--color-danger: var(--kf-danger);
+	--color-on-danger: var(--kf-on-danger);
+	--color-protein: var(--kf-protein);
+	--color-carbs: var(--kf-carbs);
+	--color-fat: var(--kf-fat);
+
+	/* Radii: sm 8 = rounded-lg, md 12 = rounded-xl, full = rounded-full stay
+	   Tailwind's; only the 20 px card/sheet radius is new. */
+	--radius-card: 20px;
+
+	--shadow-1: var(--kf-shadow-1);
+	--shadow-2: var(--kf-shadow-2);
+
+	/* Motion: 120 ms press, 200 ms expand/snackbar, 300 ms sheet/page. */
+	--ease-standard: cubic-bezier(0.2, 0, 0, 1);
+
+	/* Layers: dialogs, sheets, menus and the snackbar use the top layer. */
+	--z-index-sticky: 20;
+	--z-index-bottom-stack: 30;
+}
+
+:root {
+	color-scheme: light;
+	--kf-bg: #f7f5f2;
+	--kf-surface: #ffffff;
+	--kf-surface-2: #efebe5;
+	--kf-border: #e4ded6;
+	--kf-outline: #847b72;
+	--kf-text: #1c1917;
+	--kf-text-2: #57534e;
+	--kf-text-3: #6b645d;
+	--kf-primary: #b45309;
+	--kf-on-primary: #ffffff;
+	--kf-primary-soft: #fcebd7;
+	--kf-on-primary-soft: #78350f;
+	--kf-success: #15803d;
+	--kf-warning: #a16207;
+	--kf-danger: #b91c1c;
+	--kf-on-danger: #ffffff;
+	--kf-protein: #2563eb;
+	--kf-carbs: #0d9488;
+	--kf-fat: #db2777;
+	--kf-shadow-1: 0 1px 2px rgb(28 25 23 / 0.06), 0 1px 3px rgb(28 25 23 / 0.08);
+	--kf-shadow-2: 0 4px 8px rgb(28 25 23 / 0.08), 0 8px 24px rgb(28 25 23 / 0.12);
+}
+
+/* Dark mode: surface steps plus `border` instead of shadows. */
+.dark {
+	color-scheme: dark;
+	--kf-bg: #171412;
+	--kf-surface: #1f1b18;
+	--kf-surface-2: #2a2522;
+	--kf-border: #3a342f;
+	--kf-outline: #857b72;
+	--kf-text: #f5f1ec;
+	--kf-text-2: #b8afa6;
+	--kf-text-3: #9c9288;
+	--kf-primary: #f59e0b;
+	--kf-on-primary: #1c1917;
+	--kf-primary-soft: #3a2a17;
+	--kf-on-primary-soft: #fde68a;
+	--kf-success: #4ade80;
+	--kf-warning: #facc15;
+	--kf-danger: #f87171;
+	--kf-on-danger: #1c1917;
+	--kf-protein: #60a5fa;
+	--kf-carbs: #2dd4bf;
+	--kf-fat: #f472b6;
+	--kf-shadow-1: none;
+	--kf-shadow-2: none;
+}
+
+/* ------------------------------------------------------------- type scale
+   rem, so the Android font-size setting scales it; nothing under 12 px. */
+@utility type-display {
+	font-size: 2.5rem;
+	line-height: 2.75rem;
+	font-weight: 700;
+	letter-spacing: -0.02em;
+}
+@utility type-title-l {
+	font-size: 1.75rem;
+	line-height: 2.125rem;
+	font-weight: 700;
+	letter-spacing: -0.01em;
+}
+@utility type-title-m {
+	font-size: 1.25rem;
+	line-height: 1.625rem;
+	font-weight: 650;
+}
+@utility type-title-s {
+	font-size: 1.0625rem;
+	line-height: 1.375rem;
+	font-weight: 600;
+}
+@utility type-body-xl {
+	font-size: 1.125rem;
+	line-height: 1.75rem;
+	font-weight: 400;
+}
+@utility type-body-l {
+	font-size: 1rem;
+	line-height: 1.5rem;
+	font-weight: 400;
+}
+@utility type-body-m {
+	font-size: 0.9375rem;
+	line-height: 1.375rem;
+	font-weight: 400;
+}
+@utility type-label-l {
+	font-size: 0.9375rem;
+	line-height: 1.25rem;
+	font-weight: 600;
+}
+@utility type-label-m {
+	font-size: 0.8125rem;
+	line-height: 1rem;
+	font-weight: 600;
+}
+@utility type-caption {
+	font-size: 0.75rem;
+	line-height: 1rem;
+	font-weight: 500;
 }
 
 /* Sticky/fixed action bars sit flush on top of the mobile bottom nav: its
@@ -44,7 +220,8 @@
 	}
 
 	body {
-		@apply bg-zinc-50 text-zinc-900 antialiased dark:bg-zinc-950 dark:text-zinc-100;
+		@apply bg-bg font-sans text-text antialiased;
+		font-optical-sizing: auto;
 		/* Phase 9: German compounds ("Rindfleischsuppeneinlagen…") must wrap
 		   instead of pushing the page sideways; `truncate` (nowrap) still wins. */
 		overflow-wrap: anywhere;
@@ -56,5 +233,76 @@
 	a.touch-target {
 		min-height: 44px;
 		min-width: 44px;
+	}
+
+	/* Phase 11a: one visible focus style for keyboard users (WCAG 2.4.7). */
+	:focus-visible {
+		outline: 2px solid var(--color-primary);
+		outline-offset: 2px;
+	}
+}
+
+/* Material Symbols in a fixed square: never wraps, never shows the ligature
+   text (see Icon.svelte). Outline by default, FILL 1 for the active state.
+   In a layer so utilities passed through <Icon class> still win. */
+@layer components {
+	.icon {
+		display: inline-block;
+		flex-shrink: 0;
+		width: 1em;
+		height: 1em;
+		overflow: hidden;
+		font-family: 'Material Symbols Rounded';
+		font-weight: normal;
+		font-style: normal;
+		line-height: 1;
+		letter-spacing: normal;
+		text-transform: none;
+		white-space: nowrap;
+		overflow-wrap: normal;
+		hyphens: none;
+		direction: ltr;
+		user-select: none;
+		font-feature-settings: 'liga';
+		font-variation-settings: 'FILL' 0;
+		-webkit-font-smoothing: antialiased;
+	}
+	.icon-filled {
+		font-variation-settings: 'FILL' 1;
+	}
+}
+
+/* Reduced motion: no movement, state changes happen at once. */
+@media (prefers-reduced-motion: reduce) {
+	*,
+	::before,
+	::after {
+		animation-duration: 0.01ms !important;
+		animation-iteration-count: 1 !important;
+		transition-duration: 0.01ms !important;
+		scroll-behavior: auto !important;
+	}
+}
+
+/* Dialog and sheet entry (Dialog.svelte); reduced motion shortens it to nothing. */
+.kf-dialog[open] {
+	animation: kf-fade 200ms var(--ease-standard);
+}
+.kf-sheet[open] {
+	animation: kf-rise 300ms var(--ease-standard);
+}
+@media (min-width: 40rem) {
+	.kf-sheet[open] {
+		animation-name: kf-fade;
+	}
+}
+@keyframes kf-fade {
+	from {
+		opacity: 0;
+	}
+}
+@keyframes kf-rise {
+	from {
+		transform: translateY(100%);
 	}
 }

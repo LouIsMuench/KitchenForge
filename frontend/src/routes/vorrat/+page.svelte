@@ -13,7 +13,7 @@
  */
 
 import { onMount } from 'svelte';
-import { ChefHat, Info, PackagePlus, Pencil, Plus, Trash2, X } from 'lucide-svelte';
+	import Icon from '$lib/components/ui/Icon.svelte';
 import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
 import IngredientPicker from '$lib/components/IngredientPicker.svelte';
 import { ApiError, listIngredients } from '$lib/api';
@@ -156,7 +156,7 @@ function levelClass(entry: RecipeCoverage): string {
 	>
 		Vorrat
 		{#if $pantryItems.length > 0}
-			<span class="ml-1 text-xs text-zinc-500 dark:text-zinc-400">({$pantryItems.length})</span>
+			<span class="ml-1 text-xs text-text-3">({$pantryItems.length})</span>
 		{/if}
 	</button>
 	<button
@@ -170,7 +170,7 @@ function levelClass(entry: RecipeCoverage): string {
 	>
 		Was kann ich kochen?
 		{#if $visibleCoverage.length > 0}
-			<span class="ml-1 text-xs text-zinc-500 dark:text-zinc-400">({$visibleCoverage.length})</span>
+			<span class="ml-1 text-xs text-text-3">({$visibleCoverage.length})</span>
 		{/if}
 	</button>
 </div>
@@ -188,7 +188,7 @@ function levelClass(entry: RecipeCoverage): string {
 	</div>
 {:else if tab === 'vorrat'}
 	<div class="mb-4 flex items-start gap-2 rounded-xl bg-sky-500/10 px-3 py-2.5 text-sm text-sky-800 dark:text-sky-300">
-		<Info size={16} class="mt-0.5 shrink-0" aria-hidden="true" />
+		<Icon name="info" size={16} class="mt-0.5 shrink-0" />
 		<p>Grundzutaten (Salz, Öl, …) gelten immer als vorhanden.</p>
 	</div>
 
@@ -197,7 +197,7 @@ function levelClass(entry: RecipeCoverage): string {
 		class="mb-4 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-amber-600 px-3 py-2.5 font-medium text-white"
 		onclick={openAdd}
 	>
-		<Plus size={18} aria-hidden="true" />
+		<Icon name="add" size={18} />
 		Hinzufügen
 	</button>
 
@@ -209,7 +209,7 @@ function levelClass(entry: RecipeCoverage): string {
 		</ul>
 	{:else if $pantryItems.length === 0}
 		<div class="flex flex-col items-center gap-3 rounded-xl border border-dashed border-zinc-300 px-6 py-12 text-center dark:border-zinc-700">
-			<PackagePlus class="text-zinc-400" size={32} aria-hidden="true" />
+			<Icon name="add_box" class="text-zinc-400" size={32} />
 			<p class="font-medium">Der Vorrat ist leer.</p>
 			<button
 				type="button"
@@ -249,7 +249,7 @@ function levelClass(entry: RecipeCoverage): string {
 								aria-label="{item.ingredient.name} bearbeiten"
 								onclick={() => openEdit(item)}
 							>
-								<Pencil size={16} aria-hidden="true" />
+								<Icon name="edit" size={16} />
 							</button>
 							<button
 								type="button"
@@ -257,7 +257,7 @@ function levelClass(entry: RecipeCoverage): string {
 								aria-label="{item.ingredient.name} entfernen"
 								onclick={() => (deleteTarget = item)}
 							>
-								<Trash2 size={16} aria-hidden="true" />
+								<Icon name="delete" size={16} />
 							</button>
 						</div>
 					</div>
@@ -269,14 +269,14 @@ function levelClass(entry: RecipeCoverage): string {
 	<!-- "Was kann ich kochen?" (SPEC.md section 9.7) -->
 	{#if $pantryItems.length === 0}
 		<div class="mb-4 flex items-start gap-2 rounded-xl bg-sky-500/10 px-3 py-2.5 text-sm text-sky-800 dark:text-sky-300">
-			<Info size={16} class="mt-0.5 shrink-0" aria-hidden="true" />
+			<Icon name="info" size={16} class="mt-0.5 shrink-0" />
 			<p>Noch nichts im Vorrat. Fülle erst den Tab „Vorrat“, dann erscheinen hier passende Rezepte.</p>
 		</div>
 	{/if}
 
 	{#if $visibleCoverage.length === 0}
 		<div class="flex flex-col items-center gap-3 rounded-xl border border-dashed border-zinc-300 px-6 py-12 text-center dark:border-zinc-700">
-			<ChefHat class="text-zinc-400" size={32} aria-hidden="true" />
+			<Icon name="skillet" class="text-zinc-400" size={32} />
 			<p class="font-medium">Kein Rezept erreicht 60 %.</p>
 			<p class="text-sm text-zinc-500 dark:text-zinc-400">
 				Unter 60 % Deckung werden Rezepte ausgeblendet. Weitere Zutaten in den Vorrat legen.
@@ -299,7 +299,7 @@ function levelClass(entry: RecipeCoverage): string {
 							/>
 						{:else}
 							<span class="flex h-16 w-16 shrink-0 items-center justify-center rounded-lg bg-zinc-100 text-zinc-400 dark:bg-zinc-800">
-								<ChefHat size={24} aria-hidden="true" />
+								<Icon name="skillet" size={24} />
 							</span>
 						{/if}
 						<div class="min-w-0 flex-1">
@@ -337,7 +337,7 @@ function levelClass(entry: RecipeCoverage): string {
 					aria-label="Schließen"
 					onclick={() => (formOpen = false)}
 				>
-					<X size={18} aria-hidden="true" />
+					<Icon name="close" size={18} />
 				</button>
 			</div>
 

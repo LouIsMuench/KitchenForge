@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Plus, Search } from 'lucide-svelte';
+	import Icon from '$lib/components/ui/Icon.svelte';
 	import OffSearchResults from '$lib/components/OffSearchResults.svelte';
 	import type { BarcodeProduct, Ingredient } from '$lib/types';
 
@@ -58,11 +58,9 @@
 
 <div class="relative">
 	<div class="relative">
-		<Search
+		<Icon name="search"
 			size={16}
-			class="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-zinc-400"
-			aria-hidden="true"
-		/>
+			class="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-zinc-400" />
 		<input
 			type="text"
 			bind:value={query}
@@ -124,7 +122,7 @@
 						oncreate(query === selected?.name ? '' : query.trim());
 					}}
 				>
-					<Plus size={16} aria-hidden="true" />
+					<Icon name="add" size={16} />
 					Neue Zutat anlegen
 				</button>
 			</li>

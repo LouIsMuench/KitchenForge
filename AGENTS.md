@@ -6,7 +6,9 @@ inventory, and pantry matching. Single household, single tenant.
 
 ## Project
 
-- **Status: Phase 10 (review fixes) implemented; phone check (PWA + APK) open** (phase 9 UI checkup done in the browser, phone check open), plus the APK read-only
+- **Status: Phase 11a (design-system foundation) implemented; 11b (shell) is next**
+  (plan: `docs/PHASE_11_UX_UI_REVAMP.md`, sub-phases 11a–11f, stop after each).
+  Phase 10 (review fixes) implemented; phone check (PWA + APK) open (phase 9 UI checkup done in the browser, phone check open), plus the APK read-only
   offline cache and the OFF food search + label photo (see Architecture). Phase 1 (recipe core: data
   model, seed, ingredient management, recipe editor, overview/detail, auto
   taxonomy, scaling), phase 2 (regex time detection, timer chips, global timer
@@ -27,7 +29,8 @@ inventory, and pantry matching. Single household, single tenant.
   phase report.
 - Stack is **fixed** (SPEC §2): FastAPI + Pydantic v2 + SQLModel + Uvicorn,
   SQLite in WAL mode at `/app/data/kitchenforge.db`, SvelteKit + Tailwind +
-  `lucide-svelte`, `@vite-pwa/sveltekit`, Pillow→WebP, native `BarcodeDetector`
+  self-hosted DM Sans / Material Symbols Rounded (phase 11a replaced
+  `lucide-svelte`), `@vite-pwa/sveltekit`, Pillow→WebP, native `BarcodeDetector`
   (no ZXing), Open Food Facts v2 for barcode lookup only. No extra dependencies
   without justification; no other ORM, no Redis, no Celery, no state library.
 - Target hardware: Raspberry Pi 4 (ARM64) via Docker Compose, HTTPS through
@@ -302,11 +305,41 @@ Layout fixed by SPEC §3. What exists today:
 - **Top safe area:** the layout pads by `env(safe-area-inset-top)` and draws an
   opaque strip there (APK is edge-to-edge); sticky top bars use
   `top-[env(safe-area-inset-top)]`, full-screen overlays pad top and bottom.
-- **UI check (phase 9):** start the "ui-check" preview (scratch DB), seed it
+- **UI check (phase 9, extended in 11a):** start the "ui-check" preview (scratch DB), seed it
   with `node scripts/ui-stress-data.mjs http://127.0.0.1:8765`, copy
   `scripts/ui-check.js` into `build/`, then eval it in each route via iframes
   (360/375/412 × light/dark × 100/130 %). It finds overflow, clipping, spills,
   overlaps and small tap targets, not ugly-but-fitting layouts: still look.
+  Phase 11a added `contrast`, `fixed-overlap`, `focus` (static: programmatic
+  focus never matches `:focus-visible` on buttons) and `icon-missing`. Harness
+  pitfalls: set the theme through localStorage `kitchenforge.theme` before
+  loading the iframe (toggling `.dark` afterwards measures mid-transition
+  colours), wait until `document.styleSheets` is non-empty, and unregister
+  the service worker after a rebuild or you test the old bundle.
+- **Design system (phase 11a):** tokens live in `app.css` as `--kf-*` (light in
+  `:root`, dark in `.dark`) behind Tailwind colours `bg`, `surface`,
+  `surface-2`, `border`, `outline`, `text`, `text-2`, `text-3`, `primary`,
+  `on-primary`, `primary-soft`, `on-primary-soft`, `success`, `warning`,
+  `danger`, `on-danger`, `protein`, `carbs`, `fat`; type scale utilities
+  `type-display` … `type-caption` (rem, ≥ 12 px); `font-num` (DM Mono digits)
+  for changing numbers; `rounded-card` (20 px), `shadow-1/2` (none in dark,
+  use a `border` there), `ease-standard`, `z-sticky`/`z-bottom-stack`.
+  `tests/tokens.test.ts` checks every allowed pair's WCAG contrast from the
+  hex values in `app.css`. Primitives are in `src/lib/components/ui/` (Dialog
+  and Sheet are `<dialog>.showModal()`, Menu and Snackbar the Popover API —
+  no hand-rolled focus traps); the dev-only gallery `/dev/ui` shows them all
+  (start the "frontend-dev" preview; the build answers 404). New screens use
+  tokens and primitives, never raw `amber-*`/`zinc-*`. A popover element must
+  not get a plain `flex`/`grid` class (it overrides the UA `display: none`);
+  use `[&:popover-open]:flex`.
+- **Icons:** `<Icon name="…">` (`ui/Icon.svelte`), names typed by `IconName`
+  from `src/lib/icons.ts`. The font is subset to exactly that list: add a
+  name there (sorted), run `node scripts/fetch-fonts.mjs` (writes
+  `static/fonts/` + `fonts.lock.json`), commit both; `npm test` fails until
+  they match, and `ui-check.js` reports `icon-missing` in the gallery. Fonts
+  are precached by Workbox (`woff2` in `globPatterns`) and bundled in
+  `build-native`. The theme class is set before first paint by the inline
+  script in `app.html` (same localStorage key as `applyTheme`).
 - **PWA:** `injectRegister` is disabled and the service worker is registered
   explicitly in `+layout.svelte` via `virtual:pwa-register`, and the manifest is
   linked explicitly in `app.html`. `adapter-static` rewrites `index.html` after
@@ -374,8 +407,6 @@ Layout fixed by SPEC §3. What exists today:
   pantry, mealprep inventory, recipes and ingredients, synced in the home
   network — GET cache, ordered outbox with client op-IDs deduped server-side,
   temp-ID remapping, failed ops surfaced, last-write-wins; amend SPEC §1.
-- `lucide-svelte@1.0.1` is deprecated upstream in favour of `@lucide/svelte`;
-  it is kept because SPEC §2 names it. Flagged as a future swap.
 - Auth is optional and minimal: only when `KITCHENFORGE_PASSCODE` is set
   (HttpOnly cookie, 30 days, value is an HMAC of the passcode). No user
   management. Implemented in phase 5 (`routers/auth.py` + `PasscodeMiddleware`).

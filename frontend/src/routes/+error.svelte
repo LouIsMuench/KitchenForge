@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { page } from '$app/state';
-	import { TriangleAlert } from 'lucide-svelte';
+	import Icon from '$lib/components/ui/Icon.svelte';
 
 	// SPEC.md section 8: errors must be friendly, never a crash.
 	const isNotFound = $derived(page.status === 404);
@@ -11,11 +11,11 @@
 </svelte:head>
 
 <div class="flex flex-col items-center justify-center gap-4 py-16 text-center">
-	<TriangleAlert class="text-amber-600" size={40} aria-hidden="true" />
+	<Icon name="warning" class="text-amber-600" size={40} />
 	<h1 class="text-xl font-semibold">
 		{isNotFound ? 'Seite nicht gefunden' : 'Etwas ist schiefgelaufen'}
 	</h1>
-	<p class="max-w-sm text-sm text-zinc-500 dark:text-zinc-400">
+	<p class="max-w-sm text-sm text-text-3">
 		{#if isNotFound}
 			Diese Adresse existiert nicht (mehr).
 		{:else}

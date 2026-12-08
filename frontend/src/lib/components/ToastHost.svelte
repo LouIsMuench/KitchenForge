@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { CheckCircle2, Info, X, XCircle } from 'lucide-svelte';
+	import Icon from '$lib/components/ui/Icon.svelte';
 	import { dismissToast, toasts, type ToastKind } from '$lib/stores/ui';
 
 	// SPEC.md section 9.0: toasts for success and error feedback.
@@ -11,9 +11,9 @@
 	};
 
 	const icons = {
-		success: CheckCircle2,
-		error: XCircle,
-		info: Info
+		success: 'check_circle',
+		error: 'cancel',
+		info: 'info'
 	} as const;
 </script>
 
@@ -30,7 +30,7 @@
 			]}"
 			role="status"
 		>
-			<svelte:component this={icons[toast.kind]} size={20} class="mt-0.5 shrink-0" aria-hidden="true" />
+			<Icon name={icons[toast.kind]} size={20} class="mt-0.5 shrink-0" />
 			<p class="flex-1 text-sm font-medium">{toast.message}</p>
 			<button
 				type="button"
@@ -38,7 +38,7 @@
 				aria-label="Meldung schließen"
 				onclick={() => dismissToast(toast.id)}
 			>
-				<X size={16} aria-hidden="true" />
+				<Icon name="close" size={16} />
 			</button>
 		</div>
 	{/each}

@@ -6,7 +6,7 @@
 	 * ingredient form. Photos live only in this component's memory.
 	 */
 	import { onDestroy } from 'svelte';
-	import { Camera, X } from 'lucide-svelte';
+	import Icon from '$lib/components/ui/Icon.svelte';
 	import { ApiError, readLabel } from '$lib/api';
 	import { CameraDeniedError, takePhoto } from '$lib/native';
 	import { isNativeApp } from '$lib/server';
@@ -117,7 +117,7 @@
 			<img src={photo.url} alt={title} class="size-20 shrink-0 rounded-lg object-cover" />
 		{:else}
 			<span class="grid size-20 shrink-0 place-items-center rounded-lg bg-zinc-100 text-zinc-400 dark:bg-zinc-800" aria-hidden="true">
-				<Camera size={24} />
+				<Icon name="photo_camera" size={24} />
 			</span>
 		{/if}
 		<div class="min-w-0 flex-1 space-y-2">
@@ -166,7 +166,7 @@
 					disabled={reading}
 					onclick={onclose}
 				>
-					<X size={18} aria-hidden="true" />
+					<Icon name="close" size={18} />
 				</button>
 			</div>
 

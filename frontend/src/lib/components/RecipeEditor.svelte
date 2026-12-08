@@ -8,15 +8,7 @@
 
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
-	import {
-		Camera,
-		ChevronDown,
-		ChevronUp,
-		Clock,
-		Plus,
-		Trash2,
-		Upload
-	} from 'lucide-svelte';
+	import Icon from '$lib/components/ui/Icon.svelte';
 	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
 	import IngredientPicker from '$lib/components/IngredientPicker.svelte';
 	import IngredientModal from '$lib/components/IngredientModal.svelte';
@@ -494,10 +486,10 @@
 					class="flex min-h-[44px] cursor-pointer items-center gap-2 rounded-lg border border-zinc-300 px-3 py-2 text-sm font-medium hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
 				>
 					{#if pendingPreview || imageUrl}
-						<Camera size={16} aria-hidden="true" />
+						<Icon name="photo_camera" size={16} />
 						Ersetzen
 					{:else}
-						<Upload size={16} aria-hidden="true" />
+						<Icon name="upload" size={16} />
 						Bild wählen
 					{/if}
 					<input
@@ -513,7 +505,7 @@
 						class="flex min-h-[44px] items-center gap-2 rounded-lg border border-zinc-300 px-3 py-2 text-sm font-medium text-red-600 hover:bg-red-50 dark:border-zinc-700 dark:hover:bg-red-950/40"
 						onclick={dropImage}
 					>
-						<Trash2 size={16} aria-hidden="true" />
+						<Icon name="delete" size={16} />
 						Entfernen
 					</button>
 				{/if}
@@ -567,7 +559,7 @@
 						disabled={servings <= 1}
 						onclick={() => (servings = Math.max(1, servings - 1))}
 					>
-						<ChevronDown size={18} aria-hidden="true" />
+						<Icon name="expand_more" size={18} />
 					</button>
 					<input
 						type="number"
@@ -582,7 +574,7 @@
 						aria-label="Eine Portion mehr"
 						onclick={() => (servings = Math.min(100, servings + 1))}
 					>
-						<ChevronUp size={18} aria-hidden="true" />
+						<Icon name="expand_less" size={18} />
 					</button>
 				</div>
 			</label>
@@ -714,7 +706,7 @@
 										disabled={index === 0}
 										onclick={() => moveRow(index, -1)}
 									>
-										<ChevronUp size={16} aria-hidden="true" />
+										<Icon name="expand_less" size={16} />
 									</button>
 									<button
 										type="button"
@@ -723,7 +715,7 @@
 										disabled={index === rows.length - 1}
 										onclick={() => moveRow(index, 1)}
 									>
-										<ChevronDown size={16} aria-hidden="true" />
+										<Icon name="expand_more" size={16} />
 									</button>
 									<button
 										type="button"
@@ -731,7 +723,7 @@
 										aria-label="Zutat entfernen"
 										onclick={() => removeRow(row.key)}
 									>
-										<Trash2 size={16} aria-hidden="true" />
+										<Icon name="delete" size={16} />
 									</button>
 								</div>
 							</div>
@@ -743,7 +735,7 @@
 				class="mt-3 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-dashed border-zinc-300 px-3 py-2 font-medium text-amber-700 hover:bg-amber-50 dark:border-zinc-700 dark:text-amber-400 dark:hover:bg-amber-950/40"
 				onclick={addRow}
 			>
-				<Plus size={16} aria-hidden="true" />
+				<Icon name="add" size={16} />
 				Zutat hinzufügen
 			</button>
 		</section>
@@ -773,7 +765,7 @@
 									disabled={index === 0}
 									onclick={() => moveStep(index, -1)}
 								>
-									<ChevronUp size={16} aria-hidden="true" />
+									<Icon name="expand_less" size={16} />
 								</button>
 								<button
 									type="button"
@@ -782,7 +774,7 @@
 									disabled={index === steps.length - 1}
 									onclick={() => moveStep(index, 1)}
 								>
-									<ChevronDown size={16} aria-hidden="true" />
+									<Icon name="expand_more" size={16} />
 								</button>
 								<button
 									type="button"
@@ -790,7 +782,7 @@
 									aria-label="Schritt entfernen"
 									onclick={() => removeStep(step.key)}
 								>
-									<Trash2 size={16} aria-hidden="true" />
+									<Icon name="delete" size={16} />
 								</button>
 							</div>
 						</div>
@@ -800,7 +792,7 @@
 							<ul class="mt-2 ml-9 flex flex-wrap gap-1.5">
 								{#each findDurations(step.text) as duration, durationIndex (duration.index + '-' + durationIndex)}
 									<li class="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2.5 py-1 text-xs font-medium text-amber-800 dark:text-amber-300">
-										<Clock size={12} aria-hidden="true" />
+										<Icon name="schedule" size={12} />
 										⏱ {duration.label}
 									</li>
 								{/each}
@@ -857,7 +849,7 @@
 				class="mt-3 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-dashed border-zinc-300 px-3 py-2 font-medium text-amber-700 hover:bg-amber-50 dark:border-zinc-700 dark:text-amber-400 dark:hover:bg-amber-950/40"
 				onclick={addStep}
 			>
-				<Plus size={16} aria-hidden="true" />
+				<Icon name="add" size={16} />
 				Schritt
 			</button>
 		</section>

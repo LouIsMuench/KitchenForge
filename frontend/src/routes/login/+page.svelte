@@ -9,7 +9,7 @@
 	 */
 
 	import { onMount } from 'svelte';
-	import { KeyRound } from 'lucide-svelte';
+	import Icon from '$lib/components/ui/Icon.svelte';
 	import { ApiError, fetchAuthStatus, login } from '$lib/api';
 
 	let passcode = $state('');
@@ -53,7 +53,7 @@
 <div class="mx-auto flex min-h-[70dvh] max-w-sm flex-col justify-center">
 	<div class="rounded-2xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-zinc-900">
 		<div class="mb-4 flex items-center gap-2">
-			<KeyRound size={20} aria-hidden="true" />
+			<Icon name="key" size={20} />
 			<h1 class="text-xl font-semibold tracking-tight">Anmelden</h1>
 		</div>
 		<p class="mb-4 text-sm text-zinc-500 dark:text-zinc-400">

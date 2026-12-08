@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { X } from 'lucide-svelte';
+	import Icon from '$lib/components/ui/Icon.svelte';
 
 	// Small confirm dialog used for destructive actions (SPEC.md 9.2, 9.3, 9.8).
 	interface Props {
@@ -55,7 +55,7 @@
 					aria-label="Dialog schließen"
 					onclick={oncancel}
 				>
-					<X size={18} aria-hidden="true" />
+					<Icon name="close" size={18} />
 				</button>
 			</div>
 			<p class="mb-5 text-sm text-zinc-600 dark:text-zinc-300">{message}</p>

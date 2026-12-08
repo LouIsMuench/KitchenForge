@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Users } from 'lucide-svelte';
+	import Icon from '$lib/components/ui/Icon.svelte';
 	import MacroChips from '$lib/components/MacroChips.svelte';
 	import RecipeImage from '$lib/components/RecipeImage.svelte';
 	import type { RecipeSummary } from '$lib/types';
@@ -41,7 +41,7 @@
 				{/if}
 			</ul>
 			<span class="flex shrink-0 items-center gap-1 text-xs text-zinc-500 dark:text-zinc-400">
-				<Users size={14} aria-hidden="true" />
+				<Icon name="group" size={14} />
 				{recipe.servings}
 			</span>
 		</div>

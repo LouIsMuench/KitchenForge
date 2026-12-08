@@ -10,7 +10,7 @@
 	 */
 
 	import { onMount } from 'svelte';
-	import { ChefHat, Pencil, Plus, ScanLine, Search, Trash2 } from 'lucide-svelte';
+	import Icon from '$lib/components/ui/Icon.svelte';
 	import BarcodeScannerModal from '$lib/components/BarcodeScannerModal.svelte';
 	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
 	import IngredientModal from '$lib/components/IngredientModal.svelte';
@@ -173,7 +173,7 @@
 			title={scanHint ?? 'Barcode mit der Kamera scannen'}
 			onclick={() => (scannerOpen = true)}
 		>
-			<ScanLine size={18} aria-hidden="true" />
+			<Icon name="barcode_scanner" size={18} />
 			<span class="hidden sm:inline">Scannen</span>
 			<span class="sr-only">{scannerSupported ? 'Barcode scannen' : scanHint}</span>
 		</button>
@@ -182,7 +182,7 @@
 			class="flex min-h-[44px] items-center gap-2 rounded-lg bg-amber-600 px-3 py-2.5 font-medium text-white"
 			onclick={() => openCreate()}
 		>
-			<Plus size={18} aria-hidden="true" />
+			<Icon name="add" size={18} />
 			Neue Zutat
 		</button>
 	</div>
@@ -196,11 +196,9 @@
 {/if}
 
 <div class="relative mb-4">
-	<Search
+	<Icon name="search"
 		size={18}
-		class="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-zinc-400"
-		aria-hidden="true"
-	/>
+		class="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-zinc-400" />
 	<input
 		type="search"
 		bind:value={query}
@@ -236,7 +234,7 @@
 			<OffSearchResults {query} {ingredients} onpick={openFromProduct} onexisting={openEdit} />
 		</div>
 	{/if}
-	<p class="mb-2 text-xs text-zinc-500 dark:text-zinc-400">
+	<p class="mb-2 text-xs text-text-3">
 		{visible.length} von {ingredients.length} Zutaten
 	</p>
 	<ul class="space-y-2">
@@ -288,7 +286,7 @@
 							aria-label="{ingredient.name} bearbeiten"
 							onclick={() => openEdit(ingredient)}
 						>
-							<Pencil size={16} aria-hidden="true" />
+							<Icon name="edit" size={16} />
 						</button>
 						<button
 							type="button"
@@ -296,7 +294,7 @@
 							aria-label="{ingredient.name} löschen"
 							onclick={() => (pendingDelete = ingredient)}
 						>
-							<Trash2 size={16} aria-hidden="true" />
+							<Icon name="delete" size={16} />
 						</button>
 					</div>
 				</div>
@@ -306,7 +304,7 @@
 
 	{#if visible.length === 0}
 		<div class="flex flex-col items-center gap-3 rounded-xl border border-dashed border-zinc-300 px-6 py-12 text-center dark:border-zinc-700">
-			<ChefHat class="text-zinc-400" size={32} aria-hidden="true" />
+			<Icon name="skillet" class="text-zinc-400" size={32} />
 			<p class="font-medium">Keine Treffer</p>
 			<button
 				type="button"

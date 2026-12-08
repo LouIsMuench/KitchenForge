@@ -9,7 +9,7 @@
 	import { needsServerSetup } from '$lib/server';
 	import { applyTheme, loadTheme, online } from '$lib/stores/ui';
 	import { initTimerStore } from '$lib/stores/timer';
-	import { WifiOff } from 'lucide-svelte';
+	import Icon from '$lib/components/ui/Icon.svelte';
 
 	let { children } = $props();
 
@@ -35,8 +35,11 @@
 	// SPEC.md section 9.0: dark mode is the class strategy, follows the system
 	// unless the settings screen (phase 4) overrides it.
 	onMount(() => {
-		const preference = loadTheme();
-		applyTheme(preference);
+		applyTheme(loadTheme());
+		// "System" follows a later OS switch too, not just the one at start.
+		const scheme = matchMedia('(prefers-color-scheme: dark)');
+		const onScheme = () => applyTheme(loadTheme());
+		scheme.addEventListener('change', onScheme);
 		// The native build (apk/) ships without the PWA plugin: the APK already
 		// carries every file, and a service worker inside the WebView would only
 		// pin stale bundles. The constant folds away, dropping the import there.
@@ -45,6 +48,7 @@
 				registerSW({ immediate: true });
 			});
 		}
+		return () => scheme.removeEventListener('change', onScheme);
 	});
 
 	// SPEC.md sections 6.3 and 9.5: the timer store rehydrates persisted timers
@@ -57,7 +61,7 @@
      bottom navigation on mobile and of the sidebar from md up. -->
 <!-- APK edge-to-edge: content starts below the status bar, and an opaque strip
      keeps scrolled content from showing behind its icons (0 px in a browser). -->
-<div class="fixed inset-x-0 top-0 z-40 h-[env(safe-area-inset-top)] bg-zinc-50 dark:bg-zinc-950"></div>
+<div class="fixed inset-x-0 top-0 z-40 h-[env(safe-area-inset-top)] bg-bg"></div>
 <div class="pt-[env(safe-area-inset-top)] md:pl-56">
 	{#if !$online}
 		<!-- SPEC.md section 9.0: offline is read-only, so the banner says so. -->
@@ -65,7 +69,7 @@
 			class="flex items-center justify-center gap-2 bg-amber-500 px-4 py-2 text-sm font-medium text-white"
 			role="status"
 		>
-			<WifiOff size={16} aria-hidden="true" />
+			<Icon name="cloud_off" size={16} />
 			Offline – schreibgeschützt
 		</div>
 	{/if}

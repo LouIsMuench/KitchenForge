@@ -5,7 +5,7 @@
 	 * ~10 searches per minute); a busy OFF (503) is retried after 0.8 s and
 	 * 3.2 s. A hit whose barcode is already in the catalog opens that ingredient.
 	 */
-	import { Check, Plus, Search } from 'lucide-svelte';
+	import Icon from '$lib/components/ui/Icon.svelte';
 	import { fmt1, OffBusyError, searchOff, withRetry } from '$lib/foodSearch';
 	import { online } from '$lib/stores/ui';
 	import type { BarcodeProduct, Ingredient } from '$lib/types';
@@ -134,7 +134,7 @@
 										? 'border-[1.5px] border-amber-600 text-amber-700 dark:text-amber-400'
 										: 'bg-zinc-100 dark:bg-zinc-800'}"
 								>
-									{#if known}<Check size={20} />{:else}<Plus size={20} />{/if}
+									{#if known}<Icon name="check" size={20} />{:else}<Icon name="add" size={20} />{/if}
 								</span>
 							</button>
 						</li>
@@ -164,7 +164,7 @@
 		{:else}
 			<button type="button" class={buttonClass} onclick={search} disabled={!$online}>
 				{#if $online}
-					<Search size={16} aria-hidden="true" />
+					<Icon name="search" size={16} />
 					<span class="min-w-0 truncate">„{term}“ online suchen</span>
 				{:else}
 					Offline – nur dein Katalog

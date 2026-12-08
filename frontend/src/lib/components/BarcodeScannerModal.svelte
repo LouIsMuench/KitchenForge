@@ -18,7 +18,7 @@
 	 */
 
 	import { onDestroy } from 'svelte';
-	import { Barcode, Camera, RefreshCw, X } from 'lucide-svelte';
+	import Icon from '$lib/components/ui/Icon.svelte';
 	import { ApiError, lookupBarcode } from '$lib/api';
 	import {
 		createDetector,
@@ -221,18 +221,18 @@
 				aria-label="Scanner schließen"
 				onclick={onclose}
 			>
-				<X size={22} aria-hidden="true" />
+				<Icon name="close" size={22} />
 			</button>
 		</header>
 
 		{#if !supported}
 			<div class="flex flex-1 flex-col items-center justify-center gap-4 px-6 text-center">
-				<Camera size={40} class="text-zinc-400" aria-hidden="true" />
+				<Icon name="photo_camera" size={40} class="text-zinc-400" />
 				<p class="max-w-sm text-sm text-zinc-300">{blocker ?? UNSUPPORTED_HINT}</p>
 			</div>
 		{:else if found}
 			<div class="flex flex-1 flex-col items-center justify-center gap-4 px-6 text-center">
-				<Barcode size={40} class="text-amber-400" aria-hidden="true" />
+				<Icon name="barcode" size={40} class="text-amber-400" />
 				<p class="text-sm text-zinc-300">Gefunden:</p>
 				<p class="text-xl font-semibold">{found.product_name}</p>
 				<p class="text-sm text-zinc-400">
@@ -253,14 +253,14 @@
 						class="flex min-h-[44px] items-center justify-center gap-2 rounded-lg border border-white/30 px-4 py-2.5 font-medium"
 						onclick={rescan}
 					>
-						<RefreshCw size={16} aria-hidden="true" />
+						<Icon name="refresh" size={16} />
 						Erneut scannen
 					</button>
 				</div>
 			</div>
 		{:else if native}
 			<div class="flex flex-1 flex-col items-center justify-center gap-4 px-6 text-center">
-				<Barcode size={40} class="text-amber-400" aria-hidden="true" />
+				<Icon name="barcode" size={40} class="text-amber-400" />
 				<button
 					type="button"
 					disabled={busy}
@@ -317,7 +317,7 @@
 					class="mt-3 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-amber-600 px-4 py-2.5 font-medium text-white"
 					onclick={() => manual(true)}
 				>
-					<Camera size={18} aria-hidden="true" />
+					<Icon name="photo_camera" size={18} />
 					Nährwerttabelle fotografieren
 				</button>
 			{/if}

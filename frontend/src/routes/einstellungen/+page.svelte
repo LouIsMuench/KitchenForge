@@ -9,22 +9,8 @@
 	 */
 
 	import { onMount } from 'svelte';
-	import {
-		Check,
-		Database,
-		Download,
-		House,
-		Info,
-		Monitor,
-		Moon,
-		Pencil,
-		Plus,
-		Sun,
-		Trash2,
-		Upload,
-		UtensilsCrossed,
-		X
-	} from 'lucide-svelte';
+	import Icon from '$lib/components/ui/Icon.svelte';
+	import type { IconName } from '$lib/icons';
 	import AiSettingsSection from '$lib/components/AiSettingsSection.svelte';
 	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
 	import {
@@ -170,10 +156,10 @@
 		}
 	}
 
-	const THEME_OPTIONS: { value: ThemePreference; label: string; icon: typeof Sun }[] = [
-		{ value: 'system', label: 'System', icon: Monitor },
-		{ value: 'light', label: 'Hell', icon: Sun },
-		{ value: 'dark', label: 'Dunkel', icon: Moon }
+	const THEME_OPTIONS: { value: ThemePreference; label: string; icon: IconName }[] = [
+		{ value: 'system', label: 'System', icon: 'brightness_auto' },
+		{ value: 'light', label: 'Hell', icon: 'light_mode' },
+		{ value: 'dark', label: 'Dunkel', icon: 'dark_mode' }
 	];
 
 	function startCreate() {
@@ -253,7 +239,7 @@
 	<!-- APK only: the Pi's home-network address (SPEC.md section 2). -->
 	<section class="mb-4 rounded-2xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900">
 		<h2 class="mb-1 flex items-center gap-2 font-semibold">
-			<House size={18} aria-hidden="true" />
+			<Icon name="home" size={18} />
 			Server im Heimnetz
 		</h2>
 		<p class="mb-3 text-sm text-zinc-500 dark:text-zinc-400">
@@ -303,7 +289,7 @@
 					: 'border-zinc-300 hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800'}"
 				onclick={() => setTheme(option.value)}
 			>
-				<option.icon size={18} aria-hidden="true" />
+				<Icon name={option.icon} size={18} />
 				{option.label}
 			</button>
 		{/each}
@@ -317,7 +303,7 @@
 		class="flex min-h-[44px] items-center justify-between gap-2 rounded-lg border border-zinc-300 px-3 py-2.5 font-medium hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
 	>
 		<span class="flex items-center gap-2">
-			<UtensilsCrossed size={18} aria-hidden="true" />
+			<Icon name="restaurant" size={18} />
 			Zutatenverwaltung
 		</span>
 		<span aria-hidden="true">›</span>
@@ -330,13 +316,13 @@
 			class="flex min-h-[44px] items-center justify-center gap-2 rounded-lg border border-zinc-300 px-3 py-2.5 font-medium hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
 			onclick={exportBackup}
 		>
-			<Download size={16} aria-hidden="true" />
+			<Icon name="download" size={16} />
 			Export (JSON)
 		</button>
 		<label
 			class="flex min-h-[44px] cursor-pointer items-center justify-center gap-2 rounded-lg border border-zinc-300 px-3 py-2.5 font-medium hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
 		>
-			<Upload size={16} aria-hidden="true" />
+			<Icon name="upload" size={16} />
 			Import
 			<input
 				type="file"
@@ -385,7 +371,7 @@
 							aria-label="{profile.name} bearbeiten"
 							onclick={() => startEdit(profile)}
 						>
-							<Pencil size={16} aria-hidden="true" />
+							<Icon name="edit" size={16} />
 						</button>
 						<button
 							type="button"
@@ -393,7 +379,7 @@
 							aria-label="{profile.name} löschen"
 							onclick={() => (deleteTarget = profile)}
 						>
-							<Trash2 size={16} aria-hidden="true" />
+							<Icon name="delete" size={16} />
 						</button>
 					</div>
 				</li>
@@ -450,7 +436,7 @@
 					disabled={saving}
 					class="flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-lg bg-amber-600 px-4 py-2.5 font-medium text-white disabled:opacity-60"
 				>
-					<Check size={16} aria-hidden="true" />
+					<Icon name="check" size={16} />
 					{saving ? 'Speichert …' : editingId === 'new' ? 'Anlegen' : 'Speichern'}
 				</button>
 				<button
@@ -458,7 +444,7 @@
 					class="flex min-h-[44px] items-center justify-center gap-2 rounded-lg border border-zinc-300 px-4 py-2.5 font-medium hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
 					onclick={cancelEdit}
 				>
-					<X size={16} aria-hidden="true" />
+					<Icon name="close" size={16} />
 					Abbrechen
 				</button>
 			</div>
@@ -469,7 +455,7 @@
 			class="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-zinc-300 px-3 py-2.5 text-sm font-medium hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
 			onclick={startCreate}
 		>
-			<Plus size={16} aria-hidden="true" />
+			<Icon name="add" size={16} />
 			Profil hinzufügen
 		</button>
 	{/if}
@@ -482,8 +468,8 @@
 
 <section class="rounded-2xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900">
 	<h2 class="mb-3 flex items-center gap-2 font-semibold">
-		<Info size={18} aria-hidden="true" />
-		Info
+		<Icon name="info" size={18} />
+		'info'
 	</h2>
 	<dl class="space-y-2 text-sm">
 		<div class="flex items-center justify-between gap-3">
@@ -504,14 +490,14 @@
 				{#if pingFailed}
 					nicht erreichbar
 				{:else}
-					<Check size={14} aria-hidden="true" />
+					<Icon name="check" size={14} />
 					{health?.status ?? 'prüfe …'}
 				{/if}
 			</dd>
 		</div>
 	</dl>
 	<p class="mt-3 flex items-center gap-1.5 text-xs text-zinc-500 dark:text-zinc-400">
-		<Database size={12} aria-hidden="true" />
+		<Icon name="database" size={12} />
 		SQLite im WAL-Modus
 	</p>
 </section>

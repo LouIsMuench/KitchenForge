@@ -55,7 +55,7 @@ export default defineConfig(({ mode }) => ({
 				]
 			},
 			workbox: {
-				globPatterns: ['**/*.{js,css,html,webmanifest,svg,png,ico,webp}'],
+				globPatterns: ['**/*.{js,css,html,webmanifest,svg,png,ico,webp,woff2}'],
 				navigateFallback: '/index.html',
 				runtimeCaching: [
 					{

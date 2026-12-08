@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Plus, X } from 'lucide-svelte';
+	import Icon from '$lib/components/ui/Icon.svelte';
 	import { createTag, listTags } from '$lib/api';
 	import { pushToast } from '$lib/stores/ui';
 	import type { Tag } from '$lib/types';
@@ -79,7 +79,7 @@
 					aria-label="{tag} entfernen"
 					onclick={() => remove(tag)}
 				>
-					<X size={14} aria-hidden="true" />
+					<Icon name="close" size={14} />
 				</button>
 			</li>
 		{/each}
@@ -102,7 +102,7 @@
 				class="flex min-h-[44px] shrink-0 items-center gap-1 rounded-lg border border-zinc-300 px-3 py-2 text-sm font-medium hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
 				onclick={() => add(draft)}
 			>
-				<Plus size={16} aria-hidden="true" />
+				<Icon name="add" size={16} />
 				Hinzufügen
 			</button>
 		</div>

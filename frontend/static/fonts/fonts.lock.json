@@ -1,0 +1,110 @@
+{
+	"fetched": "2026-12-08",
+	"icons": [
+		"ac_unit",
+		"add",
+		"add_box",
+		"alarm",
+		"arrow_back",
+		"auto_awesome",
+		"barcode",
+		"barcode_scanner",
+		"block",
+		"brightness_auto",
+		"cancel",
+		"check",
+		"check_circle",
+		"chevron_right",
+		"close",
+		"cloud_off",
+		"dark_mode",
+		"database",
+		"delete",
+		"download",
+		"edit",
+		"egg_alt",
+		"error",
+		"expand_less",
+		"expand_more",
+		"filter_list",
+		"grain",
+		"grocery",
+		"group",
+		"home",
+		"info",
+		"inventory_2",
+		"key",
+		"kitchen",
+		"light_mode",
+		"lightbulb",
+		"local_fire_department",
+		"menu_book",
+		"more_horiz",
+		"more_time",
+		"more_vert",
+		"movie",
+		"notifications_active",
+		"pause",
+		"photo_camera",
+		"play_arrow",
+		"radio_button_unchecked",
+		"refresh",
+		"remove",
+		"restart_alt",
+		"restaurant",
+		"scale",
+		"schedule",
+		"search",
+		"settings",
+		"shopping_basket",
+		"skillet",
+		"sort",
+		"takeout_dining",
+		"thermometer",
+		"timer",
+		"tune",
+		"undo",
+		"upload",
+		"warning"
+	],
+	"files": {
+		"dm-sans-latin.woff2": {
+			"url": "https://fonts.gstatic.com/s/dmsans/v17/rP2Hp2ywxg089UriCZOIHQ.woff2",
+			"bytes": 62724,
+			"sha256": "ca72d2bcea8f4daa783dbdfa2d9b46068c3ce38168e05918fb867aa453b4f890",
+			"unicodeRange": "U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD"
+		},
+		"dm-sans-latin-ext.woff2": {
+			"url": "https://fonts.gstatic.com/s/dmsans/v17/rP2Hp2ywxg089UriCZ2IHSeH.woff2",
+			"bytes": 31292,
+			"sha256": "5d18d31d23ada61ebee1d589b11d5da30db9e158f589d5e35221ba2b1a45de54",
+			"unicodeRange": "U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF"
+		},
+		"dm-mono-500-digits.woff2": {
+			"url": "https://fonts.gstatic.com/l/font?kit=aFTR7PB1QTsUX8KYvumzIYG_Y53NbGt7jJxJXIDf&skey=e96fea085afb5a8a&v=v16",
+			"bytes": 4048,
+			"sha256": "d747daa8501d616bba563f121098233ae8e00e54113380f9a7da5125359a6370",
+			"unicodeRange": "U+30-3a"
+		},
+		"material-symbols-rounded.woff2": {
+			"url": "https://fonts.gstatic.com/l/font?kit=syl7-zNym6YjUruM-QrEh7-nyTnjDwKNJ_190FjpZIvLgyidOK7BDB_Qb9vUdV6_gjDK-P3JuF_Zs-obHph2-jOcZTKPq96lOcyxpO3SySmBF3vIQPUMdt54-iIfVzNQCk5AyEliPrLjDt-iiFqeoWkqPzv5ws1s4N9GcCWTAEYkZK4w_7dq6LRuvtYgvxDExfWDLeYYQNchHMLXffSGT4_Af5E8dryWmY9CnwOUDjcM&skey=70ddea8fe54d532e&v=v390",
+			"bytes": 11984,
+			"sha256": "52a56f830bd1a3045d64555d8e20116c827ea6249783425a866eada12139248e"
+		},
+		"OFL.txt": {
+			"url": "https://raw.githubusercontent.com/google/fonts/main/ofl/dmsans/OFL.txt",
+			"bytes": 4482,
+			"sha256": "9af36190332437f5ecd09974de43c1f7c77a310a996cdd8ceb25628b458840e1"
+		},
+		"OFL-DMMono.txt": {
+			"url": "https://raw.githubusercontent.com/google/fonts/main/ofl/dmmono/OFL.txt",
+			"bytes": 4484,
+			"sha256": "2bada5ea45c3c63b7f1ea1f88ce9672c9e4f0c42b2c3b7378949084fe55a3066"
+		},
+		"LICENSE-Apache-2.0.txt": {
+			"url": "https://raw.githubusercontent.com/google/material-design-icons/master/LICENSE",
+			"bytes": 11357,
+			"sha256": "58d1e17ffe5109a7ae296caafcadfdbe6a7d176f0bc4ab01e12a689b0499d8bd"
+		}
+	}
+}

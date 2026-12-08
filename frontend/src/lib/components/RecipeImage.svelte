@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { ImageOff } from 'lucide-svelte';
+	import Icon from '$lib/components/ui/Icon.svelte';
 	import { apiUrl } from '$lib/server';
 
 	// SPEC.md section 8: without an image the UI shows a generated SVG tile
@@ -52,7 +52,7 @@
 			<span class="text-5xl font-semibold text-amber-700/70 dark:text-amber-300/60">{initials}</span>
 		{:else}
 			<div class="flex flex-col items-center gap-1 text-amber-700/70 dark:text-amber-300/60">
-				<ImageOff size={22} aria-hidden="true" />
+				<Icon name="restaurant" size={22} />
 				<span class="text-lg font-semibold">{initials}</span>
 			</div>
 		{/if}

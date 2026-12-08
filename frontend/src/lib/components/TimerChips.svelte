@@ -10,7 +10,7 @@
 	 */
 
 	import { get } from 'svelte/store';
-	import { Timer } from 'lucide-svelte';
+	import Icon from '$lib/components/ui/Icon.svelte';
 	import { pushToast } from '$lib/stores/ui';
 	import { startTimer, timers } from '$lib/stores/timer';
 	import { formatDuration, findDurations } from '$lib/time';
@@ -77,7 +77,7 @@
 					title="Timer für {label} starten"
 					onclick={() => start(chip)}
 				>
-					<Timer size={large ? 18 : 14} aria-hidden="true" />
+					<Icon name="timer" size={large ? 18 : 14} />
 					{formatDuration(chip.seconds)}
 				</button>
 			</li>

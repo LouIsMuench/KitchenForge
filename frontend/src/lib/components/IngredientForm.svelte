@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
-	import { Info, Snowflake, Thermometer } from 'lucide-svelte';
+	import Icon from '$lib/components/ui/Icon.svelte';
 	import type { FreezerSuitability, IngredientWrite, LabelField } from '$lib/types';
 
 	// SPEC.md section 9.8 / 9.3 modal: every Ingredient field is editable here.
@@ -50,7 +50,7 @@
 {#snippet flag(field: LabelField)}
 	{#if flags.includes(field)}
 		<span class="mt-1 flex items-center gap-1 text-xs font-medium text-amber-800 dark:text-amber-300">
-			<Info size={14} class="shrink-0" aria-hidden="true" />
+			<Icon name="info" size={14} class="shrink-0" />
 			Bitte prüfen
 		</span>
 	{/if}
@@ -143,7 +143,7 @@
 	<div class="grid grid-cols-2 gap-3">
 		<label class={labelClass}>
 			<span class="inline-flex items-center gap-1">
-				<Thermometer size={12} aria-hidden="true" />
+				<Icon name="thermometer" size={12} />
 				Haltbar Kühlschrank (Tage)
 			</span>
 			<input
@@ -157,7 +157,7 @@
 		</label>
 		<label class={labelClass}>
 			<span class="inline-flex items-center gap-1">
-				<Snowflake size={12} aria-hidden="true" />
+				<Icon name="ac_unit" size={12} />
 				Haltbar TK (Monate)
 			</span>
 			<input

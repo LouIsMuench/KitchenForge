@@ -5,7 +5,22 @@
 		<link rel="icon" href="%sveltekit.assets%/favicon.png" />
 		<link rel="apple-touch-icon" href="%sveltekit.assets%/icons/apple-touch-icon.png" />
 		<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-		<meta name="theme-color" content="#d97706" />
+		<meta name="theme-color" content="#ffffff" />
+		<!-- Phase 11a: set the theme before the first paint (no light flash in
+		     dark mode). Same key and rule as applyTheme() in lib/stores/ui.ts,
+		     which also follows later system changes and updates theme-color. -->
+		<script>
+			try {
+				var t = localStorage.getItem('kitchenforge.theme');
+				if (t === 'dark' || (t !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches)) {
+					document.documentElement.classList.add('dark');
+					document.querySelector('meta[name=theme-color]').content = '#1f1b18';
+				}
+			} catch (e) {}
+		</script>
+		<!-- Self-hosted fonts (phase 11a); crossorigin is required for font preloads. -->
+		<link rel="preload" href="%sveltekit.assets%/fonts/dm-sans-latin.woff2" as="font" type="font/woff2" crossorigin />
+		<link rel="preload" href="%sveltekit.assets%/fonts/material-symbols-rounded.woff2" as="font" type="font/woff2" crossorigin />
 		<!-- SPEC.md section 9.0: the PWA manifest is linked explicitly. The
 		     plugin's automatic head injection is lost because adapter-static
 		     rewrites index.html after Vite's HTML transform. -->

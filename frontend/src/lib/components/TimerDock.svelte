@@ -9,7 +9,7 @@
 	 * alarm going until it is acknowledged by tapping.
 	 */
 
-	import { AlarmClock, Bell, ChevronDown, ChevronUp, Pause, Play, Plus, Timer, X } from 'lucide-svelte';
+	import Icon from '$lib/components/ui/Icon.svelte';
 	import { activeTimers, acknowledgeTimer, dismissTimer, extendTimer, pauseTimer, resumeTimer } from '$lib/stores/timer';
 	import { formatClock, remainingMs, sortTimers } from '$lib/timer';
 
@@ -50,7 +50,7 @@
 				aria-expanded={expanded}
 				onclick={() => (expanded = !expanded)}
 			>
-				<Timer size={18} class={anyExpired ? 'text-red-600 dark:text-red-400' : 'text-amber-600'} aria-hidden="true" />
+				<Icon name="timer" size={18} class={anyExpired ? 'text-red-600 dark:text-red-400' : 'text-amber-600'} />
 				<span class="font-semibold">{ordered.length}</span>
 				{#if next}
 					<span class="font-mono text-sm {anyExpired ? 'text-red-700 dark:text-red-300' : 'text-zinc-600 dark:text-zinc-300'}">
@@ -59,7 +59,7 @@
 				{/if}
 				{#if anyExpired}
 					<span class="ml-auto flex items-center gap-1 text-xs font-semibold text-red-700 dark:text-red-300">
-						<Bell size={14} aria-hidden="true" />
+						<Icon name="notifications_active" size={14} />
 						{alarmCount === 1 ? 'Fertig!' : `${alarmCount}× Fertig!`}
 					</span>
 				{:else}
@@ -68,9 +68,9 @@
 					</span>
 				{/if}
 				{#if expanded}
-					<ChevronDown size={18} class="shrink-0 text-zinc-500" aria-hidden="true" />
+					<Icon name="expand_more" size={18} class="shrink-0 text-zinc-500" />
 				{:else}
-					<ChevronUp size={18} class="shrink-0 text-zinc-500" aria-hidden="true" />
+					<Icon name="expand_less" size={18} class="shrink-0 text-zinc-500" />
 				{/if}
 			</button>
 
@@ -101,7 +101,7 @@
 										class="flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-lg bg-red-600 px-3 font-semibold text-white"
 										onclick={() => acknowledgeTimer(timer.id)}
 									>
-										<AlarmClock size={16} aria-hidden="true" />
+										<Icon name="alarm" size={16} />
 										Stopp
 									</button>
 								{:else if paused}
@@ -110,7 +110,7 @@
 										class="flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-zinc-300 px-3 text-sm font-medium dark:border-zinc-700"
 										onclick={() => resumeTimer(timer.id)}
 									>
-										<Play size={16} aria-hidden="true" />
+										<Icon name="play_arrow" size={16} />
 										Fortsetzen
 									</button>
 								{:else}
@@ -119,7 +119,7 @@
 										class="flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-zinc-300 px-3 text-sm font-medium dark:border-zinc-700"
 										onclick={() => pauseTimer(timer.id)}
 									>
-										<Pause size={16} aria-hidden="true" />
+										<Icon name="pause" size={16} />
 										Pause
 									</button>
 								{/if}
@@ -128,7 +128,7 @@
 									class="flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-zinc-300 px-3 text-sm font-medium dark:border-zinc-700"
 									onclick={() => extendTimer(timer.id)}
 								>
-									<Plus size={16} aria-hidden="true" />
+									<Icon name="add" size={16} />
 									1 Min
 								</button>
 								<button
@@ -137,7 +137,7 @@
 									aria-label="{timer.label} entfernen"
 									onclick={() => dismissTimer(timer.id)}
 								>
-									<X size={18} aria-hidden="true" />
+									<Icon name="close" size={18} />
 								</button>
 							</div>
 						</li>

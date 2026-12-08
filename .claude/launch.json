@@ -6,9 +6,24 @@
       "runtimeExecutable": "C:/Users/Louis/Documents/Reasonix/KitchenForge/.venv/Scripts/python.exe",
       "runtimeArgs": [
         "-c",
-        "import os, sys; os.environ['KITCHENFORGE_DB_PATH'] = r'C:/Users/Louis/AppData/Local/Temp/claude/s/808231110537/scratchpad/uidb/kitchenforge.db'; os.environ['KITCHENFORGE_STATIC_DIR'] = r'C:/Users/Louis/Documents/Reasonix/KitchenForge/frontend/build'; sys.path.insert(0, r'C:/Users/Louis/Documents/Reasonix/KitchenForge/backend'); import uvicorn; uvicorn.run('app.main:app', host='127.0.0.1', port=8765)"
+        "import os, sys; os.environ['KITCHENFORGE_DB_PATH'] = r'C:/Users/Louis/AppData/Local/Temp/claude/s/734881213178/scratchpad/uidb/kitchenforge.db'; os.environ['KITCHENFORGE_STATIC_DIR'] = r'C:/Users/Louis/Documents/Reasonix/KitchenForge/frontend/build'; sys.path.insert(0, r'C:/Users/Louis/Documents/Reasonix/KitchenForge/backend'); import uvicorn; uvicorn.run('app.main:app', host='127.0.0.1', port=8765)"
       ],
       "port": 8765
+    },
+    {
+      "name": "frontend-dev",
+      "runtimeExecutable": "C:/Program Files/nodejs/npm.cmd",
+      "runtimeArgs": [
+        "--prefix",
+        "C:/Users/Louis/Documents/Reasonix/KitchenForge/frontend",
+        "run",
+        "dev",
+        "--",
+        "--port",
+        "5174",
+        "--strictPort"
+      ],
+      "port": 5174
     }
   ]
 }

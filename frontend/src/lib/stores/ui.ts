@@ -59,4 +59,6 @@ export function applyTheme(preference: ThemePreference): void {
 		typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches;
 	const dark = preference === 'dark' || (preference === 'system' && prefersDark);
 	document.documentElement.classList.toggle('dark', dark);
+	// Browser chrome matches the surface token (app.css); the manifest keeps #d97706.
+	document.querySelector('meta[name=theme-color]')?.setAttribute('content', dark ? '#1f1b18' : '#ffffff');
 }

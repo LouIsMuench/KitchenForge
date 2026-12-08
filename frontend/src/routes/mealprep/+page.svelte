@@ -14,16 +14,7 @@
 
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
-	import {
-		AlertTriangle,
-		Check,
-		Package,
-		Plus,
-		Refrigerator,
-		Snowflake,
-		Trash2,
-		Utensils
-	} from 'lucide-svelte';
+	import Icon from '$lib/components/ui/Icon.svelte';
 	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
 	import {
 		ApiError,
@@ -363,7 +354,7 @@
 	>
 		Inventar
 		{#if inventory.length > 0}
-			<span class="ml-1 text-xs text-zinc-500 dark:text-zinc-400">({inventory.length})</span>
+			<span class="ml-1 text-xs text-text-3">({inventory.length})</span>
 		{/if}
 	</button>
 </div>
@@ -393,7 +384,7 @@
 		<div
 			class="flex flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-zinc-300 px-6 py-16 text-center dark:border-zinc-700"
 		>
-			<Package class="text-zinc-400" size={40} aria-hidden="true" />
+			<Icon name="inventory_2" class="text-zinc-400" size={40} />
 			<p class="text-lg font-medium">Noch nichts einzuräumen</p>
 			<p class="text-sm text-zinc-500 dark:text-zinc-400">
 				Lege zuerst ein Rezept an oder schließe eine Kochsession ab.
@@ -402,7 +393,7 @@
 				href="/rezepte/neu"
 				class="flex min-h-[44px] items-center gap-2 rounded-lg bg-amber-600 px-4 py-2.5 font-medium text-white"
 			>
-				<Plus size={18} aria-hidden="true" />
+				<Icon name="add" size={18} />
 				Rezept anlegen
 			</a>
 		</div>
@@ -497,7 +488,7 @@
 				<div class="grid gap-2 sm:grid-cols-2">
 					<div class="rounded-lg bg-zinc-100 px-3 py-2 dark:bg-zinc-800">
 						<p class="flex items-center gap-1.5 text-xs text-zinc-500 dark:text-zinc-400">
-							<Refrigerator size={14} aria-hidden="true" />
+							<Icon name="kitchen" size={14} />
 							Kühlschrank haltbar bis
 						</p>
 						<p class="font-semibold">
@@ -511,7 +502,7 @@
 					</div>
 					<div class="rounded-lg bg-zinc-100 px-3 py-2 dark:bg-zinc-800">
 						<p class="flex items-center gap-1.5 text-xs text-zinc-500 dark:text-zinc-400">
-							<Snowflake size={14} aria-hidden="true" />
+							<Icon name="ac_unit" size={14} />
 							TK haltbar bis
 						</p>
 						<p class="font-semibold">
@@ -584,7 +575,7 @@
 										aria-label="Dose entfernen"
 										onclick={() => removeLine(line.key)}
 									>
-										<Trash2 size={18} aria-hidden="true" />
+										<Icon name="delete" size={18} />
 									</button>
 								</div>
 
@@ -624,7 +615,7 @@
 											: 'border-zinc-300 hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800'}"
 										onclick={() => setStorage(line.key, 'fridge')}
 									>
-										<Refrigerator size={16} aria-hidden="true" />
+										<Icon name="kitchen" size={16} />
 										Kühlschrank
 									</button>
 									<button
@@ -637,7 +628,7 @@
 											: 'border-zinc-300 hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800'}"
 										onclick={() => setStorage(line.key, 'freezer')}
 									>
-										<Snowflake size={16} aria-hidden="true" />
+										<Icon name="ac_unit" size={16} />
 										TK
 									</button>
 								</div>
@@ -650,7 +641,7 @@
 						class="mt-3 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-zinc-300 px-3 py-2.5 text-sm font-medium hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
 						onclick={addLine}
 					>
-						<Plus size={16} aria-hidden="true" />
+						<Icon name="add" size={16} />
 						Dose
 					</button>
 				{/if}
@@ -663,7 +654,7 @@
 					role="alert"
 				>
 					<p class="mb-2 flex items-start gap-2 font-medium text-red-800 dark:text-red-300">
-						<AlertTriangle size={18} class="mt-0.5 shrink-0" aria-hidden="true" />
+						<Icon name="warning" size={18} class="mt-0.5 shrink-0" />
 						<span>
 							⚠️ {blockerNames.join(', ')} {blockerNames.length === 1 ? 'ist' : 'sind'} nicht zum
 							Einfrieren geeignet
@@ -687,7 +678,7 @@
 		<div
 			class="flex flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-zinc-300 px-6 py-16 text-center dark:border-zinc-700"
 		>
-			<Package class="text-zinc-400" size={40} aria-hidden="true" />
+			<Icon name="inventory_2" class="text-zinc-400" size={40} />
 			<p class="text-lg font-medium">Inventar ist leer</p>
 			<p class="text-sm text-zinc-500 dark:text-zinc-400">
 				Räume im Tab „Einräumen" ein Gericht auf Dosen auf.
@@ -707,7 +698,7 @@
 								{#if batch.storage === 'freezer'}
 									<span aria-label="Tiefkühl">❄️</span>
 								{:else}
-									<Refrigerator size={16} aria-hidden="true" class="text-sky-600 dark:text-sky-400" />
+									<Icon name="kitchen" size={16} class="text-sky-600 dark:text-sky-400" />
 								{/if}
 								<span class="truncate">{batch.recipe_title}</span>
 							</p>
@@ -730,7 +721,7 @@
 							disabled={busyBatchId === batch.id}
 							onclick={() => consume(batch)}
 						>
-							<Check size={16} aria-hidden="true" />
+							<Icon name="check" size={16} />
 							Verbraucht
 						</button>
 						<button
@@ -738,7 +729,7 @@
 							class="flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-zinc-300 px-3 py-2 text-sm font-medium text-red-600 hover:bg-red-50 dark:border-zinc-700 dark:hover:bg-red-950/40"
 							onclick={() => (deleteTarget = batch)}
 						>
-							<Trash2 size={16} aria-hidden="true" />
+							<Icon name="delete" size={16} />
 							Löschen
 						</button>
 					</div>
@@ -773,7 +764,7 @@
 				disabled={!canSave}
 				onclick={save}
 			>
-				<Utensils size={18} aria-hidden="true" />
+				<Icon name="restaurant" size={18} />
 				{saving ? 'Speichert …' : 'Einräumen'}
 			</button>
 		</div>

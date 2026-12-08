@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Camera, X } from 'lucide-svelte';
+	import Icon from '$lib/components/ui/Icon.svelte';
 	import IngredientForm from '$lib/components/IngredientForm.svelte';
 	import LabelPhotoModal from '$lib/components/LabelPhotoModal.svelte';
 	import OffSearchResults from '$lib/components/OffSearchResults.svelte';
@@ -185,7 +185,7 @@
 					aria-label="Dialog schließen"
 					onclick={onclose}
 				>
-					<X size={18} aria-hidden="true" />
+					<Icon name="close" size={18} />
 				</button>
 			</div>
 
@@ -196,7 +196,7 @@
 						class="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-zinc-300 px-4 py-2.5 text-sm font-medium hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
 						onclick={() => (labelOpen = true)}
 					>
-						<Camera size={18} aria-hidden="true" />
+						<Icon name="photo_camera" size={18} />
 						Nährwerttabelle fotografieren
 					</button>
 				{/if}

@@ -23,8 +23,5 @@
     "tailwindcss": "^4.3.3",
     "typescript": "^6.0.3",
     "vite": "^8.3.4"
-  },
-  "dependencies": {
-    "lucide-svelte": "^1.0.1"
   }
 }

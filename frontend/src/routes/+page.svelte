@@ -9,7 +9,7 @@
 	 */
 
 	import { onMount } from 'svelte';
-	import { ChefHat, Plus, Search, SlidersHorizontal, X } from 'lucide-svelte';
+	import Icon from '$lib/components/ui/Icon.svelte';
 	import RecipeCard from '$lib/components/RecipeCard.svelte';
 	import { ApiError, getRecipe, isOffline, listRecipes } from '$lib/api';
 	import { isNativeApp } from '$lib/server';
@@ -146,11 +146,9 @@
 <header class="mb-4">
 	<h1 class="mb-3 text-2xl font-semibold tracking-tight">KitchenForge</h1>
 	<div class="relative">
-		<Search
+		<Icon name="search"
 			size={18}
-			class="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-zinc-400"
-			aria-hidden="true"
-		/>
+			class="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-zinc-400" />
 		<input
 			type="search"
 			bind:value={query}
@@ -165,7 +163,7 @@
 				aria-label="Suche leeren"
 				onclick={() => (query = '')}
 			>
-				<X size={16} aria-hidden="true" />
+				<Icon name="close" size={16} />
 			</button>
 		{/if}
 	</div>
@@ -207,13 +205,13 @@
 	<div
 		class="flex flex-col items-center justify-center gap-4 rounded-xl border border-dashed border-zinc-300 px-6 py-16 text-center dark:border-zinc-700"
 	>
-		<ChefHat class="text-zinc-400" size={40} aria-hidden="true" />
+		<Icon name="skillet" class="text-zinc-400" size={40} />
 		<p class="text-lg font-medium">Noch keine Rezepte</p>
 		<a
 			href="/rezepte/neu"
 			class="flex min-h-[44px] items-center gap-2 rounded-lg bg-amber-600 px-4 py-2.5 font-medium text-white"
 		>
-			<Plus size={18} aria-hidden="true" />
+			<Icon name="add" size={18} />
 			Erstes Rezept anlegen
 		</a>
 	</div>
@@ -297,7 +295,7 @@
 					class="flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-zinc-300 px-3 py-2 text-sm font-medium text-zinc-600 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
 					onclick={resetFilters}
 				>
-					<SlidersHorizontal size={16} aria-hidden="true" />
+					<Icon name="tune" size={16} />
 					Zurücksetzen
 				</button>
 			{/if}
@@ -321,7 +319,7 @@
 			</button>
 		</div>
 	{:else}
-		<p class="mb-2 text-xs text-zinc-500 dark:text-zinc-400">
+		<p class="mb-2 text-xs text-text-3">
 			{visible.length} von {recipes.length} Rezepten
 		</p>
 		<div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">

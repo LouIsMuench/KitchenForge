@@ -13,17 +13,7 @@
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
-	import {
-		ArrowLeft,
-		ChefHat,
-		Check,
-		Flame,
-		RotateCcw,
-		Scale,
-		Snowflake,
-		Square,
-		UtensilsCrossed
-	} from 'lucide-svelte';
+	import Icon from '$lib/components/ui/Icon.svelte';
 	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
 	import MacroChips from '$lib/components/MacroChips.svelte';
 	import TimerChips from '$lib/components/TimerChips.svelte';
@@ -252,7 +242,7 @@
 			class="flex size-11 shrink-0 items-center justify-center rounded-full border border-zinc-300 hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
 			aria-label="Zurück zum Rezept"
 		>
-			<ArrowLeft size={20} aria-hidden="true" />
+			<Icon name="arrow_back" size={20} />
 		</a>
 		<div class="min-w-0 flex-1">
 			<h1 class="truncate text-xl font-semibold tracking-tight">{session.recipe_title}</h1>
@@ -264,7 +254,7 @@
 					</span>
 				{:else if session.status === 'completed'}
 					<span class="inline-flex items-center gap-1 rounded-full bg-green-500/15 px-2 py-0.5 text-xs font-semibold text-green-700 dark:text-green-400">
-						<Check size={13} aria-hidden="true" />
+						<Icon name="check" size={13} />
 						Abgeschlossen
 					</span>
 				{:else}
@@ -272,7 +262,7 @@
 						Abgebrochen
 					</span>
 				{/if}
-				<span class="text-xs text-zinc-500 dark:text-zinc-400">
+				<span class="text-xs text-text-3">
 					{session.servings} {session.servings === 1 ? 'Portion' : 'Portionen'}
 				</span>
 				{#if session.scale_factor !== 1}
@@ -292,7 +282,8 @@
 				class="flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-lg border border-zinc-300 px-3 py-2 text-sm font-medium text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
 				onclick={() => (confirmCancel = true)}
 			>
-				<Square size={15} aria-hidden="true" />
+				<!-- TODO(ANNahme): Lucide "Square" has no symbol in the plan (the button moves into the ⋮ menu in 11d); "cancel" until then. -->
+				<Icon name="cancel" size={15} />
 				Beenden
 			</button>
 		{/if}
@@ -301,7 +292,7 @@
 	<!-- Card "Zutaten (Ist-Mengen)" (SPEC.md section 9.4). -->
 	<section class="mb-4 rounded-2xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900">
 		<h2 class="mb-1 flex items-center gap-2 font-semibold">
-			<UtensilsCrossed size={18} aria-hidden="true" />
+			<Icon name="restaurant" size={18} />
 			Zutaten (Ist-Mengen)
 		</h2>
 		<p class="mb-3 text-xs text-zinc-500 dark:text-zinc-400">
@@ -342,7 +333,7 @@
 						disabled={session.status !== 'active' || savingLine === line.id}
 						onclick={() => resetLine(line.id, line.original_amount_g)}
 					>
-						<RotateCcw size={16} aria-hidden="true" />
+						<Icon name="restart_alt" size={16} />
 					</button>
 				</li>
 			{/each}
@@ -378,7 +369,7 @@
 	{#if session.steps.length > 0}
 		<section class="mb-4">
 			<h2 class="mb-2 flex items-center gap-2 text-lg font-semibold">
-				<ChefHat size={20} aria-hidden="true" />
+				<Icon name="skillet" size={20} />
 				Schritte
 			</h2>
 			<ol class="space-y-3">
@@ -403,7 +394,7 @@
 								onclick={() => toggleStep(step.position)}
 							>
 								{#if done}
-									<Check size={18} aria-hidden="true" />
+									<Icon name="check" size={18} />
 								{:else}
 									{step.position + 1}
 								{/if}
@@ -433,12 +424,12 @@
 			: 'border-dashed border-zinc-300 dark:border-zinc-700'}"
 	>
 		<h2 class="mb-1 flex items-center gap-2 font-semibold">
-			<Scale size={18} aria-hidden="true" />
+			<Icon name="scale" size={18} />
 			Fertigstellung
 		</h2>
 
 		{#if session.status === 'active' && !canFinish}
-			<p class="mb-3 text-xs text-zinc-500 dark:text-zinc-400">
+			<p class="mb-3 text-xs text-text-3">
 				Aktiv nach dem letzten Schritt – oder jetzt schon starten.
 			</p>
 			<button
@@ -446,7 +437,7 @@
 				class="mb-3 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-amber-600 px-4 py-2.5 font-semibold text-amber-700 dark:text-amber-400"
 				onclick={() => (forceFinish = true)}
 			>
-				<Flame size={18} aria-hidden="true" />
+				<Icon name="local_fire_department" size={18} />
 				Gericht ist fertig
 			</button>
 		{/if}
@@ -506,7 +497,7 @@
 				>
 					<!-- SPEC.md section 9.4 step 5 names this "Session abschließen"; the
 					     unlock button above already says "Gericht ist fertig". -->
-					<Flame size={18} aria-hidden="true" />
+					<Icon name="local_fire_department" size={18} />
 					{finishing ? 'Schließt ab …' : 'Session abschließen'}
 				</button>
 			{:else}
@@ -548,7 +539,7 @@
 					</p>
 				{/if}
 			{:else}
-				<p class="text-sm text-zinc-500 dark:text-zinc-400">
+				<p class="text-sm text-text-3">
 					Die gekochten Werte erscheinen, sobald das Netto-Endgewicht bekannt ist.
 				</p>
 			{/if}
@@ -561,14 +552,14 @@
 				href="/mealprep?session={session.id}"
 				class="mt-4 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-amber-600 bg-amber-50 px-4 py-3 font-semibold text-amber-800 hover:bg-amber-100 dark:bg-amber-950/40 dark:text-amber-300 dark:hover:bg-amber-950/60"
 			>
-				<Snowflake size={18} aria-hidden="true" />
+				<Icon name="ac_unit" size={18} />
 				Als Mealprep einräumen
 			</a>
 		{/if}
 	</section>
 
 	<!-- Original-werte hint: the session never changed the recipe (6.4). -->
-	<p class="mb-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+	<p class="mb-2 text-center text-xs text-text-3">
 		Das Basisrezept bleibt unverändert.
 	</p>
 {/if}

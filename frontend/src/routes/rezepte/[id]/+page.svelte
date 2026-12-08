@@ -8,7 +8,7 @@
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
-	import { ArrowLeft, Minus, MoreVertical, Pencil, Plus, Users } from 'lucide-svelte';
+	import Icon from '$lib/components/ui/Icon.svelte';
 	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
 	import MacroChips from '$lib/components/MacroChips.svelte';
 	import RecipeImage from '$lib/components/RecipeImage.svelte';
@@ -166,7 +166,7 @@ async function startCooking() {
 				class="flex size-11 items-center justify-center rounded-full bg-black/45 text-white backdrop-blur hover:bg-black/60"
 				aria-label="Zurück zur Übersicht"
 			>
-				<ArrowLeft size={20} aria-hidden="true" />
+				<Icon name="arrow_back" size={20} />
 			</a>
 			<div class="flex items-center gap-2">
 				<a
@@ -174,7 +174,7 @@ async function startCooking() {
 					class="flex size-11 items-center justify-center rounded-full bg-black/45 text-white backdrop-blur hover:bg-black/60"
 					aria-label="Rezept bearbeiten"
 				>
-					<Pencil size={18} aria-hidden="true" />
+					<Icon name="edit" size={18} />
 				</a>
 				<div class="relative">
 					<button
@@ -185,7 +185,7 @@ async function startCooking() {
 						aria-expanded={menuOpen}
 						onclick={() => (menuOpen = !menuOpen)}
 					>
-						<MoreVertical size={18} aria-hidden="true" />
+						<Icon name="more_vert" size={18} />
 					</button>
 					{#if menuOpen}
 						<div
@@ -247,7 +247,7 @@ async function startCooking() {
 				disabled={shownServings <= minServings}
 				onclick={() => stepServings(-1)}
 			>
-				<Minus size={18} aria-hidden="true" />
+				<Icon name="remove" size={18} />
 			</button>
 			<p class="min-w-28 text-center" aria-live="polite">
 				<span class="text-xl font-semibold">{shownServings}</span>
@@ -262,12 +262,12 @@ async function startCooking() {
 				disabled={shownServings >= maxServings}
 				onclick={() => stepServings(1)}
 			>
-				<Plus size={18} aria-hidden="true" />
+				<Icon name="add" size={18} />
 			</button>
 		</div>
 		<div class="text-right text-xs text-zinc-500 dark:text-zinc-400">
 			<p class="flex items-center justify-end gap-1">
-				<Users size={14} aria-hidden="true" />
+				<Icon name="group" size={14} />
 				Rezept für {recipe.servings}
 			</p>
 			<p>Faktor {factor.toLocaleString('de-DE', { maximumFractionDigits: 2 })}×</p>

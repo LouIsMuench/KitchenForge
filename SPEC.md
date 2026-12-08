@@ -38,7 +38,10 @@ OUT OF SCOPE (nicht bauen):
 - Backend: FastAPI, Python 3.11+, Pydantic v2, SQLModel (SQLAlchemy 2.0), Uvicorn.
 - DB: SQLite, WAL-Modus (`PRAGMA journal_mode=WAL;`), Datei unter
   `/app/data/kitchenforge.db`, Docker-Volume auf `/app/data`.
-- Frontend: SvelteKit (neueste stabile Version) + Tailwind CSS + `lucide-svelte`.
+- Frontend: SvelteKit (neueste stabile Version) + Tailwind CSS. Icons: Material
+  Symbols Rounded, Schrift: DM Sans (Ziffern, die sich ändern: DM Mono 500),
+  beide selbst gehostet unter `frontend/static/fonts/` (Phase 11a; ersetzt
+  `lucide-svelte`). Zur Laufzeit wird nichts von Google geladen.
 - PWA: `@vite-pwa/sveltekit` (Service Worker, Manifest).
 - Bilder: Pillow → WebP, max. Breite 1200 px, Qualität 80, EXIF entfernen.
 - Barcode: native `BarcodeDetector` API (kein ZXing).
@@ -486,11 +489,17 @@ Pfad (Abschnitt 6.1, Backend bleibt Autorität für Makros).
 ### 9.0 Design-System & globale Regeln
 
 - Tailwind; Dark Mode per `class`-Strategie, folgt System, Toggle in Einstellungen.
-- Farben: Primary `amber-600` (Aktionen), Hintergrund `zinc-50`/`zinc-950`.
-  Makro-Farben: Protein `sky-500`, Carbs `amber-500`, Fett `rose-400`.
-  Status: Erfolg `green-500`, Warnung `amber-500`, Fehler `red-500`.
+- Farben (Phase 11a): Tokens in `app.css` mit hellen und dunklen Werten nach
+  `docs/PHASE_11_UX_UI_REVAMP.md`, Kontrast nach WCAG 2.2 AA (Test
+  `tests/tokens.test.ts`). Primary #B45309, dunkel #F59E0B (Aktionen); Hintergrund
+  `bg` #F7F5F2/#171412; Makro-Farben: Protein #2563EB, Carbs #0D9488,
+  Fett #DB2777 (dunkel #60A5FA, #2DD4BF, #F472B6); Status: `success`,
+  `warning`, `danger`, immer als Icon + Text. Die Bildschirme stellen in
+  11b–11e von den alten Tailwind-Farben auf die Tokens um.
 - Touch-Targets >= 44 px. Content max. `max-w-2xl`, zentriert.
-- Icons: lucide-svelte. Keine Emojis in UI-Komponenten außer 🟢🟡🔴/❄️ wo spezifiziert.
+- Icons: Material Symbols Rounded über `Icon.svelte` (Namen typisiert in
+  `src/lib/icons.ts`). Keine Emojis in UI-Komponenten außer 🟢🟡🔴/❄️ wo
+  spezifiziert (entfallen in 11b–11e, Entscheidung 6 im Plan).
 - Navigation Mobile: Bottom-Nav (fixed) mit 5 Slots:
   `Rezepte` | `Vorrat` | `+` (FAB, Neues Rezept, hervorgehoben) | `Mealprep` | `Einstellungen`.
   Ab `md`: linke Sidebar mit denselben Einträgen.
@@ -756,6 +765,18 @@ HTTP, ohne echten Key und ohne Netz.
   (`uncertain: null`, fehlendes `basis`); Galerie beim Etikett-Foto erlauben;
   OFF-Throttle threadsicher; Online-Treffer in `/zutaten` sichtbar halten;
   `request()`-Offline-Fallback als reine Funktion testen. DoD siehe Plan.
+- Phase 11 – UX/UI-Review & Design-Revamp (Plan:
+  `docs/PHASE_11_UX_UI_REVAMP.md`, Deutsch und Englisch; erst nach Freigabe
+  der Entscheidungen im Plan beginnen): Design-System mit DM Sans und
+  Material Symbols Rounded, beide selbst gehostet (zur Laufzeit kein Abruf
+  bei Google, offline in PWA und APK); Farb- und Typo-Tokens mit Kontrast
+  nach WCAG 2.2 AA; Overlays auf `<dialog>`; eine `BottomStack` für alles,
+  was unten fixiert ist; danach alle Bildschirme neu. Teilphasen 11a–11f,
+  nach jeder STOPPEN + Bericht. `lucide-svelte` entfällt, keine neue
+  Runtime-Dependency. SPEC-Änderungen in §2 und §9 trägt die Teilphase ein,
+  die sie umsetzt. DoD: jeder Bildschirm besteht alle zehn Kriterien des
+  Plans, belegt durch `ui-check.js` (0 Befunde in der Matrix), Messwerte und
+  Screenshots; alle Checks grün.
 
 ## 13. Arbeitsregeln für den Agenten
 
