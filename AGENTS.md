@@ -34,7 +34,10 @@ inventory, and pantry matching. Single household, single tenant.
   (no ZXing), Open Food Facts v2 for barcode lookup only. No extra dependencies
   without justification; no other ORM, no Redis, no Celery, no state library.
 - Target hardware: Raspberry Pi 4 (ARM64) via Docker Compose, HTTPS through
-  Tailscale Serve. Clients are Android phones in Chrome; desktop is secondary.
+  Tailscale Serve. Clients are Android phones; since phase 11 the **APK is the
+  primary client** (Capacitor, Android System WebView), the PWA in Chrome
+  second, desktop third. Solve WebView differences (back button, no wake
+  lock, no service worker) for the APK first.
 
 ## Commands
 

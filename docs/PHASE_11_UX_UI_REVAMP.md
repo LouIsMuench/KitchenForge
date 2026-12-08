@@ -388,8 +388,29 @@ bei kommenden Schritten (Plan: 20 px wie alle Karten).
 
 ### Teilphasen
 
+**Zielplattform: APK zuerst** (Entscheidung vom 08.12.2026, nach 11a). Die
+APK ist eine Capacitor-Hülle, in der die Android System WebView läuft, also
+Chromium. Rendering, `<dialog>` und Popover prüft deshalb der eingebaute
+Browser wie bisher. Was die WebView anders macht als Chrome, löst jede
+Teilphase für die APK zuerst; die PWA muss weiter funktionieren:
+- **Zurück-Taste:** Sie geht an Capacitor, nicht an CloseWatcher. Ohne
+  eigene Behandlung schließt sie kein Overlay, sondern navigiert zurück oder
+  beendet die App.
+- **Wake Lock:** `navigator.wakeLock` ist in der WebView nach meinem Stand
+  nicht verfügbar.
+- **Kein Service Worker:** Die APK bringt alle Dateien selbst mit.
+- **Barcode:** schon gelöst über ML Kit.
+- **Online-Status:** `request()` mit Cache aus Ausbaustufe B.
+
+Neue Runtime-Dependencies gibt es weiterhin nicht. Native Lücken schließt
+ein kleines eigenes Plugin nach dem Muster von `SecureKeyPlugin` und
+`BackupDownloadPlugin` (`// TODO(ANNahme)`: kein `@capacitor/app` und kein
+Keep-Awake-Paket).
+
 Jede Teilphase endet mit demselben Gate. Erst dann wird **gestoppt und
-berichtet**. Gate: `pytest`, `npm run check`, `npm test`, `npm run build`;
+berichtet**. Gate: `pytest`, `npm run check`, `npm test`, `npm run build`,
+`npm run build:native`. Dazu der APK-Ablauf im Browser mit nachgebautem
+`window.Capacitor` für jede Route, die die Teilphase anfasst;
 `ui-check.js` mit 0 Befunden über die Matrix (erweitert um Kontrast,
 Überdeckung fixer Elemente, Fokus und Icon-Box); Screenshots bei 360 px hell
 und dunkel durchgesehen; Bericht mit „wie manuell testen“ und Annahmen
@@ -495,8 +516,15 @@ in `build-native`; kein Theme-Blitz bei kaltem Start im Dunkelmodus.
    (G12).
 8. Offline-Banner neutral; Schreibaktionen offline gesperrt, mit Grund.
 9. Optional: Seitenübergänge per View Transitions API, bei Reduced Motion aus.
+10. **APK-Zurück-Taste:** Ein natives Back-Callback in `MainActivity` schickt
+    ein Ereignis in die WebView. Die App schließt dann das oberste Overlay;
+    gibt es keins, geht sie eine Seite zurück, und auf einer Hauptseite
+    schließt sie die App. Ein Test der reinen Entscheidungslogik gehört
+    dazu.
 
-DoD: Tastatur-Durchlauf durch jedes Overlay (Fokusfalle, Esc, Rückfokus); kein
+DoD: Tastatur-Durchlauf durch jedes Overlay (Fokusfalle, Esc, Rückfokus); im
+APK-Ablauf mit nachgebautem Capacitor schließt das Zurück-Ereignis jedes
+Overlay und navigiert sonst zurück; kein
 fixes Element überdeckt ein anderes oder Inhalt (Skript, alle Routen, mit 1
 und 10 Timern); die Nav markiert jede Hauptseite, die Sidebar ab `md` jede
 Route.
@@ -529,7 +557,9 @@ nachgestelltem Upload-Fehler belegt: kein zweites Rezept.
    Rahmen in Primär, ganze Karte tippbar (K4), Timer-Chips 56 px; unten in
    der `BottomStack` Timer-Leiste und Primärbutton „Schritt n abhaken“, am
    Ende „Fertig – Gericht wiegen“ (K1); ⋮-Menü mit „Bildschirm anlassen“
-   (K5), „Gericht ist fertig“ und „Kochen abbrechen“ (K1).
+   (K5), „Gericht ist fertig“ und „Kochen abbrechen“ (K1). „Bildschirm
+   anlassen“ setzt in der APK über ein eigenes Plugin
+   `FLAG_KEEP_SCREEN_ON`, im Browser nutzt es `navigator.wakeLock`.
 2. Fertigstellung als geführte Karte: Topf wählen → brutto wiegen → Netto und
    pro 100 g → Teller-Rechner; „Kochen abschließen“ (K7) und
    „Als Mealprep einräumen“.
@@ -541,7 +571,8 @@ nachgestelltem Upload-Fehler belegt: kein zweites Rezept.
    Fehler.
 
 DoD: kompletter Durchlauf Kochen → Wiegen → Einräumen → Verbraucht →
-Rückgängig, hell und dunkel; Wake Lock in Chrome geprüft (Handy-Test offen).
+Rückgängig, hell und dunkel; „Bildschirm anlassen“ im APK-Ablauf
+(Plugin-Aufruf) und in Chrome geprüft, auf dem Handy offen.
 
 **11e – Vorrat, Zutaten, Einstellungen, Login, Fehler**
 
@@ -564,11 +595,13 @@ gesehen.
 1. Volle Matrix mit dem erweiterten Skript, dazu 320 px einmal.
 2. Endtabelle: je Bildschirm alle 10 Kriterien mit Beleg (Skript-Lauf,
    Messwert, Screenshot, Tap-Zahl).
-3. `build:native` und der APK-Flow im Browser mit gestubbtem `Capacitor` wie
-   bisher.
+3. `build:native`, ein APK-Build (`npm run apk`) und der APK-Ablauf im
+   Browser mit nachgebautem `Capacitor` über alle Routen.
 4. Docs: AGENTS.md, SPEC §2 und §9 vollständig nachgezogen.
-5. Liste für den Handy-Test (PWA und APK): Zurück-Geste schließt Overlays,
-   Wake Lock, Vibration, Safe Areas, Tastatur über Feldern, Scanner.
+5. Liste für den Handy-Test, **zuerst die APK**, dann die PWA: Zurück-Taste
+   und -Geste schließen Overlays, Bildschirm bleibt an, Vibration, Safe
+   Areas (edge-to-edge), Tastatur über Feldern, ML-Kit-Scanner,
+   Etikett-Foto. Danach in der PWA: offline neu laden (aus 11a offen).
 
 DoD: Endtabelle zeigt für jeden Bildschirm 10/10; alle Checks grün.
 
@@ -680,6 +713,17 @@ the German section and are step 0 of 11a.
   German section; the plan wins.
 
 ### Sub-phases
+
+**Target: APK first** (decided 2026-12-08, after 11a). The APK runs the
+Android System WebView (Chromium), so the built-in browser still covers
+rendering. Each sub-phase solves the WebView differences for the APK first,
+without breaking the PWA: the back button goes to Capacitor, not
+CloseWatcher; no `navigator.wakeLock`; no service worker. Native gaps get
+small own plugins like `SecureKeyPlugin`, with no new dependency. The gate
+adds `npm run build:native` and the APK flow with a stubbed
+`window.Capacitor` on the routes a sub-phase touches; 11b adds the
+back-button handling, 11d keep-screen-on via `FLAG_KEEP_SCREEN_ON`, and the
+11f phone check runs on the APK first.
 
 Each ends with the same gate, then **stop and report**: `pytest`,
 `npm run check`, `npm test`, `npm run build`, `ui-check.js` with 0 findings
