@@ -22,6 +22,8 @@ test('the icon font was fetched for exactly ICON_NAMES', () => {
 
 test('committed font files match fonts.lock.json', () => {
 	for (const [name, info] of Object.entries(lock.files) as [string, { sha256: string }][]) {
+		// Only the binaries: core.autocrlf rewrites the licence .txt files on checkout.
+		if (!name.endsWith('.woff2')) continue;
 		const hash = createHash('sha256').update(readFileSync(new URL(name, fonts))).digest('hex');
 		assert.equal(hash, info.sha256, name);
 	}
