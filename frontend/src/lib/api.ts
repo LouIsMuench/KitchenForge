@@ -113,6 +113,8 @@ async function readDetail(response: Response): Promise<string> {
 	try {
 		const payload = (await response.json()) as { detail?: unknown };
 		const detail = payload?.detail;
+		// FastAPI's English defaults only come from routes the Pi does not have yet.
+		if (detail === 'Not Found' || detail === 'Method Not Allowed') return PI_OUTDATED;
 		if (typeof detail === 'string') return detail;
 		if (Array.isArray(detail)) {
 			// FastAPI validation errors: surface the messages, not the raw list.
