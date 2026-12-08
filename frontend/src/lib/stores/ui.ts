@@ -4,7 +4,11 @@
 
 import { writable } from 'svelte/store';
 
-/* ----------------------------------------------------------------- toast */
+/* -------------------------------------------------------------- snackbar */
+
+// Phase 11b (G9): one queue, shown one at a time by SnackbarHost.svelte.
+// `pushToast` keeps its name and signature for the existing call sites; the
+// optional action is offered only where an endpoint can really undo.
 
 export type ToastKind = 'success' | 'error' | 'info';
 
@@ -12,17 +16,33 @@ export interface Toast {
 	id: number;
 	kind: ToastKind;
 	message: string;
+	timeout: number;
+	actionLabel?: string;
+	onaction?: () => void;
+}
+
+export interface ToastOptions {
+	timeout?: number;
+	actionLabel?: string;
+	onaction?: () => void;
 }
 
 export const toasts = writable<Toast[]>([]);
 
 let toastId = 0;
 
-/** Show a toast; it disappears on its own after `timeout` ms. */
-export function pushToast(message: string, kind: ToastKind = 'success', timeout = 4000): void {
+/**
+ * Queue a snackbar. Errors stay longer, and so does one with an action
+ * (a "Rückgängig" needs time to reach). A number is the old `timeout`.
+ */
+export function pushToast(message: string, kind: ToastKind = 'success', options: number | ToastOptions = {}): void {
+	const opts = typeof options === 'number' ? { timeout: options } : options;
+	const timeout = opts.timeout ?? (opts.onaction ? 8000 : kind === 'error' ? 6000 : 4000);
 	const id = ++toastId;
-	toasts.update((current) => [...current, { id, kind, message }]);
-	setTimeout(() => dismissToast(id), timeout);
+	toasts.update((current) => [
+		...current,
+		{ id, kind, message, timeout, actionLabel: opts.actionLabel, onaction: opts.onaction }
+	]);
 }
 
 export function dismissToast(id: number): void {

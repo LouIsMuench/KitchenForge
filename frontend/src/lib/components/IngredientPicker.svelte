@@ -15,6 +15,9 @@
 		/** An Open Food Facts hit that is not in the catalog yet. */
 		onproduct?: (product: BarcodeProduct) => void;
 		placeholder?: string;
+		/** In a Sheet: the list flows in the page instead of floating, so the
+		 * sheet's scroll area cannot clip it (11b; the full-screen picker is E3). */
+		inline?: boolean;
 	}
 
 	let {
@@ -23,7 +26,8 @@
 		onselect,
 		oncreate,
 		onproduct,
-		placeholder = 'Zutat suchen …'
+		placeholder = 'Zutat suchen …',
+		inline = false
 	}: Props = $props();
 
 	let query = $state('');
@@ -77,7 +81,7 @@
 		<!-- mousedown keeps the focus in the field, so a tap does not close the list. -->
 		<div role="presentation" onmousedown={(event) => event.preventDefault()}>
 		<ul
-			class="absolute inset-x-0 top-full z-30 mt-1 max-h-96 overflow-auto rounded-xl border border-zinc-200 bg-white shadow-lg dark:border-zinc-700 dark:bg-zinc-900"
+			class="{inline ? 'relative' : 'absolute inset-x-0 top-full z-30'} mt-1 max-h-96 overflow-auto rounded-xl border border-zinc-200 bg-white shadow-lg dark:border-zinc-700 dark:bg-zinc-900"
 		>
 			{#each matches as ingredient (ingredient.id)}
 				<li>

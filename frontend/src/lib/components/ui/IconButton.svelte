@@ -37,7 +37,9 @@
 </script>
 
 {#if href}
-	<a {href} class={cls} aria-label={label} title={label}><Icon name={icon} {filled} /></a>
+	<a {href} class={cls} aria-label={label} title={label} onclick={rest.onclick as ((e: MouseEvent) => void) | undefined | null}
+		><Icon name={icon} {filled} /></a
+	>
 {:else}
 	<button {type} class={cls} aria-label={label} title={label} {...rest}><Icon name={icon} {filled} /></button>
 {/if}

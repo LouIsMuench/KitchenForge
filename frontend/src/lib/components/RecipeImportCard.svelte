@@ -9,6 +9,7 @@
 
 	import { onDestroy, onMount } from 'svelte';
 	import Icon from '$lib/components/ui/Icon.svelte';
+	import Sheet from '$lib/components/ui/Sheet.svelte';
 	import { ApiError, getAiSettings, getImportJob, importRecipeDraft, startVideoImport } from '$lib/api';
 	import type { AiSettings, ImportDraft } from '$lib/types';
 
@@ -191,137 +192,115 @@
 	{/if}
 </section>
 
-{#if open}
-	<div
-		class="fixed inset-0 z-70 flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-4"
-		role="presentation"
-		onclick={(event) => {
-			if (event.target === event.currentTarget && !busy) open = false;
-		}}
-	>
-		<div
-			class="max-h-[92dvh] w-full max-w-lg space-y-4 overflow-y-auto rounded-t-2xl bg-white p-5 shadow-xl sm:rounded-2xl dark:bg-zinc-900"
-			role="dialog"
-			aria-modal="true"
-			aria-labelledby="import-modal-title"
-		>
-			<div class="flex items-center justify-between gap-2">
-				<h2 id="import-modal-title" class="text-lg font-semibold">Rezept importieren</h2>
-				<button
-					type="button"
-					disabled={busy}
-					class="flex size-11 items-center justify-center rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800"
-					aria-label="Dialog schließen"
-					onclick={() => (open = false)}
-				>
-					<Icon name="close" size={18} />
-				</button>
-			</div>
-
-			{#if picked.length > 0}
-				<ul class="grid grid-cols-3 gap-2">
-					{#each picked as item, index (item.url)}
-						<li class="relative">
-							<img src={item.url} alt="Ausgewähltes Bild {index + 1}" class="aspect-square w-full rounded-lg object-cover" />
-							<button
-								type="button"
-								disabled={working}
-								class="absolute top-1 right-1 flex size-11 items-center justify-center rounded-lg bg-black/60 text-white"
-								aria-label="Bild {index + 1} entfernen"
-								onclick={() => unpick(index)}
-							>
-								<Icon name="delete" size={16} />
-							</button>
-						</li>
-					{/each}
-				</ul>
-			{/if}
-
-			{#if picked.length < MAX_IMAGES}
-				<!-- No `capture`: Android then offers both gallery and camera. -->
-				<label
-					class="flex min-h-[44px] cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed border-zinc-300 px-3 py-2 text-sm font-medium hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
-				>
-					<Icon name="upload" size={16} />
-					Bilder wählen ({picked.length}/{MAX_IMAGES})
-					<input
-						type="file"
-						accept="image/jpeg,image/png,image/webp"
-						multiple
-						class="sr-only"
-						disabled={working}
-						onchange={pick}
-					/>
-				</label>
-			{/if}
-
-			{#if video}
-				<div class="flex min-h-[44px] items-center gap-2 rounded-lg border border-zinc-300 px-3 text-sm dark:border-zinc-700">
-					<Icon name="movie" size={16} class="shrink-0" />
-					<span class="min-w-0 flex-1 truncate">{video.name}</span>
+<!-- 11b (G4): the Sheet primitive. Closing it keeps a running video job
+     (polled again when reopened). -->
+<Sheet bind:open title="Rezept importieren" dismissable={false}>
+	{#if open}
+	<div class="space-y-4">
+	{#if picked.length > 0}
+		<ul class="grid grid-cols-3 gap-2">
+			{#each picked as item, index (item.url)}
+				<li class="relative">
+					<img src={item.url} alt="Ausgewähltes Bild {index + 1}" class="aspect-square w-full rounded-lg object-cover" />
 					<button
 						type="button"
 						disabled={working}
-						class="flex size-11 items-center justify-center rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800"
-						aria-label="Video entfernen"
-						onclick={() => (video = null)}
+						class="absolute top-1 right-1 flex size-11 items-center justify-center rounded-lg bg-black/60 text-white"
+						aria-label="Bild {index + 1} entfernen"
+						onclick={() => unpick(index)}
 					>
 						<Icon name="delete" size={16} />
 					</button>
-				</div>
-			{:else}
-				<label
-					class="flex min-h-[44px] cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed border-zinc-300 px-3 py-2 text-sm font-medium hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
-				>
-					<Icon name="movie" size={16} />
-					Video (Bildschirmaufnahme, max. 3 min)
-					<input
-						type="file"
-						accept="video/mp4,video/webm"
-						class="sr-only"
-						disabled={working}
-						onchange={pickVideo}
-					/>
-				</label>
-			{/if}
+				</li>
+			{/each}
+		</ul>
+	{/if}
 
-			<label class="block text-xs font-medium text-zinc-500 dark:text-zinc-400">
-				Beschreibung / Rezepttext (optional)
-				<textarea
-					bind:value={text}
-					rows="5"
-					maxlength={MAX_TEXT}
-					disabled={working}
-					class="mt-1 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-base dark:border-zinc-700 dark:bg-zinc-900"
-				></textarea>
-			</label>
+	{#if picked.length < MAX_IMAGES}
+		<!-- No `capture`: Android then offers both gallery and camera. -->
+		<label
+			class="flex min-h-[44px] cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed border-zinc-300 px-3 py-2 text-sm font-medium hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
+		>
+			<Icon name="upload" size={16} />
+			Bilder wählen ({picked.length}/{MAX_IMAGES})
+			<input
+				type="file"
+				accept="image/jpeg,image/png,image/webp"
+				multiple
+				class="sr-only"
+				disabled={working}
+				onchange={pick}
+			/>
+		</label>
+	{/if}
 
-			<p class="text-xs text-zinc-500 dark:text-zinc-400">
-				Bilder und Text werden an {host} gesendet.{#if video}{transcribeHost
-						? ` Der Ton des Videos geht zur Transkription an ${transcribeHost}.`
-						: ' Ohne Transkription (Einstellungen) wird der Ton nicht ausgewertet.'}{/if}
-			</p>
-
-			{#if jobStatus}
-				<p class="rounded-lg bg-amber-50 px-3 py-2 text-sm font-medium text-amber-800 dark:bg-amber-950/50 dark:text-amber-300" role="status">
-					{JOB_LABEL[jobStatus]} Du kannst den Dialog schließen.
-				</p>
-			{/if}
-
-			{#if error}
-				<p class="rounded-lg bg-red-50 px-3 py-2 text-sm font-medium text-red-700 dark:bg-red-950/50 dark:text-red-300">
-					{error}
-				</p>
-			{/if}
-
+	{#if video}
+		<div class="flex min-h-[44px] items-center gap-2 rounded-lg border border-zinc-300 px-3 text-sm dark:border-zinc-700">
+			<Icon name="movie" size={16} class="shrink-0" />
+			<span class="min-w-0 flex-1 truncate">{video.name}</span>
 			<button
 				type="button"
-				disabled={!canSubmit}
-				class="min-h-[44px] w-full rounded-xl bg-amber-600 px-5 py-2.5 font-semibold text-white disabled:opacity-50"
-				onclick={submit}
+				disabled={working}
+				class="flex size-11 items-center justify-center rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800"
+				aria-label="Video entfernen"
+				onclick={() => (video = null)}
 			>
-				{busy ? (video ? 'Video wird hochgeladen …' : 'Entwurf wird erstellt …') : 'Entwurf erstellen'}
+				<Icon name="delete" size={16} />
 			</button>
 		</div>
+	{:else}
+		<label
+			class="flex min-h-[44px] cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed border-zinc-300 px-3 py-2 text-sm font-medium hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
+		>
+			<Icon name="movie" size={16} />
+			Video (Bildschirmaufnahme, max. 3 min)
+			<input
+				type="file"
+				accept="video/mp4,video/webm"
+				class="sr-only"
+				disabled={working}
+				onchange={pickVideo}
+			/>
+		</label>
+	{/if}
+
+	<label class="block text-xs font-medium text-zinc-500 dark:text-zinc-400">
+		Beschreibung / Rezepttext (optional)
+		<textarea
+			bind:value={text}
+			rows="5"
+			maxlength={MAX_TEXT}
+			disabled={working}
+			class="mt-1 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-base dark:border-zinc-700 dark:bg-zinc-900"
+		></textarea>
+	</label>
+
+	<p class="text-xs text-zinc-500 dark:text-zinc-400">
+		Bilder und Text werden an {host} gesendet.{#if video}{transcribeHost
+				? ` Der Ton des Videos geht zur Transkription an ${transcribeHost}.`
+				: ' Ohne Transkription (Einstellungen) wird der Ton nicht ausgewertet.'}{/if}
+	</p>
+
+	{#if jobStatus}
+		<p class="rounded-lg bg-amber-50 px-3 py-2 text-sm font-medium text-amber-800 dark:bg-amber-950/50 dark:text-amber-300" role="status">
+			{JOB_LABEL[jobStatus]} Du kannst den Dialog schließen.
+		</p>
+	{/if}
+
+	{#if error}
+		<p class="rounded-lg bg-red-50 px-3 py-2 text-sm font-medium text-red-700 dark:bg-red-950/50 dark:text-red-300">
+			{error}
+		</p>
+	{/if}
+
+	<button
+		type="button"
+		disabled={!canSubmit}
+		class="min-h-[44px] w-full rounded-xl bg-amber-600 px-5 py-2.5 font-semibold text-white disabled:opacity-50"
+		onclick={submit}
+	>
+		{busy ? (video ? 'Video wird hochgeladen …' : 'Entwurf wird erstellt …') : 'Entwurf erstellen'}
+	</button>
 	</div>
-{/if}
+	{/if}
+</Sheet>

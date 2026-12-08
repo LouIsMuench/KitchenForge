@@ -1,6 +1,6 @@
 # Phase 11 – UX/UI-Review & Design-Revamp / UX/UI review & design revamp
 
-Status: geplant am 08.12.2026; am selben Tag mit den empfohlenen Entscheidungen 1–9 freigegeben („starte mit Phase 11a“); 11a umgesetzt. / Planned 2026-12-08, approved the same day with the recommended decisions 1–9; 11a implemented.
+Status: geplant am 08.12.2026; am selben Tag mit den empfohlenen Entscheidungen 1–9 freigegeben („starte mit Phase 11a“); 11a und 11b umgesetzt. / Planned 2026-12-08, approved the same day with the recommended decisions 1–9; 11a and 11b implemented.
 Verbindlich ist der Eintrag in SPEC.md §12; diese Datei ist der Arbeitsplan.
 SPEC.md §12 is binding; this file is the working plan.
 Quelle: UX/UI-Review vom 08.12.2026 über `a3f6d7b`: Code aller 10 Routen und
@@ -529,6 +529,111 @@ fixes Element überdeckt ein anderes oder Inhalt (Skript, alle Routen, mit 1
 und 10 Timern); die Nav markiert jede Hauptseite, die Sidebar ab `md` jede
 Route.
 
+**Ergebnis 11b (08.12.2026, nicht committet):**
+- **Shell:** `BottomNav` mit Präfix-Zuordnung (`lib/back.ts`, Test), aktives
+  Icon gefüllt, FAB in Primär, „Mehr“ auf dem Handy; Sidebar ab `md` auf
+  allen Routen, mit „Neues Rezept“. Auf dem Handy zeigt nur `/`, `/vorrat`,
+  `/mealprep` und `/einstellungen` die Nav. `BottomStack` im Layout: Timer-Leiste →
+  Aktionsleiste (`<PageActions>`, Detail, Editor, Mealprep) → Nav; `main`
+  polstert nach `--bottom-stack`, `bottom-above-nav` ist entfernt.
+- **Timer-Leiste** (`TimerBar.svelte`) statt `TimerDock`: Anzeige aus dem
+  Store-Tick (`now`), Sheet mit allen Timern; abgelaufen rote Fläche mit
+  „Stopp“ in der Leiste, Ring pulsiert nur ohne Reduced Motion.
+- **Snackbar** (`SnackbarHost`) statt `ToastHost`: Warteschlange, `pushToast`
+  mit optionaler Aktion. Rückgängig: Dose „Verbraucht“ (PATCH
+  `consumed=false`) und Vorrat-Eintrag entfernen (POST legt ihn neu an;
+  dafür entfällt dort die Bestätigung, `TODO(ANNahme)`). Löschen bleibt mit
+  Bestätigung.
+- **Overlays:** Die alte `ConfirmDialog` ist entfernt, alle 9 Aufrufe nutzen
+  `ui/ConfirmDialog`. Zutat, Etikett-Foto, Import und Vorrat sind `Sheet`s, mit
+  fester Aktionsleiste, wo es eine gibt. Der Scanner ist ein Vollbild-`Dialog`
+  (`dark`), das Menü im Detail das `Menu`. Dialog und Menü melden sich in
+  einem Overlay-Stapel an. Ein Dialog, der aus einem Menüpunkt geöffnet wurde,
+  gibt den Fokus an den Menü-Button zurück.
+- **App-Bar:** Der Editor hat „Schließen“, Zutaten „Zurück“, das Detail und
+  der Kochmodus Zurück-Buttons. Alle gehen über die Historie zurück, wenn man
+  aus der App kam, sonst zur Elternseite (`goBack`).
+- **Änderungsschutz:** `UnsavedGuard` (beforeNavigate + beforeunload) im
+  Editor, er fragt nur bei Änderungen. Der Abbrechen-Button entfällt, „Schließen“
+  übernimmt.
+- **Offline:** Das Banner ist neutral (`surface-2`, `cloud_off`), mit „Erneut
+  prüfen“. `<Button write>` sperrt Schreib-Buttons und verweist auf das Banner.
+  Gesetzt ist es bisher auf den Aktionsleisten und Sheets aus 11b, der Rest
+  folgt je Bildschirm (`TODO(ANNahme)`).
+- **APK-Zurück-Taste:** `BackButtonPlugin.java` (`OnBackPressedCallback` →
+  Fenster-Ereignis `kitchenforge:back`, `exitApp` = `moveTaskToBack`,
+  `TODO(ANNahme)`), Entscheidung in `decideBack` mit Test. `npm run apk` baut
+  und signiert (`kitchenforge-0.1.0-58-release.apk`); auf dem Handy nicht
+  geprüft.
+- **Gate:** `pytest` (255 bestanden, 2 übersprungen), `npm run check`,
+  `npm test` (92), `npm run build`, `npm run build:native`: alle grün.
+- **Matrix** (Endstand): 13 Routen (die 12 aus 11a plus `/mealprep?recipe=1`)
+  × 360/375/412 × hell/dunkel × 100/130 % mit 1 Timer, dazu 360 und 412 mit
+  10 Timern (2 abgelaufen), zusammen 260 Läufe. Neue Prüfung `covered`:
+  Inhalt am Seitenende unter der `BottomStack`. Sie schlägt an, wenn `main`
+  kein Padding hat (Gegenprobe: 2 Befunde). Gefunden und behoben: die
+  Nav-Pille war bei 360 px / 130 % breiter als ihr Platz. Außerdem quetschte
+  die Portionen-Zeile im Detail bei 130 % den Text „Faktor 1×“. Die Zeile
+  bricht jetzt um, bei 360 px auch schon bei 100 % („Rezept für n“ steht
+  dann unter dem Stepper; der wird in 11c neu gebaut). Beim Hinsehen
+  (`ui-check` sah es nicht) fiel auf, dass „Kochmodus starten“ bei 130 %
+  mitten im Wort über drei Zeilen brach. Die Aktionsleiste im Detail bricht
+  jetzt um, „Mealprep“ steht dann darunter. Danach liefern alle Läufe 0
+  Befunde außer Kontrast, `fixed-overlap` und `covered` auch mit 10 Timern.
+  Der 360-px-Lauf und die beiden 10-Timer-Läufe liegen vor diesen zwei
+  Korrekturen; für die Detail-Routen sind sie danach in allen Breiten,
+  Themes, Skalierungen und mit 1 und 10 Timern wiederholt (32 Läufe, 0). Die Kontrastbefunde sinken je Breite (13 Routen, hell und dunkel, 100 und
+  130 %) von 156 auf 124. Alle
+  liegen im Inhalt noch alter Seiten und gehören zu den Gruppen der
+  Baseline: Schrittnummern und Einheiten-Umschalter in Amber 3,2:1, Makro-
+  und Tag-Chips, `zinc-500` auf `zinc-100`, LIVE, MHD-Badge, „ok“,
+  „Hinzufügen“ und „Speichern“ in Vorrat und Einstellungen, der Link auf der
+  Fehlerseite. Shell, Nav, Timer-Leiste, Aktionsleisten und Snackbar haben 0
+  Kontrastbefunde. Harness-Hinweis: Im verdeckten Browser-Fenster laufen
+  keine Frames (der ResizeObserver der BottomStack feuert nicht) und
+  verkettete Timer nur einmal pro Minute. Der Lauf wartet deshalb über
+  `MessageChannel` und übernimmt den Messschritt (`offsetHeight` →
+  `--bottom-stack`) selbst. Ohne diesen Eingriff hatten die 52 Läufe bei
+  360 px 0 `covered`; die echte Messung zeigt außerdem jeder Screenshot.
+- **Tastatur** (echte Tasten): Menü, Bestätigen-Dialog, Zutat-Sheet,
+  Vorrat-Sheet, Timer-Sheet und Änderungsschutz halten den Fokus in sich,
+  auch über 30 Tab-Schritte. Esc schließt jedes, der Fokus geht zurück auf
+  den Auslöser. Rückgängig im Vorrat stellt den Eintrag wieder her.
+- **APK-Ablauf** mit nachgebautem `window.Capacitor`: Das Zurück-Ereignis
+  schließt Menü, Bestätigen-Dialog, Vorrat- und Timer-Sheet sowie den
+  Änderungsschutz (der Editor bleibt dabei offen). Ohne Overlay geht es von
+  `/rezepte/1` zu `/`, aus der App gekommen über die Historie. Aus dem
+  geänderten Editor fragt es erst nach. Auf `/` ruft es
+  `BackButton.exitApp` auf.
+- **Nachgeprüft mit Stubs:** Scanner (`BarcodeDetector` und Kamera
+  nachgebaut) als Vollbild-Dialog dunkel auch im hellen Theme; dafür löst
+  `body .dark` die `--color-*`-Aliase neu auf. Import- und Etikett-Sheet in
+  der nachgebauten APK (Key aus `SecureKey`), das Etikett-Sheet über dem
+  Zutat-Sheet: das Zurück-Ereignis schließt erst das obere, dann das untere,
+  dann geht es zu `/einstellungen`. Fokusfalle, Esc und Rückfokus wie oben,
+  `ui-check` bei 360 px und 130 % ohne neue Befunde. Offline (Fetch
+  abgelehnt): Banner neutral, „Speichern“ im Vorrat-Sheet gesperrt mit
+  `aria-describedby`, „Erneut prüfen“ erst `text` (4,23:1 auf `surface-2`),
+  jetzt `tonal`, 0 Befunde hell und dunkel. Mit Verbindung verschwindet das
+  Banner nach „Erneut prüfen“.
+- **Historie:** Nach dem Speichern ersetzt der Editor seinen Eintrag
+  (`replaceTo`). Kam man aus dem Detail, geht es per Historie dorthin
+  zurück (`TODO(ANNahme)`). Löschen im Detail ersetzt zu `/`. Im Browser und
+  in der nachgebauten APK geprüft: neues Rezept, Bearbeiten aus dem Detail,
+  Bearbeiten per Direktlink und Löschen. „Zurück“ landet danach nie im
+  Editor oder auf dem gelöschten Rezept, das Zurück-Ereignis endet auf `/`
+  mit `exitApp`. Der Scanner stoppt die Kamera bei Esc und bei ✕ (Track
+  `ended`), die Tastatur-Runde lief auch durch Import- und gestapeltes
+  Etikett-Sheet.
+- **Screenshots 360 px:** Detail hell (Timer-Leiste über der Aktionsleiste,
+  keine Nav), Vorrat dunkel (Nav mit „Mehr“, aktives Icon), Kochmodus dunkel
+  mit abgelaufenem Timer und Timer-Sheet, dazu einmal 900 px (Sidebar
+  markiert „Rezepte“ auf dem Detail, die Leiste beginnt rechts davon). Nach
+  den Korrekturen neu: Detail hell 100 % und dunkel 130 % (Portionen-Zeile,
+  Aktionsleiste ein- bzw. zweizeilig), Editor 130 %, Scanner, Import- und
+  gestapeltes Etikett-Sheet, Offline-Banner auf Vorrat.
+- Optionale View Transitions (Punkt 9) sind nicht gebaut.
+
 **11c – Rezepte** (Übersicht, Detail, Editor)
 
 1. Übersicht: Suchfeld, Chip-Zeile, Filter-Sheet, URL-Zustand (U1); Listenkarte
@@ -754,6 +859,13 @@ written in the sub-phase that implements them.
   with back logic, on phones the nav only on the main pages (settings
   labelled "Mehr"), unsaved-changes guard, neutral
   offline banner, optional view transitions.
+  *Done 2026-12-08, not committed* (details in the German "Ergebnis 11b"):
+  gate green; matrix 0 findings apart from the contrast baseline on
+  old page content (124 per width, down from 156), shell
+  itself 0; fixed-overlap and covered 0 with 1 and 10 timers; keyboard pass
+  and stubbed-Capacitor back flow pass for every overlay (scanner, label
+  photo and import with stubbed camera/key), offline state checked; `BackButtonPlugin` compiles in `npm run apk`, not run on
+  a phone; view transitions skipped.
 - **11c Recipes:** overview (chip row, filter sheet, URL state, list cards),
   detail (checklist rows, stepper, macro panel, action bar "Einräumen" |
   "Kochmodus starten"), editor

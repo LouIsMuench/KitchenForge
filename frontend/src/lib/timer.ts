@@ -8,7 +8,7 @@
  * than a counter: a phone that locks its screen stops firing intervals, so
  * remaining time is always derived from the wall clock — either
  * `target_timestamp` while running or `remaining_ms` while paused — and never
- * accumulated tick by tick. `TimerDock.svelte` recomputes on `visibilitychange`
+ * accumulated tick by tick. `TimerBar.svelte` (via the store) recomputes on `visibilitychange`
  * and `focus`; the tests here pin the arithmetic down.
  */
 

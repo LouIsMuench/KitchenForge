@@ -3,6 +3,7 @@
 	import type { HTMLButtonAttributes } from 'svelte/elements';
 	import type { IconName } from '$lib/icons';
 	import Icon from './Icon.svelte';
+	import { online } from '$lib/stores/ui';
 
 	// Phase 11a primitive: 48 px, pill shape, five variants. With `href` it
 	// renders a link that looks the same (navigation stays a link).
@@ -12,6 +13,11 @@
 		loading?: boolean;
 		href?: string;
 		full?: boolean;
+		/** A write action: disabled while offline (11b, plan item 8); the
+		 * layout's offline banner (#offline-reason) gives the reason.
+		 * TODO(ANNahme): 11b sets it on the action bars and sheets it touched;
+		 * the other write buttons get it as 11c–11e rebuild each screen. */
+		write?: boolean;
 		children: Snippet;
 	};
 	let {
@@ -20,6 +26,7 @@
 		loading = false,
 		href,
 		full = false,
+		write = false,
 		disabled = false,
 		type = 'button',
 		class: className = '',
@@ -52,9 +59,17 @@
 {/snippet}
 
 {#if href && !disabled}
-	<a {href} class={cls}>{@render inner()}</a>
+	<a {href} class={cls} aria-label={rest['aria-label']}>{@render inner()}</a>
 {:else}
-	<button {type} class={cls} disabled={disabled || loading} aria-busy={loading || undefined} {...rest}>
+	{@const blocked = write && !$online}
+	<button
+		{type}
+		class={cls}
+		disabled={disabled || loading || blocked}
+		aria-busy={loading || undefined}
+		aria-describedby={blocked ? 'offline-reason' : undefined}
+		{...rest}
+	>
 		{@render inner()}
 	</button>
 {/if}

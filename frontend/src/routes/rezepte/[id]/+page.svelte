@@ -9,7 +9,12 @@
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
 	import Icon from '$lib/components/ui/Icon.svelte';
-	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
+	import ConfirmDialog from '$lib/components/ui/ConfirmDialog.svelte';
+	import Button from '$lib/components/ui/Button.svelte';
+	import IconButton from '$lib/components/ui/IconButton.svelte';
+	import Menu from '$lib/components/ui/Menu.svelte';
+	import PageActions from '$lib/components/PageActions.svelte';
+	import { canGoBack, goBack, replaceTo } from '$lib/stores/shell';
 	import MacroChips from '$lib/components/MacroChips.svelte';
 	import RecipeImage from '$lib/components/RecipeImage.svelte';
 	import TimerChips from '$lib/components/TimerChips.svelte';
@@ -28,7 +33,6 @@ let error = $state<string | null>(null);
 
 /** Servings currently displayed; drives the scaling factor (SPEC.md 9.2). */
 let shownServings = $state(1);
-let menuOpen = $state(false);
 let confirmDelete = $state(false);
 let deleting = $state(false);
 /** True while the cook session is being created (SPEC.md section 9.2 CTA). */
@@ -105,7 +109,7 @@ async function confirmRemoval() {
 	try {
 		await deleteRecipe(recipeId);
 		pushToast('Rezept gelöscht.', 'success');
-		await goto('/');
+		await replaceTo('/');
 	} catch (caught) {
 		pushToast(caught instanceof ApiError ? caught.message : 'Löschen fehlgeschlagen.', 'error');
 		confirmDelete = false;
@@ -161,51 +165,25 @@ async function startCooking() {
 	<div class="relative -mx-4 -mt-4 mb-4 md:mx-0 md:mt-0 md:overflow-hidden md:rounded-2xl">
 		<RecipeImage title={recipe.title} imageUrl={recipe.image_url} aspect="hero" />
 		<div class="absolute inset-x-0 top-0 flex items-start justify-between p-3">
-			<a
+			<!-- D1: back through the history when the app got here, else "/". -->
+			<IconButton
+				icon="arrow_back"
+				label="Zurück"
+				variant="scrim"
 				href="/"
-				class="flex size-11 items-center justify-center rounded-full bg-black/45 text-white backdrop-blur hover:bg-black/60"
-				aria-label="Zurück zur Übersicht"
-			>
-				<Icon name="arrow_back" size={20} />
-			</a>
+				onclick={(event) => {
+					if (!canGoBack()) return;
+					event.preventDefault();
+					goBack('/');
+				}}
+			/>
 			<div class="flex items-center gap-2">
-				<a
-					href="/rezepte/{recipe.id}/bearbeiten"
-					class="flex size-11 items-center justify-center rounded-full bg-black/45 text-white backdrop-blur hover:bg-black/60"
-					aria-label="Rezept bearbeiten"
-				>
-					<Icon name="edit" size={18} />
-				</a>
-				<div class="relative">
-					<button
-						type="button"
-						class="flex size-11 items-center justify-center rounded-full bg-black/45 text-white backdrop-blur hover:bg-black/60"
-						aria-label="Weitere Aktionen"
-						aria-haspopup="menu"
-						aria-expanded={menuOpen}
-						onclick={() => (menuOpen = !menuOpen)}
-					>
-						<Icon name="more_vert" size={18} />
-					</button>
-					{#if menuOpen}
-						<div
-							class="absolute right-0 z-30 mt-1 w-44 overflow-hidden rounded-xl border border-zinc-200 bg-white shadow-lg dark:border-zinc-700 dark:bg-zinc-900"
-							role="menu"
-						>
-							<button
-								type="button"
-								class="flex w-full items-center gap-2 px-4 py-3 text-left text-sm font-medium text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40"
-								role="menuitem"
-								onclick={() => {
-									menuOpen = false;
-									confirmDelete = true;
-								}}
-							>
-								Rezept löschen
-							</button>
-						</div>
-					{/if}
-				</div>
+				<IconButton icon="edit" label="Rezept bearbeiten" variant="scrim" href="/rezepte/{recipe.id}/bearbeiten" />
+				<!-- D2: the Menu primitive (Esc, light dismiss, focus, back button). -->
+				<Menu
+					variant="scrim"
+					items={[{ label: 'Rezept löschen', icon: 'delete', danger: true, onclick: () => (confirmDelete = true) }]}
+				/>
 			</div>
 		</div>
 	</div>
@@ -238,7 +216,7 @@ async function startCooking() {
 	{/if}
 
 	<!-- Servings stepper: scales every amount and macro live (SPEC.md 9.2). -->
-	<div class="mb-4 flex items-center justify-between rounded-2xl border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-900">
+	<div class="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-900">
 		<div class="flex items-center gap-2">
 			<button
 				type="button"
@@ -265,7 +243,7 @@ async function startCooking() {
 				<Icon name="add" size={18} />
 			</button>
 		</div>
-		<div class="text-right text-xs text-zinc-500 dark:text-zinc-400">
+		<div class="ml-auto text-right text-xs text-zinc-500 dark:text-zinc-400">
 			<p class="flex items-center justify-end gap-1">
 				<Icon name="group" size={14} />
 				Rezept für {recipe.servings}
@@ -359,27 +337,15 @@ async function startCooking() {
 		</section>
 	{/if}
 
-	<!-- Sticky bottom CTA (SPEC.md section 9.2). -->
-	<div
-		class="bottom-above-nav sticky z-30 -mx-4 mt-6 flex gap-2 border-t border-zinc-200 bg-zinc-50/95 px-4 py-3 backdrop-blur md:bottom-0 dark:border-zinc-800 dark:bg-zinc-950/95"
-	>
-		<button
-			type="button"
-			class="flex-1 rounded-xl bg-amber-600 px-4 py-3 font-semibold text-white disabled:opacity-60"
-			disabled={startingCook}
-			onclick={startCooking}
-		>
-			{startingCook ? 'Startet …' : 'Kochmodus starten'}
-		</button>
-		<!-- SPEC.md section 9.2: the secondary CTA opens the mealprep screen for
-		     this recipe ("Mealprep einräumen", ?recipe={id}). -->
-		<a
-			href="/mealprep?recipe={recipe.id}"
-			class="flex min-h-[44px] items-center justify-center rounded-xl border border-zinc-300 bg-white px-4 py-3 font-medium text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
-		>
-			Mealprep
-		</a>
-	</div>
+	<!-- Bottom CTA (SPEC.md section 9.2), rendered in the BottomStack (G3).
+	     The secondary one opens the mealprep screen for this recipe. -->
+	<PageActions>
+		<!-- Wraps instead of breaking a label mid-word when the text is scaled up. -->
+		<div class="flex w-full flex-wrap gap-2">
+			<Button write class="flex-[1_1_12rem] whitespace-nowrap" loading={startingCook} onclick={startCooking}>Kochmodus starten</Button>
+			<Button variant="tonal" class="flex-[1_0_auto] whitespace-nowrap" href="/mealprep?recipe={recipe.id}" aria-label="Mealprep einräumen">Mealprep</Button>
+		</div>
+	</PageActions>
 {/if}
 
 <ConfirmDialog

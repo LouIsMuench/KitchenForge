@@ -63,3 +63,15 @@ export async function scanBarcodeNative(): Promise<string | null> {
 		throw e;
 	}
 }
+
+/**
+ * Leave the app from a main page (phase 11b, item 10): BackButtonPlugin in
+ * apk/ moves the task to the background. Outside the APK this does nothing.
+ */
+export async function exitApp(): Promise<void> {
+	try {
+		await call('BackButton', 'exitApp');
+	} catch {
+		// no native bridge (browser): nothing to leave
+	}
+}

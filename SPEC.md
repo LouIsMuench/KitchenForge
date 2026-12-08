@@ -500,14 +500,34 @@ Pfad (Abschnitt 6.1, Backend bleibt Autorität für Makros).
 - Icons: Material Symbols Rounded über `Icon.svelte` (Namen typisiert in
   `src/lib/icons.ts`). Keine Emojis in UI-Komponenten außer 🟢🟡🔴/❄️ wo
   spezifiziert (entfallen in 11b–11e, Entscheidung 6 im Plan).
-- Navigation Mobile: Bottom-Nav (fixed) mit 5 Slots:
-  `Rezepte` | `Vorrat` | `+` (FAB, Neues Rezept, hervorgehoben) | `Mealprep` | `Einstellungen`.
-  Ab `md`: linke Sidebar mit denselben Einträgen.
-- Timer-Dock: fixed unten rechts über der Bottom-Nav, z-50, nur sichtbar wenn
-  >= 1 Timer aktiv (globale Komponente `TimerDock.svelte` + `timerStore`).
-- Toasts für Erfolg/Fehler (eigene kleine Toast-Komponente).
+- Navigation (Phase 11b): Bottom-Nav mit 5 Slots
+  `Rezepte` | `Vorrat` | `+` (FAB, Neues Rezept, Primärfarbe) | `Mealprep` | `Mehr`.
+  „Mehr“ (`more_horiz`) führt zu den Einstellungen; Seitentitel und Sidebar
+  heißen weiter „Einstellungen“. Auf dem Handy zeigen nur die Hauptseiten
+  (`/`, `/vorrat`, `/mealprep`, `/einstellungen`) die Nav; Detail, Editor,
+  Kochmodus und Zutaten haben eine App-Bar mit „Zurück“ (der Editor
+  „Schließen“), das über die Historie zurückgeht, wenn man aus der App kam,
+  sonst zur Elternseite. Aktiver Eintrag per Präfix: `/rezepte/*` und
+  `/kochen/*` → Rezepte, `/zutaten` → Einstellungen. Ab `md`: linke Sidebar
+  auf allen Routen, mit „Neues Rezept“.
+- Unten fixiert ist nur die `BottomStack`: von oben nach unten Timer-Leiste,
+  Aktionsleiste der Seite, Bottom-Nav. Sie misst ihre Höhe
+  (`--bottom-stack`), `main` polstert danach; nichts Fixes verdeckt Inhalt.
+- Rückmeldungen als Snackbar (eine Warteschlange, eine Meldung zugleich,
+  über der `BottomStack`). „Rückgängig“ nur, wo ein vorhandener Endpunkt es
+  umkehrt (Dose wieder „nicht verbraucht“, Vorrat-Eintrag neu anlegen);
+  Endgültiges (Löschen) mit Bestätigung.
+- Overlays: Dialog, Sheet und Menü nur über die Primitives (`<dialog>` mit
+  `showModal()` bzw. Popover API): Fokusfalle, Esc, Rückfokus. In der APK
+  schließt die Android-Zurück-Taste das oberste Overlay, sonst geht sie eine
+  Seite zurück, auf einer Hauptseite verlässt sie die App
+  (`BackButtonPlugin`, eigenes Plugin ohne neue Dependency).
+- Ungespeicherte Änderungen im Editor: Verlassen (Link, Nav, Zurück, Tab
+  schließen) fragt nach, nur wenn sich etwas geändert hat.
 - Loading: Skeletons; leere Listen: Empty-State mit CTA.
-- Offline: Banner "Offline – schreibgeschützt" wenn API nicht erreichbar;
+- Offline: neutrales Banner (`cloud_off`) „Offline – nur Lesen. Speichern geht
+  wieder mit Verbindung.“ mit „Erneut prüfen“, wenn die API nicht erreichbar
+  ist; Schreib-Buttons sind dann gesperrt und verweisen auf das Banner;
   Service Worker cached App-Shell + GET-API (NetworkFirst) + Bilder (CacheFirst).
   Nur über HTTPS (Tailscale Serve) bzw. localhost: über `http://<IP>:8000` gibt
   es keinen Service Worker und damit offline nichts. Die APK: siehe Abschnitt 2.
@@ -561,7 +581,9 @@ Pfad (Abschnitt 6.1, Backend bleibt Autorität für Makros).
 - Abschnitt Schritte: nummerierte, auto-resizende Textareas; erkannte Dauer
   als Chip-Vorschau unter dem Feld; optionales explizites Dauerfeld (Minuten);
   Sortieren per Drag-Handle (mobile: Hoch/Runter-Buttons); "+ Schritt".
-- Sticky Footer: "Speichern" (disabled ohne Titel/≥1 Zutat) + "Abbrechen" (Confirm).
+- Aktionsleiste (BottomStack): "Speichern" (disabled ohne Titel/≥1 Zutat).
+  Abbrechen über das ✕ der Top-App-Bar (oder Zurück); mit ungespeicherten
+  Änderungen fragt der Guard „Änderungen verwerfen?“ (Phase 11b).
 - Nach Speichern: Toast "Gespeichert. Erkannt: Proteinquelle {x}, Basis {y}".
 - KI-Import (nur `/rezepte/neu`, Phase 7): oben eine Card "Aus Bild oder Text
   importieren" (deaktiviert mit Hinweis "In den Einstellungen einrichten",
@@ -601,12 +623,17 @@ Pfad (Abschnitt 6.1, Backend bleibt Autorität für Makros).
   5. Buttons: "Session abschließen" (status=completed) und
      "Als Mealprep einräumen" → `/mealprep?session={id}`.
 
-### 9.5 Timer-Dock (global)
+### 9.5 Timer-Leiste (global, Phase 11b)
 
-- Minimiert: Pill "⏱ n" + kürzeste Restzeit. Tap → expandiert.
-- Expandiert: Liste: Label, Restzeit `mm:ss`, Buttons Pause/Fortsetzen, +1 Min, ×.
-- Abgelaufen: rot pulsierend, Alarm (Sound + Vibration) bis Quittieren-Tap.
-- Implementierung strikt nach Abschnitt 6.3.
+- Volle Breite oben in der `BottomStack`, nur sichtbar wenn >= 1 Timer aktiv
+  (`TimerBar.svelte` + `timerStore`): nächster Timer mit Label, Restzeit
+  `mm:ss` (DM Mono) und „+n“ für weitere. Tap → Sheet mit allen Timern:
+  Label, Restzeit, Pause/Fortsetzen, +1 Min, Entfernen.
+- Abgelaufen: rote Fläche mit „{Label} ist fertig“ und „Stopp“ direkt in der
+  Leiste (ein Tap quittiert); Alarm (Sound + Vibration) bis dahin. Der Ring
+  pulsiert nur ohne Reduced Motion.
+- Implementierung strikt nach Abschnitt 6.3; die Anzeige folgt dem Tick des
+  Stores, kein zweites Intervall.
 
 ### 9.6 Mealprep `/mealprep` (Tabs: "Einräumen" | "Inventar")
 

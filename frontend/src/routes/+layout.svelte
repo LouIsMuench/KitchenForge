@@ -1,12 +1,17 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { goto } from '$app/navigation';
+	import { afterNavigate, goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import BottomNav from '$lib/components/BottomNav.svelte';
-	import TimerDock from '$lib/components/TimerDock.svelte';
-	import ToastHost from '$lib/components/ToastHost.svelte';
-	import { fetchAuthStatus } from '$lib/api';
-	import { needsServerSetup } from '$lib/server';
+	import SnackbarHost from '$lib/components/SnackbarHost.svelte';
+	import TimerBar from '$lib/components/TimerBar.svelte';
+	import BottomStack from '$lib/components/ui/BottomStack.svelte';
+	import { fetchAuthStatus, fetchHealth } from '$lib/api';
+	import Button from '$lib/components/ui/Button.svelte';
+	import { isMainPage } from '$lib/back';
+	import { isNativeApp, needsServerSetup } from '$lib/server';
+	import { actionBar, handleNativeBack, trackNavigation } from '$lib/stores/shell';
+	import { activeTimers } from '$lib/stores/timer';
 	import { applyTheme, loadTheme, online } from '$lib/stores/ui';
 	import { initTimerStore } from '$lib/stores/timer';
 	import Icon from '$lib/components/ui/Icon.svelte';
@@ -55,28 +60,56 @@
 	// and owns the wall-clock ticking, so the dock survives navigation and a
 	// locked screen. Torn down when the layout unmounts.
 	onMount(() => initTimerStore());
+
+	// Phase 11b: the in-app history depth behind "Zurück" and the APK's back
+	// button, which BackButtonPlugin (apk/) turns into this window event.
+	afterNavigate((nav) => trackNavigation({ type: nav.type, delta: nav.delta }));
+	onMount(() => {
+		if (!isNativeApp()) return;
+		addEventListener('kitchenforge:back', handleNativeBack);
+		return () => removeEventListener('kitchenforge:back', handleNativeBack);
+	});
+
+	// Decision 7: on a phone the bottom nav shows on the main pages only.
+	const showNav = $derived(isMainPage(page.url.pathname));
+	const timerLast = $derived(!showNav && !$actionBar && $activeTimers.length > 0);
 </script>
 
-<!-- SPEC.md section 9.0: content is max-w-2xl and centred, padded clear of the
-     bottom navigation on mobile and of the sidebar from md up. -->
+<!-- SPEC.md section 9.0: content is max-w-2xl and centred, beside the sidebar
+     from md up; main pads by the BottomStack's measured height (G3). -->
 <!-- APK edge-to-edge: content starts below the status bar, and an opaque strip
      keeps scrolled content from showing behind its icons (0 px in a browser). -->
-<div class="fixed inset-x-0 top-0 z-40 h-[env(safe-area-inset-top)] bg-bg"></div>
+<div class="fixed inset-x-0 top-0 z-bottom-stack h-[env(safe-area-inset-top)] bg-bg"></div>
+<BottomNav variant="sidebar" />
 <div class="pt-[env(safe-area-inset-top)] md:pl-56">
 	{#if !$online}
-		<!-- SPEC.md section 9.0: offline is read-only, so the banner says so. -->
-		<div
-			class="flex items-center justify-center gap-2 bg-amber-500 px-4 py-2 text-sm font-medium text-white"
-			role="status"
-		>
-			<Icon name="cloud_off" size={16} />
-			Offline – schreibgeschützt
+		<!-- Neutral (G1): offline is a state, not an alarm; writes are read-only. -->
+		<div class="flex items-center gap-2 bg-surface-2 py-1 pr-1 pl-4 text-text" role="status">
+			<Icon name="cloud_off" size={20} class="shrink-0" />
+			<p id="offline-reason" class="min-w-0 flex-1 type-label-m">Offline – nur Lesen. Speichern geht wieder mit Verbindung.</p>
+			<!-- `online` only flips back on a request that gets through. Tonal, since
+			     primary text on surface-2 stays below 4.5:1. -->
+			<Button variant="tonal" onclick={() => void fetchHealth().catch(() => undefined)}>Erneut prüfen</Button>
 		</div>
 	{/if}
-	<main class="mx-auto w-full max-w-2xl px-4 pt-4 pb-28 md:pb-8">
+	<main class="mx-auto w-full max-w-2xl px-4 pt-4 pb-[calc(var(--bottom-stack,0px)+1.5rem)]">
 		{@render children()}
 	</main>
-	<BottomNav />
-	<TimerDock />
-	<ToastHost />
 </div>
+
+<!-- Phase 11b (G3): everything pinned to the bottom, top to bottom: timer bar,
+     the page's action bar, the nav. The snackbar sits above it. -->
+<BottomStack>
+	<TimerBar last={timerLast} />
+	{#if $actionBar}
+		<div
+			class="pointer-events-auto border-t border-border bg-bg/95 px-4 pt-3 backdrop-blur {showNav
+				? 'pb-3'
+				: 'pb-[calc(0.75rem+env(safe-area-inset-bottom))]'}"
+		>
+			<div class="mx-auto flex max-w-2xl gap-2">{@render $actionBar()}</div>
+		</div>
+	{/if}
+	{#if showNav}<BottomNav variant="bar" />{/if}
+</BottomStack>
+<SnackbarHost />

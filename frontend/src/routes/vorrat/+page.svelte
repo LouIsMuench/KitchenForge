@@ -14,7 +14,8 @@
 
 import { onMount } from 'svelte';
 	import Icon from '$lib/components/ui/Icon.svelte';
-import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
+import Button from '$lib/components/ui/Button.svelte';
+import Sheet from '$lib/components/ui/Sheet.svelte';
 import IngredientPicker from '$lib/components/IngredientPicker.svelte';
 import { ApiError, listIngredients } from '$lib/api';
 import { apiUrl } from '$lib/server';
@@ -45,8 +46,6 @@ let formExpiry = $state('');
 let saving = $state(false);
 let formError = $state<string | null>(null);
 
-let deleteTarget = $state<PantryItem | null>(null);
-let deleting = $state(false);
 
 onMount(async () => {
 	try {
@@ -108,17 +107,29 @@ async function submit(event: SubmitEvent) {
 	}
 }
 
-async function confirmDelete() {
-	if (!deleteTarget) return;
-	deleting = true;
+/**
+ * G9 (11b): leaving the pantry is reversible (POST upserts the same entry
+ * again), so it gets "Rückgängig" instead of a confirm dialog.
+ * TODO(ANNahme): plan 11b item 4 names "Vorrat neu anlegen" as undoable, so
+ * removing an entry is no longer "Löschen" with a confirmation.
+ */
+async function remove(item: PantryItem) {
 	try {
-		await removeItem(deleteTarget.id);
-		pushToast(`„${deleteTarget.ingredient.name}“ aus dem Vorrat entfernt.`, 'success');
-		deleteTarget = null;
+		await removeItem(item.id);
+		pushToast(`„${item.ingredient.name}“ aus dem Vorrat entfernt.`, 'success', {
+			actionLabel: 'Rückgängig',
+			onaction: () => void restore(item)
+		});
 	} catch (caught) {
 		pushToast(caught instanceof ApiError ? caught.message : 'Löschen fehlgeschlagen.', 'error');
-	} finally {
-		deleting = false;
+	}
+}
+
+async function restore(item: PantryItem) {
+	try {
+		await saveItem({ ingredient_id: item.ingredient_id, quantity_g: item.quantity_g, expires_at: item.expires_at });
+	} catch (caught) {
+		pushToast(caught instanceof ApiError ? caught.message : 'Wiederherstellen fehlgeschlagen.', 'error');
 	}
 }
 
@@ -255,7 +266,7 @@ function levelClass(entry: RecipeCoverage): string {
 								type="button"
 								class="flex size-11 items-center justify-center rounded-lg text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40"
 								aria-label="{item.ingredient.name} entfernen"
-								onclick={() => (deleteTarget = item)}
+								onclick={() => remove(item)}
 							>
 								<Icon name="delete" size={16} />
 							</button>
@@ -325,89 +336,49 @@ function levelClass(entry: RecipeCoverage): string {
 	{/if}
 {/if}
 
-<!-- Add / edit sheet (SPEC.md section 9.7). -->
-{#if formOpen}
-	<div class="fixed inset-0 z-[70] flex items-end justify-center bg-black/40 p-0 sm:items-center sm:p-4">
-		<div class="w-full max-w-lg rounded-t-2xl bg-white p-4 shadow-xl sm:rounded-2xl dark:bg-zinc-900">
-			<div class="mb-3 flex items-center justify-between">
-				<h2 class="font-semibold">{editing ? 'Vorrat bearbeiten' : 'Zutat hinzufügen'}</h2>
-				<button
-					type="button"
-					class="flex size-11 items-center justify-center rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800"
-					aria-label="Schließen"
-					onclick={() => (formOpen = false)}
-				>
-					<Icon name="close" size={18} />
-				</button>
-			</div>
+<!-- Add / edit sheet (SPEC.md section 9.7), the Sheet primitive since 11b (V2). -->
+<Sheet bind:open={formOpen} title={editing ? 'Vorrat bearbeiten' : 'Zutat hinzufügen'} dismissable={false}>
+	<form id="pantry-form" onsubmit={submit} class="space-y-3">
+		{#if editing}
+			<p class="font-medium">{editing.ingredient.name}</p>
+		{:else}
+			<IngredientPicker
+				inline
+				{ingredients}
+				selected={picked}
+				onselect={(ingredient) => (picked = ingredient)}
+				oncreate={() => pushToast('Bitte die Zutat zuerst in der Zutatenverwaltung anlegen.', 'info')}
+				placeholder="Zutat suchen …"
+			/>
+		{/if}
 
-			<form onsubmit={submit} class="space-y-3">
-				{#if editing}
-					<p class="font-medium">{editing.ingredient.name}</p>
-				{:else}
-					<IngredientPicker
-						{ingredients}
-						selected={picked}
-						onselect={(ingredient) => (picked = ingredient)}
-						oncreate={() => pushToast('Bitte die Zutat zuerst in der Zutatenverwaltung anlegen.', 'info')}
-						placeholder="Zutat suchen …"
-					/>
-				{/if}
+		<label class="block">
+			<span class="mb-1 block text-sm font-medium">Menge in g (optional)</span>
+			<input
+				type="number"
+				min="1"
+				step="1"
+				inputmode="numeric"
+				bind:value={formQuantity}
+				class="min-h-[44px] w-full rounded-xl border border-zinc-300 bg-white px-3 py-2.5 dark:border-zinc-700 dark:bg-zinc-900"
+			/>
+		</label>
 
-				<label class="block">
-					<span class="mb-1 block text-sm font-medium">Menge in g (optional)</span>
-					<input
-						type="number"
-						min="1"
-						step="1"
-						inputmode="numeric"
-						bind:value={formQuantity}
-						class="min-h-[44px] w-full rounded-xl border border-zinc-300 bg-white px-3 py-2.5 dark:border-zinc-700 dark:bg-zinc-900"
-					/>
-				</label>
+		<label class="block">
+			<span class="mb-1 block text-sm font-medium">MHD (optional)</span>
+			<input
+				type="date"
+				bind:value={formExpiry}
+				class="min-h-[44px] w-full rounded-xl border border-zinc-300 bg-white px-3 py-2.5 dark:border-zinc-700 dark:bg-zinc-900"
+			/>
+		</label>
 
-				<label class="block">
-					<span class="mb-1 block text-sm font-medium">MHD (optional)</span>
-					<input
-						type="date"
-						bind:value={formExpiry}
-						class="min-h-[44px] w-full rounded-xl border border-zinc-300 bg-white px-3 py-2.5 dark:border-zinc-700 dark:bg-zinc-900"
-					/>
-				</label>
-
-				{#if formError}
-					<p class="text-sm text-red-600 dark:text-red-400">{formError}</p>
-				{/if}
-
-				<div class="flex gap-2 pt-1">
-					<button
-						type="button"
-						class="flex min-h-[44px] flex-1 items-center justify-center rounded-lg border border-zinc-300 px-4 py-2.5 font-medium dark:border-zinc-700"
-						onclick={() => (formOpen = false)}
-					>
-						Abbrechen
-					</button>
-					<button
-						type="submit"
-						disabled={saving || !picked}
-						class="flex min-h-[44px] flex-1 items-center justify-center rounded-lg bg-amber-600 px-4 py-2.5 font-medium text-white disabled:opacity-60"
-					>
-						Speichern
-					</button>
-				</div>
-			</form>
-		</div>
-	</div>
-{/if}
-
-<ConfirmDialog
-	open={deleteTarget !== null}
-	title="Aus dem Vorrat entfernen?"
-	message={deleteTarget
-		? `„${deleteTarget.ingredient.name}“ wird aus dem Vorrat entfernt. Rezepte und Zutaten bleiben unverändert.`
-		: ''}
-	confirmLabel="Entfernen"
-	busy={deleting}
-	onconfirm={confirmDelete}
-	oncancel={() => (deleteTarget = null)}
-/>
+		{#if formError}
+			<p class="type-body-m text-danger" role="alert">{formError}</p>
+		{/if}
+	</form>
+	{#snippet actions()}
+		<Button variant="text" onclick={() => (formOpen = false)}>Abbrechen</Button>
+		<Button type="submit" write form="pantry-form" disabled={!picked} loading={saving}>Speichern</Button>
+	{/snippet}
+</Sheet>

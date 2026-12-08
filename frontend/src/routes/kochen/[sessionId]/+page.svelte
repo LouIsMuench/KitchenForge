@@ -14,7 +14,9 @@
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
 	import Icon from '$lib/components/ui/Icon.svelte';
-	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
+	import ConfirmDialog from '$lib/components/ui/ConfirmDialog.svelte';
+	import IconButton from '$lib/components/ui/IconButton.svelte';
+	import { canGoBack, goBack } from '$lib/stores/shell';
 	import MacroChips from '$lib/components/MacroChips.svelte';
 	import TimerChips from '$lib/components/TimerChips.svelte';
 	import {
@@ -237,13 +239,18 @@
 {:else}
 	<!-- Header: title, LIVE badge (or the final status) and "Beenden" (9.4). -->
 	<header class="mb-4 flex items-start gap-3">
-		<a
+		<!-- D1 (11b): back through the history, else to the recipe. The full
+		     app bar of the cooking mode comes with 11d. -->
+		<IconButton
+			icon="arrow_back"
+			label="Zurück"
 			href="/rezepte/{session.recipe_id}"
-			class="flex size-11 shrink-0 items-center justify-center rounded-full border border-zinc-300 hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
-			aria-label="Zurück zum Rezept"
-		>
-			<Icon name="arrow_back" size={20} />
-		</a>
+			onclick={(event) => {
+				if (!canGoBack()) return;
+				event.preventDefault();
+				goBack();
+			}}
+		/>
 		<div class="min-w-0 flex-1">
 			<h1 class="truncate text-xl font-semibold tracking-tight">{session.recipe_title}</h1>
 			<p class="mt-1 flex items-center gap-2">

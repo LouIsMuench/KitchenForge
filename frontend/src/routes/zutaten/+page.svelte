@@ -12,7 +12,10 @@
 	import { onMount } from 'svelte';
 	import Icon from '$lib/components/ui/Icon.svelte';
 	import BarcodeScannerModal from '$lib/components/BarcodeScannerModal.svelte';
-	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
+	import ConfirmDialog from '$lib/components/ui/ConfirmDialog.svelte';
+	import Button from '$lib/components/ui/Button.svelte';
+	import IconButton from '$lib/components/ui/IconButton.svelte';
+	import TopAppBar from '$lib/components/ui/TopAppBar.svelte';
 	import IngredientModal from '$lib/components/IngredientModal.svelte';
 	import OffSearchResults from '$lib/components/OffSearchResults.svelte';
 	import { ApiError, deleteIngredient, getAiSettings, listIngredients } from '$lib/api';
@@ -160,33 +163,21 @@
 	<title>Zutaten · KitchenForge</title>
 </svelte:head>
 
-<header class="mb-4 flex items-center justify-between gap-3">
-	<h1 class="text-2xl font-semibold tracking-tight">Zutaten</h1>
-	<div class="flex gap-2">
+<!-- Z4 (11b): a sub page of the settings, with an app bar and "Zurück". -->
+<TopAppBar title="Zutaten" back="/einstellungen">
+	{#snippet actions()}
 		<!-- CHANGES.md C2: the scanner button is always rendered. Where scanning
-		     is impossible it is disabled and its tooltip names the reason
+		     is impossible it is disabled and its label names the reason
 		     (missing Chrome, missing HTTPS/Tailscale or no camera). -->
-		<button
-			type="button"
-			class="flex min-h-[44px] items-center gap-2 rounded-lg border border-zinc-300 px-3 py-2.5 font-medium hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent dark:border-zinc-700 dark:hover:bg-zinc-800 dark:disabled:hover:bg-transparent"
+		<IconButton
+			icon="barcode_scanner"
+			label={scannerSupported ? 'Barcode scannen' : (scanHint ?? 'Scannen nicht möglich')}
 			disabled={!scannerSupported}
-			title={scanHint ?? 'Barcode mit der Kamera scannen'}
 			onclick={() => (scannerOpen = true)}
-		>
-			<Icon name="barcode_scanner" size={18} />
-			<span class="hidden sm:inline">Scannen</span>
-			<span class="sr-only">{scannerSupported ? 'Barcode scannen' : scanHint}</span>
-		</button>
-		<button
-			type="button"
-			class="flex min-h-[44px] items-center gap-2 rounded-lg bg-amber-600 px-3 py-2.5 font-medium text-white"
-			onclick={() => openCreate()}
-		>
-			<Icon name="add" size={18} />
-			Neue Zutat
-		</button>
-	</div>
-</header>
+		/>
+		<Button icon="add" class="px-4" onclick={() => openCreate()}>Neue Zutat</Button>
+	{/snippet}
+</TopAppBar>
 
 {#if scanHint}
 	<!-- CHANGES.md C2: the hint stays visible instead of hiding the button. -->

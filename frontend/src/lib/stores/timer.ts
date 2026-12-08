@@ -1,7 +1,7 @@
 /**
  * Global timer store (SPEC.md sections 6.3 and 9.5).
  *
- * One store drives the single global `TimerDock.svelte`. It owns the ticking
+ * One store drives the single global `TimerBar.svelte`. It owns the ticking
  * interval, the localStorage persistence and the expiry alarm. The countdown
  * itself lives in `$lib/timer.ts`, which always derives remaining time from the
  * wall clock — that is what makes a screen lock harmless.
@@ -42,6 +42,9 @@ export const activeTimers: Readable<TimerState[]> = derived(timers, ($timers) =>
 export const expiredTimers: Readable<TimerState[]> = derived(timers, ($timers) =>
 	$timers.filter((timer) => timer.status === 'expired')
 );
+
+/** The store's wall-clock tick: the timer bar renders from this, no second interval (T1). */
+export const now: Writable<number> = writable(Date.now());
 
 let intervalId: ReturnType<typeof setInterval> | null = null;
 /** Repeated alarm while any timer stays unacknowledged. */
@@ -111,10 +114,11 @@ function commit(next: TimerState[]): void {
  * right remaining time immediately instead of after the next tick.
  */
 export function syncNow(): void {
-	const now = Date.now();
+	const at = Date.now();
+	now.set(at);
 	let changed = false;
 	const next = get(timers).map((timer) => {
-		const advanced = tick(timer, now);
+		const advanced = tick(timer, at);
 		if (advanced !== timer) changed = true;
 		return advanced;
 	});

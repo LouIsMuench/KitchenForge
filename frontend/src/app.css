@@ -151,6 +151,33 @@
 	--kf-shadow-2: none;
 }
 
+/* A `.dark` below <html> (the camera scanner, phase 11b): the --color-*
+   aliases were resolved on :root with the light values and inherit as such,
+   so they are resolved again here. */
+body .dark {
+	--color-bg: var(--kf-bg);
+	--color-surface: var(--kf-surface);
+	--color-surface-2: var(--kf-surface-2);
+	--color-border: var(--kf-border);
+	--color-outline: var(--kf-outline);
+	--color-text: var(--kf-text);
+	--color-text-2: var(--kf-text-2);
+	--color-text-3: var(--kf-text-3);
+	--color-primary: var(--kf-primary);
+	--color-on-primary: var(--kf-on-primary);
+	--color-primary-soft: var(--kf-primary-soft);
+	--color-on-primary-soft: var(--kf-on-primary-soft);
+	--color-success: var(--kf-success);
+	--color-warning: var(--kf-warning);
+	--color-danger: var(--kf-danger);
+	--color-on-danger: var(--kf-on-danger);
+	--color-protein: var(--kf-protein);
+	--color-carbs: var(--kf-carbs);
+	--color-fat: var(--kf-fat);
+	--shadow-1: var(--kf-shadow-1);
+	--shadow-2: var(--kf-shadow-2);
+}
+
 /* ------------------------------------------------------------- type scale
    rem, so the Android font-size setting scales it; nothing under 12 px. */
 @utility type-display {
@@ -206,12 +233,6 @@
 	font-weight: 500;
 }
 
-/* Sticky/fixed action bars sit flush on top of the mobile bottom nav: its
-   56 px slots + 1 px border + the device's safe area. Any other offset leaves a
-   gap where scrolled content peeks through. Desktop uses `md:bottom-0`. */
-@utility bottom-above-nav {
-	bottom: calc(3.5rem + 1px + env(safe-area-inset-bottom));
-}
 
 /* SPEC.md section 9.0: touch targets are at least 44 px. */
 @layer base {
@@ -304,5 +325,18 @@
 @keyframes kf-rise {
 	from {
 		transform: translateY(100%);
+	}
+}
+
+/* Expired timer bar (phase 11b, T1): a pulsing ring, never the text, and only
+   without reduced motion; the red surface alone carries the state. */
+@keyframes kf-alarm {
+	50% {
+		box-shadow: 0 0 0 6px color-mix(in srgb, var(--kf-danger) 35%, transparent);
+	}
+}
+@media (prefers-reduced-motion: no-preference) {
+	.kf-alarm {
+		animation: kf-alarm 1s var(--ease-standard) infinite;
 	}
 }

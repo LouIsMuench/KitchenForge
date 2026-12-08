@@ -2,17 +2,24 @@
 	import type { IconName } from '$lib/icons';
 	import Icon from './Icon.svelte';
 	import IconButton from './IconButton.svelte';
+	import { pushOverlay } from '$lib/stores/shell';
 
 	// Phase 11a primitive (fixes D2): the Popover API gives the top layer, Esc
 	// and light dismiss; only the position next to the button is set here.
 	type Item = { label: string; icon?: IconName; danger?: boolean; onclick: () => void };
-	let { label = 'Weitere Aktionen', items, icon = 'more_vert' }: { label?: string; items: Item[]; icon?: IconName } =
-		$props();
+	type Props = { label?: string; items: Item[]; icon?: IconName; variant?: 'standard' | 'scrim' };
+	let { label = 'Weitere Aktionen', items, icon = 'more_vert', variant = 'standard' }: Props = $props();
 	const id = $props.id();
 	let anchor = $state<HTMLElement>();
 	let menu: HTMLElement;
 
+	let unregister: (() => void) | null = null;
+	$effect(() => () => unregister?.());
+
 	function place(event: ToggleEvent) {
+		// Open menus count as overlays for the APK's back button (phase 11b).
+		unregister?.();
+		unregister = event.newState === 'open' ? pushOverlay(() => menu.hidePopover()) : null;
 		if (event.newState !== 'open' || !anchor) return;
 		const r = anchor.querySelector('button')!.getBoundingClientRect(); // the span is display: contents
 		menu.style.top = `${Math.min(r.bottom + 4, innerHeight - menu.offsetHeight - 8)}px`;
@@ -31,7 +38,7 @@
 </script>
 
 <span bind:this={anchor} class="contents">
-	<IconButton {icon} {label} popovertarget={id} aria-haspopup="menu" />
+	<IconButton {icon} {label} {variant} popovertarget={id} aria-haspopup="menu" />
 </span>
 <div
 	bind:this={menu}

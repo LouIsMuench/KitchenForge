@@ -19,6 +19,7 @@
 
 	import { onDestroy } from 'svelte';
 	import Icon from '$lib/components/ui/Icon.svelte';
+	import Dialog from '$lib/components/ui/Dialog.svelte';
 	import { ApiError, lookupBarcode } from '$lib/api';
 	import {
 		createDetector,
@@ -206,128 +207,116 @@
 	}
 </script>
 
-{#if open}
-	<div
-		class="fixed inset-0 z-70 flex flex-col bg-black pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] text-white"
-		role="dialog"
-		aria-modal="true"
-		aria-label="Barcode scannen"
-	>
-		<header class="flex items-center justify-between p-4">
-			<h2 class="text-lg font-semibold">Barcode scannen</h2>
-			<button
-				type="button"
-				class="flex size-11 items-center justify-center rounded-lg hover:bg-white/10"
-				aria-label="Scanner schließen"
-				onclick={onclose}
-			>
-				<Icon name="close" size={22} />
-			</button>
-		</header>
+<!-- 11b (G4): a full-screen Dialog (focus trap, Esc, back button). `dark`
+     scopes the dark tokens to it: the camera view is always black. -->
+<Dialog {open} title="Barcode scannen" fullscreen class="dark" {onclose}>
+	{#if open}
+	<div class="flex h-full flex-col text-white">
 
-		{#if !supported}
-			<div class="flex flex-1 flex-col items-center justify-center gap-4 px-6 text-center">
-				<Icon name="photo_camera" size={40} class="text-zinc-400" />
-				<p class="max-w-sm text-sm text-zinc-300">{blocker ?? UNSUPPORTED_HINT}</p>
-			</div>
-		{:else if found}
-			<div class="flex flex-1 flex-col items-center justify-center gap-4 px-6 text-center">
-				<Icon name="barcode" size={40} class="text-amber-400" />
-				<p class="text-sm text-zinc-300">Gefunden:</p>
-				<p class="text-xl font-semibold">{found.product_name}</p>
-				<p class="text-sm text-zinc-400">
-					{found.kcal_per_100g !== null ? `${Math.round(found.kcal_per_100g)} kcal` : 'keine Nährwerte'}
-					je 100 g
-					{#if found.source === 'cache'}<span class="ml-1">(aus dem Cache)</span>{/if}
-				</p>
-				<div class="mt-2 flex flex-col gap-2 sm:flex-row">
-					<button
-						type="button"
-						class="flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-amber-600 px-4 py-2.5 font-medium text-white"
-						onclick={accept}
-					>
-						Übernehmen
-					</button>
-					<button
-						type="button"
-						class="flex min-h-[44px] items-center justify-center gap-2 rounded-lg border border-white/30 px-4 py-2.5 font-medium"
-						onclick={rescan}
-					>
-						<Icon name="refresh" size={16} />
-						Erneut scannen
-					</button>
-				</div>
-			</div>
-		{:else if native}
-			<div class="flex flex-1 flex-col items-center justify-center gap-4 px-6 text-center">
-				<Icon name="barcode" size={40} class="text-amber-400" />
+	{#if !supported}
+		<div class="flex flex-1 flex-col items-center justify-center gap-4 px-6 text-center">
+			<Icon name="photo_camera" size={40} class="text-zinc-400" />
+			<p class="max-w-sm text-sm text-zinc-300">{blocker ?? UNSUPPORTED_HINT}</p>
+		</div>
+	{:else if found}
+		<div class="flex flex-1 flex-col items-center justify-center gap-4 px-6 text-center">
+			<Icon name="barcode" size={40} class="text-amber-400" />
+			<p class="text-sm text-zinc-300">Gefunden:</p>
+			<p class="text-xl font-semibold">{found.product_name}</p>
+			<p class="text-sm text-zinc-400">
+				{found.kcal_per_100g !== null ? `${Math.round(found.kcal_per_100g)} kcal` : 'keine Nährwerte'}
+				je 100 g
+				{#if found.source === 'cache'}<span class="ml-1">(aus dem Cache)</span>{/if}
+			</p>
+			<div class="mt-2 flex flex-col gap-2 sm:flex-row">
 				<button
 					type="button"
-					disabled={busy}
-					class="flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-amber-600 px-6 py-3 font-medium text-white disabled:opacity-50"
-					onclick={scanNative}
+					class="flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-amber-600 px-4 py-2.5 font-medium text-white"
+					onclick={accept}
 				>
-					{busy ? 'Suche Produkt …' : 'Barcode scannen'}
+					Übernehmen
 				</button>
-			</div>
-		{:else}
-			<!-- Camera feed with the SPEC.md section 9.8 target frame. -->
-			<div class="relative flex-1 overflow-hidden">
-				<video
-					bind:this={video}
-					playsinline
-					muted
-					autoplay
-					class="h-full w-full object-cover"
-				></video>
-				<div class="pointer-events-none absolute inset-0 flex items-center justify-center">
-					<div class="h-40 w-64 max-w-[80%] rounded-2xl border-4 border-amber-500/90 shadow-lg"></div>
-				</div>
-				{#if busy}
-					<p class="absolute inset-x-0 bottom-4 text-center text-sm text-zinc-200">Suche Produkt …</p>
-				{/if}
-			</div>
-		{/if}
-
-		<div class="border-t border-white/10 p-4">
-			{#if notice}
-				<p class="mb-3 rounded-lg bg-white/10 px-3 py-2 text-sm">{notice}</p>
-			{/if}
-			<form class="flex flex-col gap-2 sm:flex-row" onsubmit={submitManual}>
-				<label class="sr-only" for="manual-barcode">Barcode</label>
-				<input
-					id="manual-barcode"
-					type="text"
-					inputmode="numeric"
-					bind:value={manualCode}
-					placeholder="Barcode eingeben …"
-					class="min-h-[44px] flex-1 rounded-lg border border-white/20 bg-white/5 px-3 py-2.5 text-white placeholder:text-zinc-500"
-				/>
-				<button
-					type="submit"
-					disabled={busy}
-					class="flex min-h-[44px] items-center justify-center gap-2 rounded-lg border border-white/30 px-4 py-2.5 font-medium disabled:opacity-50"
-				>
-					Laden
-				</button>
-			</form>
-			{#if missedCode && labelPhoto}
 				<button
 					type="button"
-					class="mt-3 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-amber-600 px-4 py-2.5 font-medium text-white"
-					onclick={() => manual(true)}
+					class="flex min-h-[44px] items-center justify-center gap-2 rounded-lg border border-white/30 px-4 py-2.5 font-medium"
+					onclick={rescan}
 				>
-					<Icon name="photo_camera" size={18} />
-					Nährwerttabelle fotografieren
+					<Icon name="refresh" size={16} />
+					Erneut scannen
 				</button>
-			{/if}
+			</div>
+		</div>
+	{:else if native}
+		<div class="flex flex-1 flex-col items-center justify-center gap-4 px-6 text-center">
+			<Icon name="barcode" size={40} class="text-amber-400" />
 			<button
 				type="button"
-				class="mt-3 flex min-h-[44px] w-full items-center justify-center rounded-lg text-sm font-medium text-amber-400 hover:bg-white/5"
-				onclick={() => manual()}
+				disabled={busy}
+				class="flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-amber-600 px-6 py-3 font-medium text-white disabled:opacity-50"
+				onclick={scanNative}
 			>
-				Manuell anlegen
+				{busy ? 'Suche Produkt …' : 'Barcode scannen'}
 			</button>
 		</div>
+	{:else}
+		<!-- Camera feed with the SPEC.md section 9.8 target frame. -->
+		<div class="relative flex-1 overflow-hidden">
+			<video
+				bind:this={video}
+				playsinline
+				muted
+				autoplay
+				class="h-full w-full object-cover"
+			></video>
+			<div class="pointer-events-none absolute inset-0 flex items-center justify-center">
+				<div class="h-40 w-64 max-w-[80%] rounded-2xl border-4 border-amber-500/90 shadow-lg"></div>
+			</div>
+			{#if busy}
+				<p class="absolute inset-x-0 bottom-4 text-center text-sm text-zinc-200">Suche Produkt …</p>
+			{/if}
+		</div>
+	{/if}
+
+	<div class="border-t border-white/10 p-4">
+		{#if notice}
+			<p class="mb-3 rounded-lg bg-white/10 px-3 py-2 text-sm">{notice}</p>
+		{/if}
+		<form class="flex flex-col gap-2 sm:flex-row" onsubmit={submitManual}>
+			<label class="sr-only" for="manual-barcode">Barcode</label>
+			<input
+				id="manual-barcode"
+				type="text"
+				inputmode="numeric"
+				bind:value={manualCode}
+				placeholder="Barcode eingeben …"
+				class="min-h-[44px] flex-1 rounded-lg border border-white/20 bg-white/5 px-3 py-2.5 text-white placeholder:text-zinc-500"
+			/>
+			<button
+				type="submit"
+				disabled={busy}
+				class="flex min-h-[44px] items-center justify-center gap-2 rounded-lg border border-white/30 px-4 py-2.5 font-medium disabled:opacity-50"
+			>
+				Laden
+			</button>
+		</form>
+		{#if missedCode && labelPhoto}
+			<button
+				type="button"
+				class="mt-3 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-amber-600 px-4 py-2.5 font-medium text-white"
+				onclick={() => manual(true)}
+			>
+				<Icon name="photo_camera" size={18} />
+				Nährwerttabelle fotografieren
+			</button>
+		{/if}
+		<button
+			type="button"
+			class="mt-3 flex min-h-[44px] w-full items-center justify-center rounded-lg text-sm font-medium text-amber-400 hover:bg-white/5"
+			onclick={() => manual()}
+		>
+			Manuell anlegen
+		</button>
 	</div>
-{/if}
+	</div>
+	{/if}
+</Dialog>

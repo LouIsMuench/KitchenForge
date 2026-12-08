@@ -1,5 +1,7 @@
 <script lang="ts">
 	import Icon from '$lib/components/ui/Icon.svelte';
+	import Button from '$lib/components/ui/Button.svelte';
+	import Sheet from '$lib/components/ui/Sheet.svelte';
 	import IngredientForm from '$lib/components/IngredientForm.svelte';
 	import LabelPhotoModal from '$lib/components/LabelPhotoModal.svelte';
 	import OffSearchResults from '$lib/components/OffSearchResults.svelte';
@@ -10,7 +12,8 @@
 
 	// Shared create/edit dialog for the ingredients screen (SPEC.md section 9.8)
 	// and the editor's "+ Neue Zutat anlegen" option (SPEC.md section 9.3).
-	// Pass `ingredient` to edit; leave it null to create.
+	// Pass `ingredient` to edit; leave it null to create. Since 11b a Sheet
+	// (F3): focus trap, Esc, back button, and the save bar fixed at its foot.
 	interface Props {
 		open: boolean;
 		ingredient?: Ingredient | null;
@@ -139,6 +142,8 @@
 	const valid = $derived(form.name.trim().length > 0);
 	const editing = $derived(ingredient !== null);
 
+	const formId = $props.id();
+
 	async function submit(event: SubmitEvent) {
 		event.preventDefault();
 		if (!valid || saving) return;
@@ -161,85 +166,45 @@
 	}
 </script>
 
-{#if open}
-	<div
-		class="fixed inset-0 z-70 flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-4"
-		role="presentation"
-		onclick={(event) => {
-			if (event.target === event.currentTarget) onclose();
-		}}
-	>
-		<div
-			class="max-h-[92dvh] w-full max-w-lg overflow-y-auto rounded-t-2xl bg-white p-5 shadow-xl sm:rounded-2xl dark:bg-zinc-900"
-			role="dialog"
-			aria-modal="true"
-			aria-labelledby="ingredient-modal-title"
-		>
-			<div class="mb-4 flex items-center justify-between gap-2">
-				<h2 id="ingredient-modal-title" class="text-lg font-semibold">
-					{editing ? 'Zutat bearbeiten' : 'Neue Zutat'}
-				</h2>
-				<button
-					type="button"
-					class="flex size-11 items-center justify-center rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800"
-					aria-label="Dialog schließen"
-					onclick={onclose}
-				>
-					<Icon name="close" size={18} />
-				</button>
+<Sheet open={open} title={editing ? 'Zutat bearbeiten' : 'Neue Zutat'} dismissable={false} {onclose}>
+	{#if open}
+	<form id="{formId}" onsubmit={submit} class="space-y-4">
+		{#if !editing && aiHost}
+			<button
+				type="button"
+				class="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-zinc-300 px-4 py-2.5 text-sm font-medium hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
+				onclick={() => (labelOpen = true)}
+			>
+				<Icon name="photo_camera" size={18} />
+				Nährwerttabelle fotografieren
+			</button>
+		{/if}
+		{#if photoHints}
+			<div class="space-y-1 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-950/50 dark:text-amber-200" role="status">
+				<p>Aus deinem Foto gelesen. Vergleiche mit dem Etikett, bevor du speicherst.</p>
+				{#each photoHints as hint (hint)}<p>{hint}</p>{/each}
 			</div>
-
-			<form onsubmit={submit} class="space-y-4">
-				{#if !editing && aiHost}
-					<button
-						type="button"
-						class="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-zinc-300 px-4 py-2.5 text-sm font-medium hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
-						onclick={() => (labelOpen = true)}
-					>
-						<Icon name="photo_camera" size={18} />
-						Nährwerttabelle fotografieren
-					</button>
+		{/if}
+		<IngredientForm value={form} onchange={(next) => (form = next)} {barcodeHint} {flags}>
+			{#snippet afterName()}
+				{#if !editing && !fromOnline}
+					<OffSearchResults query={form.name} {ingredients} onpick={fromProduct} onexisting={existing} />
 				{/if}
-				{#if photoHints}
-					<div class="space-y-1 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-950/50 dark:text-amber-200" role="status">
-						<p>Aus deinem Foto gelesen. Vergleiche mit dem Etikett, bevor du speicherst.</p>
-						{#each photoHints as hint (hint)}<p>{hint}</p>{/each}
-					</div>
-				{/if}
-				<IngredientForm value={form} onchange={(next) => (form = next)} {barcodeHint} {flags}>
-					{#snippet afterName()}
-						{#if !editing && !fromOnline}
-							<OffSearchResults query={form.name} {ingredients} onpick={fromProduct} onexisting={existing} />
-						{/if}
-					{/snippet}
-				</IngredientForm>
+			{/snippet}
+		</IngredientForm>
 
-				{#if error}
-					<p class="rounded-lg bg-red-50 px-3 py-2 text-sm font-medium text-red-700 dark:bg-red-950/50 dark:text-red-300">
-						{error}
-					</p>
-				{/if}
-
-				<div class="flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:justify-end">
-					<button
-						type="button"
-						class="rounded-lg border border-zinc-300 px-4 py-2.5 font-medium hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
-						onclick={onclose}
-					>
-						Abbrechen
-					</button>
-					<button
-						type="submit"
-						disabled={!valid || saving}
-						class="rounded-lg bg-amber-600 px-4 py-2.5 font-medium text-white disabled:opacity-50"
-					>
-						{saving ? 'Speichert …' : editing ? 'Speichern' : 'Zutat anlegen'}
-					</button>
-				</div>
-			</form>
-		</div>
-	</div>
-{/if}
+		{#if error}
+			<p class="rounded-lg bg-red-50 px-3 py-2 text-sm font-medium text-red-700 dark:bg-red-950/50 dark:text-red-300">
+				{error}
+			</p>
+		{/if}
+		</form>
+	{/if}
+	{#snippet actions()}
+		<Button variant="text" onclick={onclose}>Abbrechen</Button>
+		<Button type="submit" write form={formId} disabled={!valid} loading={saving}>{editing ? 'Speichern' : 'Zutat anlegen'}</Button>
+	{/snippet}
+</Sheet>
 
 <LabelPhotoModal
 	open={labelOpen}

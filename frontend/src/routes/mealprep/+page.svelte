@@ -15,7 +15,9 @@
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
 	import Icon from '$lib/components/ui/Icon.svelte';
-	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
+	import ConfirmDialog from '$lib/components/ui/ConfirmDialog.svelte';
+	import Button from '$lib/components/ui/Button.svelte';
+	import PageActions from '$lib/components/PageActions.svelte';
 	import {
 		ApiError,
 		deleteBatch,
@@ -295,11 +297,24 @@
 		try {
 			await updateBatch(batch.id, { consumed: true });
 			inventory = await listBatches();
-			pushToast('Als verbraucht markiert.', 'success');
+			// G9 (11b): PATCH consumed=false really reverses it, so undo.
+			pushToast('Als verbraucht markiert.', 'success', {
+				actionLabel: 'Rückgängig',
+				onaction: () => void unconsume(batch)
+			});
 		} catch (error) {
 			reportError(error);
 		} finally {
 			busyBatchId = null;
+		}
+	}
+
+	async function unconsume(batch: Batch) {
+		try {
+			await updateBatch(batch.id, { consumed: false });
+			inventory = await listBatches();
+		} catch (error) {
+			reportError(error);
 		}
 	}
 
@@ -739,13 +754,11 @@
 	{/if}
 {/if}
 
-<!-- Sticky save bar for the split (SPEC.md 9.6 footer). -->
+<!-- Save bar for the split (SPEC.md 9.6 footer), in the BottomStack (G3). -->
 {#if !loading && !failed && tab === 'einraeumen' && overview && storageProfiles.length > 0}
-	<div
-		class="bottom-above-nav sticky z-30 -mx-4 mt-4 border-t border-zinc-200 bg-zinc-50/95 px-4 py-3 backdrop-blur md:bottom-0 dark:border-zinc-800 dark:bg-zinc-950/95"
-	>
-		<div>
-			<p class="mb-2 text-sm font-medium {overrun ? 'text-red-600 dark:text-red-400' : ''}">
+	<PageActions>
+		<div class="min-w-0 flex-1">
+			<p class="mb-2 type-label-m {overrun ? 'text-danger' : 'text-text'}">
 				{#if remaining === null}
 					Verteilt: {total} g
 				{:else}
@@ -754,21 +767,13 @@
 				{/if}
 			</p>
 			{#if overrun}
-				<p class="mb-2 text-xs text-red-600 dark:text-red-400">
+				<p class="mb-2 type-caption text-danger">
 					Die Aufteilung übersteigt das gekochte Gewicht – Speichern ist blockiert.
 				</p>
 			{/if}
-			<button
-				type="button"
-				class="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-amber-600 px-4 py-2.5 font-semibold text-white disabled:opacity-50"
-				disabled={!canSave}
-				onclick={save}
-			>
-				<Icon name="restaurant" size={18} />
-				{saving ? 'Speichert …' : 'Einräumen'}
-			</button>
+			<Button full write icon="restaurant" disabled={!canSave} loading={saving} onclick={save}>Einräumen</Button>
 		</div>
-	</div>
+	</PageActions>
 {/if}
 
 <ConfirmDialog

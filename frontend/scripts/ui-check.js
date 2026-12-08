@@ -19,6 +19,10 @@
 //                 off with an outline-none class (WCAG 2.4.7)
 //   icon-missing  a Material Symbols name has no glyph in the subset font,
 //                 so the ligature text overflows its square box
+// Phase 11b adds:
+//   covered       scrolled to the end, page content still lies under the
+//                 BottomStack (timer bar, action bar, nav): main's padding
+//                 does not follow --bottom-stack (G3)
 (() => {
 	const vw = document.documentElement.clientWidth;
 	const findings = [];
@@ -170,6 +174,21 @@
 			const h = Math.min(ra.bottom, rb.bottom) - Math.max(ra.top, rb.top);
 			if (w > 2 && h > 2) add('fixed-overlap', b, `covers ${where(a)} by ${Math.round(w)} × ${Math.round(h)} px`);
 		}
+	}
+
+	// G3: at the end of the page nothing may be left under the bottom stack.
+	const stack = document.querySelector('[data-bottom-stack]');
+	if (stack) {
+		const y = scrollY;
+		scrollTo(0, document.documentElement.scrollHeight);
+		const tops = [...stack.children].filter(visible).map((el) => el.getBoundingClientRect());
+		for (const el of document.querySelectorAll('main *')) {
+			if (el.children.length > 0 || !visible(el) || srOnly(el) || el.closest('dialog, [popover]')) continue;
+			const r = el.getBoundingClientRect();
+			const hit = tops.find((t) => r.bottom > t.top + 1 && r.top < t.bottom && r.right > t.left && r.left < t.right);
+			if (hit) add('covered', el, `${Math.round(r.bottom - hit.top)} px under the bottom stack`);
+		}
+		scrollTo(0, y);
 	}
 
 	// Programmatic focus never matches :focus-visible on buttons in Chrome, so

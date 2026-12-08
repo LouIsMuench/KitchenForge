@@ -7,9 +7,12 @@
 	 */
 
 	import { onMount } from 'svelte';
-	import { goto } from '$app/navigation';
+	import { canGoBack, replaceTo } from '$lib/stores/shell';
 	import Icon from '$lib/components/ui/Icon.svelte';
-	import ConfirmDialog from '$lib/components/ConfirmDialog.svelte';
+	import Button from '$lib/components/ui/Button.svelte';
+	import TopAppBar from '$lib/components/ui/TopAppBar.svelte';
+	import PageActions from '$lib/components/PageActions.svelte';
+	import UnsavedGuard from '$lib/components/UnsavedGuard.svelte';
 	import IngredientPicker from '$lib/components/IngredientPicker.svelte';
 	import IngredientModal from '$lib/components/IngredientModal.svelte';
 	import MacroBar from '$lib/components/MacroBar.svelte';
@@ -100,7 +103,25 @@
 	let modalFlags = $state<LabelField[]>([]);
 	/** Model notes from an AI import draft (SPEC.md section 6.8). */
 	let importNotes = $state<string[]>([]);
-	let confirmCancel = $state(false);
+
+	/**
+	 * G12: what the form holds, as a string. The baseline is taken once the
+	 * recipe (or the empty form) has loaded; any difference counts as unsaved.
+	 */
+	const snapshot = $derived(
+		JSON.stringify([
+			title,
+			description,
+			servings,
+			tags,
+			rows.map((row) => [row.ingredient?.id ?? null, row.amount_g, row.unit, row.pieces, row.is_optional]),
+			steps.map((step) => [step.text, step.duration_seconds]),
+			pendingFile !== null,
+			removeExistingImage
+		])
+	);
+	let baseline = $state<string | null>(null);
+	const dirty = $derived(baseline !== null && snapshot !== baseline);
 
 	function newRow(): IngredientRow {
 		return { key: nextKey(), ingredient: null, amount_g: 100, unit: 'g', pieces: 1, is_optional: false, ...NOT_IMPORTED };
@@ -121,6 +142,7 @@
 			loadError = caught instanceof ApiError ? caught.message : 'Rezept konnte nicht geladen werden.';
 		} finally {
 			loading = false;
+			baseline = snapshot;
 		}
 	});
 
@@ -427,7 +449,14 @@
 				'success'
 			);
 			void finalImageUrl;
-			await goto(`/rezepte/${saved.id}`);
+			baseline = snapshot; // saved: leaving is no longer a loss (G12)
+			// Replace the editor's history entry, so "Zurück" on the detail page
+			// does not land in the editor again.
+			// TODO(ANNahme): editing opened from the detail page goes back in the
+			// history (the detail is the only link to /bearbeiten), so no duplicate
+			// detail entry remains.
+			if (recipeId !== undefined && canGoBack()) history.back();
+			else await replaceTo(`/rezepte/${saved.id}`);
 		} catch (caught) {
 			pushToast(caught instanceof ApiError ? caught.message : 'Speichern fehlgeschlagen.', 'error');
 		} finally {
@@ -435,6 +464,16 @@
 		}
 	}
 </script>
+
+<!-- Phase 11b (E4): the editor is a full screen with "Schließen"; the
+     UnsavedGuard asks only when something changed (G12). -->
+<TopAppBar
+	title={recipeId === undefined ? 'Neues Rezept' : 'Rezept bearbeiten'}
+	back={recipeId === undefined ? '/' : `/rezepte/${recipeId}`}
+	backIcon="close"
+	backLabel="Schließen"
+/>
+<UnsavedGuard {dirty} />
 
 {#if loading}
 	<div class="animate-pulse space-y-3">
@@ -447,18 +486,14 @@
 	</div>
 {:else}
 	<form
+		id="recipe-form"
 		onsubmit={(event) => {
 			event.preventDefault();
 			void save();
 		}}
-		class="pb-24"
 	>
 		<!-- SPEC.md section 9.3: the sticky macro bar sits right under the header. -->
 		<MacroBar {macros} {servings} />
-
-		<h1 class="mb-4 text-xl font-semibold">
-			{recipeId === undefined ? 'Neues Rezept' : 'Rezept bearbeiten'}
-		</h1>
 
 		{#if recipeId === undefined}
 			<RecipeImportCard onresult={applyDraft} />
@@ -854,14 +889,12 @@
 			</button>
 		</section>
 
-		<!-- Sticky footer (SPEC.md section 9.3): save is disabled without a title
-		     and at least one ingredient (section 8). -->
-		<div
-			class="bottom-above-nav fixed inset-x-0 z-40 border-t border-zinc-200 bg-white/95 px-4 py-3 backdrop-blur md:bottom-0 md:pl-60 dark:border-zinc-800 dark:bg-zinc-950/95"
-		>
-			<div class="mx-auto flex max-w-2xl items-center gap-3">
-			{#if !valid}
-				<p class="flex-1 text-xs text-zinc-500 dark:text-zinc-400">
+		<!-- Footer (SPEC.md section 9.3), in the BottomStack since 11b: save is
+		     disabled without a title and at least one ingredient (section 8).
+		     The button sits outside the form, hence form="recipe-form". -->
+		<PageActions>
+			<p class="min-w-0 flex-1 self-center type-caption text-text-2">
+				{#if !valid}
 					{#if title.trim().length === 0}
 						Titel fehlt.
 					{:else if draftBlocked}
@@ -869,28 +902,12 @@
 					{:else}
 						Mindestens eine Zutat mit Menge nötig.
 					{/if}
-				</p>
-			{:else}
-				<p class="flex-1 text-xs text-zinc-500 dark:text-zinc-400">
+				{:else}
 					{rows.filter((row) => row.ingredient).length} Zutaten · {servings} Portionen
-				</p>
-			{/if}
-				<button
-					type="button"
-					class="min-h-[44px] rounded-xl border border-zinc-300 px-4 py-2.5 font-medium hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
-					onclick={() => (confirmCancel = true)}
-				>
-					Abbrechen
-				</button>
-				<button
-					type="submit"
-					disabled={!valid || saving}
-					class="min-h-[44px] rounded-xl bg-amber-600 px-5 py-2.5 font-semibold text-white disabled:opacity-50"
-				>
-					{saving ? 'Speichert …' : 'Speichern'}
-				</button>
-			</div>
-		</div>
+				{/if}
+			</p>
+			<Button type="submit" write form="recipe-form" disabled={!valid} loading={saving}>Speichern</Button>
+		</PageActions>
 	</form>
 {/if}
 
@@ -911,17 +928,4 @@
 		modalInitial = null;
 		modalFlags = [];
 	}}
-/>
-
-<ConfirmDialog
-	open={confirmCancel}
-	title="Bearbeitung verwerfen?"
-	message="Nicht gespeicherte Änderungen gehen verloren."
-	confirmLabel="Verwerfen"
-	cancelLabel="Weiter bearbeiten"
-	onconfirm={() => {
-		confirmCancel = false;
-		void goto(recipeId === undefined ? '/' : `/rezepte/${recipeId}`);
-	}}
-	oncancel={() => (confirmCancel = false)}
 />

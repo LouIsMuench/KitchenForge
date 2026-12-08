@@ -1,85 +1,86 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import Icon from '$lib/components/ui/Icon.svelte';
+	import { navSection, type Section } from '$lib/back';
 	import type { IconName } from '$lib/icons';
 
-	// SPEC.md section 9.0: five fixed slots, the centre one being the raised
-	// "new recipe" FAB. Below md it is a bottom bar, from md a sidebar. Every
-	// slot is live as of phase 5 (SPEC.md section 12).
-	type NavItem = {
-		href: string;
-		label: string;
-		icon: IconName;
-	};
+	// SPEC.md section 9.0, phase 11b: five slots with the "new recipe" FAB in
+	// the centre. `variant="bar"` is the phone bar (inside the BottomStack, main
+	// pages only); `variant="sidebar"` the rail from md up, on every route. The
+	// active entry follows the route prefix (G2, lib/back.ts) and shows a
+	// filled icon. The phone label for settings is "Mehr" (G13, decision 9).
+	type NavItem = { href: Section; label: string; short?: string; icon: IconName };
 
-	const items: NavItem[] = [
+	let { variant }: { variant: 'bar' | 'sidebar' } = $props();
+
+	const leading: NavItem[] = [
 		{ href: '/', label: 'Rezepte', icon: 'menu_book' },
-		{ href: '/vorrat', label: 'Vorrat', icon: 'inventory_2' }
+		{ href: '/vorrat', label: 'Vorrat', icon: 'grocery' }
 	];
-
 	const trailing: NavItem[] = [
-		{ href: '/mealprep', label: 'Mealprep', icon: 'ac_unit' },
-		{ href: '/einstellungen', label: 'Einstellungen', icon: 'settings' }
+		{ href: '/mealprep', label: 'Mealprep', icon: 'takeout_dining' },
+		{ href: '/einstellungen', label: 'Einstellungen', short: 'Mehr', icon: 'more_horiz' }
 	];
 
-	const current = $derived(page.url.pathname);
+	const active = $derived(navSection(page.url.pathname));
 </script>
 
-<!-- Sidebar from md up (SPEC.md section 9.0). -->
-<aside
-	class="fixed top-0 left-0 z-40 hidden h-dvh w-56 flex-col border-r border-zinc-200 bg-white p-4 md:flex dark:border-zinc-800 dark:bg-zinc-900"
->
-	<span class="mb-6 px-2 text-lg font-semibold">KitchenForge</span>
-	<nav class="flex flex-col gap-1">
-		{#each [...items, ...trailing] as item (item.href)}
-			<a
-				href={item.href}
-				aria-current={current === item.href ? 'page' : undefined}
-				class="flex min-h-[44px] items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-zinc-600 hover:bg-zinc-100 aria-[current=page]:bg-amber-50 aria-[current=page]:text-amber-700 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:aria-[current=page]:bg-amber-950/40 dark:aria-[current=page]:text-amber-400"
-			>
-				<Icon name={item.icon} size={20} />
-				{item.label}
-			</a>
-		{/each}
-	</nav>
-</aside>
-
-<!-- Bottom bar on mobile (SPEC.md section 9.0). -->
-<nav
-	class="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 items-end border-t border-zinc-200 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden dark:border-zinc-800 dark:bg-zinc-900/95"
->
-	{#each items as item (item.href)}
-		<a
-			href={item.href}
-			aria-current={current === item.href ? 'page' : undefined}
-			class="flex min-h-[56px] flex-col items-center justify-center gap-1 text-[11px] font-medium text-zinc-500 aria-[current=page]:text-amber-600 dark:text-zinc-400"
-		>
-			<Icon name={item.icon} size={22} />
-			{item.label}
-		</a>
-	{/each}
-
-	<!-- FAB: new recipe, raised above the bar. -->
+{#snippet slot(item: NavItem)}
+	{@const current = active === item.href}
 	<a
-		href="/rezepte/neu"
-		aria-label="Neues Rezept"
-		class="-mt-6 flex flex-col items-center justify-center gap-1 text-[11px] font-medium text-amber-700 dark:text-amber-400"
+		href={item.href}
+		aria-current={current ? 'page' : undefined}
+		title={item.short ? item.label : undefined}
+		class="group flex min-h-16 flex-col items-center justify-center gap-1 type-caption font-semibold text-text-2 aria-[current=page]:text-text"
 	>
 		<span
-			class="flex h-14 w-14 items-center justify-center rounded-full bg-amber-600 text-white shadow-lg shadow-amber-600/30"
+			class="grid h-8 w-14 max-w-full place-items-center rounded-full transition duration-200 ease-standard group-active:scale-95 group-aria-[current=page]:bg-primary-soft group-aria-[current=page]:text-on-primary-soft"
 		>
-			<Icon name="add" size={28} />
+			<Icon name={item.icon} size={24} filled={current} />
 		</span>
+		<span>{item.short ?? item.label}</span>
 	</a>
+{/snippet}
 
-	{#each trailing as item (item.href)}
-		<a
-			href={item.href}
-			aria-current={current === item.href ? 'page' : undefined}
-			class="flex min-h-[56px] flex-col items-center justify-center gap-1 text-[11px] font-medium text-zinc-500 aria-[current=page]:text-amber-600 dark:text-zinc-400"
-		>
-			<Icon name={item.icon} size={22} />
-			{item.label}
-		</a>
-	{/each}
-</nav>
+{#if variant === 'sidebar'}
+	<aside class="fixed top-0 left-0 z-sticky hidden h-dvh w-56 flex-col border-r border-border bg-surface p-4 md:flex">
+		<span class="mb-6 px-2 type-title-s text-text">KitchenForge</span>
+		<nav class="flex flex-col gap-1" aria-label="Hauptnavigation">
+			<a
+				href="/rezepte/neu"
+				class="mb-3 flex min-h-12 items-center gap-3 rounded-full bg-primary px-4 type-label-l text-on-primary shadow-1 active:scale-[0.98]"
+			>
+				<Icon name="add" size={22} />
+				Neues Rezept
+			</a>
+			{#each [...leading, ...trailing] as item (item.href)}
+				{@const current = active === item.href}
+				<a
+					href={item.href}
+					aria-current={current ? 'page' : undefined}
+					class="flex min-h-12 items-center gap-3 rounded-full px-4 type-label-l text-text-2 hover:bg-surface-2 aria-[current=page]:bg-primary-soft aria-[current=page]:text-on-primary-soft"
+				>
+					<Icon name={item.icon === 'more_horiz' ? 'settings' : item.icon} size={22} filled={current} />
+					{item.label}
+				</a>
+			{/each}
+		</nav>
+	</aside>
+{:else}
+	<nav
+		class="pointer-events-auto grid grid-cols-5 items-center border-t border-border bg-surface pb-[env(safe-area-inset-bottom)] md:hidden"
+		aria-label="Hauptnavigation"
+	>
+		{#each leading as item (item.href)}{@render slot(item)}{/each}
+		<div class="grid place-items-center">
+			<a
+				href="/rezepte/neu"
+				aria-label="Neues Rezept"
+				class="grid size-14 place-items-center rounded-full bg-primary text-on-primary shadow-2 transition duration-120 ease-standard active:scale-95"
+			>
+				<Icon name="add" size={28} />
+			</a>
+		</div>
+		{#each trailing as item (item.href)}{@render slot(item)}{/each}
+	</nav>
+{/if}

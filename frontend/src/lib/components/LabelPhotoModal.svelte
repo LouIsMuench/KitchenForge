@@ -7,6 +7,7 @@
 	 */
 	import { onDestroy } from 'svelte';
 	import Icon from '$lib/components/ui/Icon.svelte';
+	import Sheet from '$lib/components/ui/Sheet.svelte';
 	import { ApiError, readLabel } from '$lib/api';
 	import { CameraDeniedError, takePhoto } from '$lib/native';
 	import { isNativeApp } from '$lib/server';
@@ -143,78 +144,53 @@
 	</div>
 {/snippet}
 
-{#if open}
-	<div
-		class="fixed inset-0 z-80 flex items-end justify-center bg-black/50 sm:items-center sm:p-4"
-		role="presentation"
-		onclick={(event) => {
-			if (event.target === event.currentTarget && !reading) onclose();
-		}}
-	>
-		<div
-			class="max-h-[92dvh] w-full max-w-lg overflow-y-auto rounded-t-2xl bg-white p-5 shadow-xl sm:rounded-2xl dark:bg-zinc-900"
-			role="dialog"
-			aria-modal="true"
-			aria-labelledby="label-photo-title"
+<!-- 11b (G4): the Sheet primitive, opened above the ingredient sheet. -->
+<Sheet {open} title="Etikett fotografieren" dismissable={false} {onclose}>
+	{#if open}
+	<div class="space-y-3">
+		{@render photoField('Nährwerttabelle', table, 'table')}
+		{@render photoField('Vorderseite mit Name (optional)', front, 'front')}
+
+		{#if noTable}
+			<div class="rounded-lg bg-zinc-100 px-3 py-3 text-sm dark:bg-zinc-800" role="alert">
+				<p>Im Foto wurde keine Nährwerttabelle gefunden.</p>
+				<div class="mt-2 grid grid-cols-2 gap-2">
+					<button type="button" class="{buttonClass} bg-white dark:bg-zinc-900" onclick={() => shoot('table')}>
+						Neu aufnehmen
+					</button>
+					<button type="button" class="{buttonClass} bg-white dark:bg-zinc-900" onclick={byHand}>
+						Von Hand ausfüllen
+					</button>
+				</div>
+			</div>
+		{:else if error}
+			<div class="rounded-lg bg-red-50 px-3 py-3 text-sm text-red-700 dark:bg-red-950/50 dark:text-red-300" role="alert">
+				<p>{error}</p>
+				<div class="mt-2 grid grid-cols-2 gap-2">
+					<button type="button" class="{buttonClass} bg-white text-zinc-900 dark:bg-zinc-900 dark:text-zinc-100" onclick={read}>
+						Noch einmal
+					</button>
+					<button type="button" class="{buttonClass} bg-white text-zinc-900 dark:bg-zinc-900 dark:text-zinc-100" onclick={byHand}>
+						Von Hand ausfüllen
+					</button>
+				</div>
+			</div>
+		{/if}
+
+		<p class="text-xs text-zinc-500 dark:text-zinc-400">
+			Die Fotos gehen einmal an {provider} und werden nicht gespeichert.
+		</p>
+		{#if !table}
+			<p class="text-sm text-zinc-500 dark:text-zinc-400">Fotografiere zuerst die Nährwerttabelle.</p>
+		{/if}
+		<button
+			type="button"
+			class="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-amber-600 px-4 py-2.5 font-medium text-white disabled:opacity-50"
+			disabled={!table || reading}
+			onclick={read}
 		>
-			<div class="mb-4 flex items-center justify-between gap-2">
-				<h2 id="label-photo-title" class="text-lg font-semibold">Etikett fotografieren</h2>
-				<button
-					type="button"
-					class="flex size-11 items-center justify-center rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800"
-					aria-label="Dialog schließen"
-					disabled={reading}
-					onclick={onclose}
-				>
-					<Icon name="close" size={18} />
-				</button>
-			</div>
-
-			<div class="space-y-3">
-				{@render photoField('Nährwerttabelle', table, 'table')}
-				{@render photoField('Vorderseite mit Name (optional)', front, 'front')}
-
-				{#if noTable}
-					<div class="rounded-lg bg-zinc-100 px-3 py-3 text-sm dark:bg-zinc-800" role="alert">
-						<p>Im Foto wurde keine Nährwerttabelle gefunden.</p>
-						<div class="mt-2 grid grid-cols-2 gap-2">
-							<button type="button" class="{buttonClass} bg-white dark:bg-zinc-900" onclick={() => shoot('table')}>
-								Neu aufnehmen
-							</button>
-							<button type="button" class="{buttonClass} bg-white dark:bg-zinc-900" onclick={byHand}>
-								Von Hand ausfüllen
-							</button>
-						</div>
-					</div>
-				{:else if error}
-					<div class="rounded-lg bg-red-50 px-3 py-3 text-sm text-red-700 dark:bg-red-950/50 dark:text-red-300" role="alert">
-						<p>{error}</p>
-						<div class="mt-2 grid grid-cols-2 gap-2">
-							<button type="button" class="{buttonClass} bg-white text-zinc-900 dark:bg-zinc-900 dark:text-zinc-100" onclick={read}>
-								Noch einmal
-							</button>
-							<button type="button" class="{buttonClass} bg-white text-zinc-900 dark:bg-zinc-900 dark:text-zinc-100" onclick={byHand}>
-								Von Hand ausfüllen
-							</button>
-						</div>
-					</div>
-				{/if}
-
-				<p class="text-xs text-zinc-500 dark:text-zinc-400">
-					Die Fotos gehen einmal an {provider} und werden nicht gespeichert.
-				</p>
-				{#if !table}
-					<p class="text-sm text-zinc-500 dark:text-zinc-400">Fotografiere zuerst die Nährwerttabelle.</p>
-				{/if}
-				<button
-					type="button"
-					class="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-amber-600 px-4 py-2.5 font-medium text-white disabled:opacity-50"
-					disabled={!table || reading}
-					onclick={read}
-				>
-					{reading ? 'Lese Etikett …' : 'Werte auslesen'}
-				</button>
-			</div>
-		</div>
+			{reading ? 'Lese Etikett …' : 'Werte auslesen'}
+		</button>
 	</div>
-{/if}
+	{/if}
+</Sheet>
