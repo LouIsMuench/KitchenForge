@@ -1,8 +1,11 @@
 <script lang="ts">
 	import { page } from '$app/state';
-	import Icon from '$lib/components/ui/Icon.svelte';
+	import Button from '$lib/components/ui/Button.svelte';
+	import EmptyState from '$lib/components/ui/EmptyState.svelte';
 
-	// SPEC.md section 8: errors must be friendly, never a crash.
+	// SPEC.md section 8: errors must be friendly, never a crash. Phase 11e (L1):
+	// the EmptyState primitive with "Zur Übersicht"; other errors also offer
+	// "Erneut versuchen" (a reload, since the failed load may have been transient).
 	const isNotFound = $derived(page.status === 404);
 </script>
 
@@ -10,22 +13,19 @@
 	<title>{isNotFound ? 'Nicht gefunden' : 'Fehler'} · KitchenForge</title>
 </svelte:head>
 
-<div class="flex flex-col items-center justify-center gap-4 py-16 text-center">
-	<Icon name="warning" class="text-amber-600" size={40} />
-	<h1 class="text-xl font-semibold">
-		{isNotFound ? 'Seite nicht gefunden' : 'Etwas ist schiefgelaufen'}
-	</h1>
-	<p class="max-w-sm text-sm text-text-3">
-		{#if isNotFound}
-			Diese Adresse existiert nicht (mehr).
-		{:else}
-			Die Seite konnte nicht geladen werden. Bitte erneut versuchen.
-		{/if}
-	</p>
-	<a
-		href="/"
-		class="flex min-h-[44px] items-center rounded-lg bg-amber-600 px-4 py-2.5 font-medium text-white"
+<div class="flex min-h-[60dvh] flex-col justify-center">
+	<EmptyState
+		icon={isNotFound ? 'search' : 'error'}
+		title={isNotFound ? 'Seite nicht gefunden' : 'Etwas ist schiefgelaufen'}
+		text={isNotFound ? 'Diese Adresse gibt es nicht (mehr).' : 'Die Seite konnte nicht geladen werden.'}
 	>
-		Zur Rezeptübersicht
-	</a>
+		{#snippet action()}
+			<div class="flex flex-col items-center gap-2">
+				{#if !isNotFound}
+					<Button icon="refresh" onclick={() => location.reload()}>Erneut versuchen</Button>
+				{/if}
+				<Button variant={isNotFound ? 'filled' : 'text'} icon={isNotFound ? 'menu_book' : undefined} href="/">Zur Rezeptübersicht</Button>
+			</div>
+		{/snippet}
+	</EmptyState>
 </div>

@@ -6,13 +6,24 @@
 	 * section 12, phase 4), the backup export/import (phase 5), link to the
 	 * ingredient management and the info block (app version, database path,
 	 * API ping) and the AI import settings (phase 6, AiSettingsSection).
+	 * Phase 11e (S1): a grouped list — Verbindung (APK) · Darstellung · Küche
+	 * (Tara-Profile in a Sheet, Zutaten) · KI · Daten · Info.
 	 */
 
 	import { onMount } from 'svelte';
 	import Icon from '$lib/components/ui/Icon.svelte';
-	import type { IconName } from '$lib/icons';
 	import AiSettingsSection from '$lib/components/AiSettingsSection.svelte';
+	import Button from '$lib/components/ui/Button.svelte';
+	import Card from '$lib/components/ui/Card.svelte';
 	import ConfirmDialog from '$lib/components/ui/ConfirmDialog.svelte';
+	import Field from '$lib/components/ui/Field.svelte';
+	import ListItem from '$lib/components/ui/ListItem.svelte';
+	import NumberField from '$lib/components/ui/NumberField.svelte';
+	import Select from '$lib/components/ui/Select.svelte';
+	import type { IconName } from '$lib/icons';
+	import Sheet from '$lib/components/ui/Sheet.svelte';
+	import Skeleton from '$lib/components/ui/Skeleton.svelte';
+	import StatusBadge from '$lib/components/ui/StatusBadge.svelte';
 	import {
 		ApiError,
 		checkServer,
@@ -21,11 +32,10 @@
 		deleteContainerProfile,
 		fetchHealth,
 		importBackup,
-		isOffline,
 		listContainerProfiles,
 		updateContainerProfile
 	} from '$lib/api';
-	import { applyTheme, loadTheme, online, pushToast, storeTheme, type ThemePreference } from '$lib/stores/ui';
+	import { applyTheme, loadTheme, pushToast, storeTheme, type ThemePreference } from '$lib/stores/ui';
 	import type { ContainerKind, ContainerProfile } from '$lib/types';
 	import { getServer, isNativeApp, needsServerSetup, normalizeServer, setServer } from '$lib/server';
 
@@ -66,12 +76,19 @@
 
 	// --- Tare profiles (SPEC.md section 9.9) -------------------------------
 	let profiles = $state<ContainerProfile[]>([]);
+	let profilesLoading = $state(true);
 	let profilesFailed = $state(false);
-	/** The id being edited, or 'new' while the create form is open. */
+	/** The id being edited, or 'new' while the create sheet is open (11e: a Sheet). */
 	let editingId = $state<number | 'new' | null>(null);
+	let profileOpen = $state(false);
 	let formName = $state('');
-	let formTare = $state('');
+	let formTare = $state<number | null>(null);
 	let formKind = $state<ContainerKind>('storage');
+	let formError = $state<string | null>(null);
+	let pristine = '';
+	let profileSheet = $state<Sheet>();
+	const profileSnapshot = () => JSON.stringify([formName, formTare, formKind]);
+	const profileDirty = $derived(profileOpen && profileSnapshot() !== pristine);
 	let saving = $state(false);
 	let deleteTarget = $state<ContainerProfile | null>(null);
 	let deleting = $state(false);
@@ -80,7 +97,10 @@
 		theme = loadTheme();
 		// APK before its first setup: there is nothing to load yet, and a failed
 		// request would wrongly flag the app as offline.
-		if (needsServerSetup()) return;
+		if (needsServerSetup()) {
+			profilesLoading = false;
+			return;
+		}
 		try {
 			const status = await fetchHealth();
 			health = status;
@@ -94,13 +114,11 @@
 		try {
 			profiles = await listContainerProfiles();
 			profilesFailed = false;
-		} catch (error) {
+		} catch {
+			// request() owns the online flag; the list shows the error in place.
 			profilesFailed = true;
-			if (isOffline(error)) {
-				$online = false;
-			} else if (error instanceof ApiError) {
-				pushToast(error.message, 'error');
-			}
+		} finally {
+			profilesLoading = false;
 		}
 	}
 
@@ -156,40 +174,34 @@
 		}
 	}
 
+	// TODO(ANNahme): SPEC §9.9 "System | Hell | Dunkel" as a radio list (S1 list style).
 	const THEME_OPTIONS: { value: ThemePreference; label: string; icon: IconName }[] = [
-		{ value: 'system', label: 'System', icon: 'brightness_auto' },
+		{ value: 'system', label: 'Wie das System', icon: 'brightness_auto' },
 		{ value: 'light', label: 'Hell', icon: 'light_mode' },
 		{ value: 'dark', label: 'Dunkel', icon: 'dark_mode' }
 	];
 
-	function startCreate() {
-		editingId = 'new';
-		formName = '';
-		formTare = '';
-		formKind = 'storage';
+	function openProfile(profile: ContainerProfile | null) {
+		editingId = profile ? profile.id : 'new';
+		formName = profile?.name ?? '';
+		formTare = profile ? Math.round(profile.tare_weight_g) : null;
+		formKind = profile?.kind ?? 'storage';
+		formError = null;
+		pristine = profileSnapshot();
+		profileOpen = true;
 	}
 
-	function startEdit(profile: ContainerProfile) {
-		editingId = profile.id;
-		formName = profile.name;
-		formTare = String(Math.round(profile.tare_weight_g));
-		formKind = profile.kind;
-	}
-
-	function cancelEdit() {
-		editingId = null;
-	}
-
-	async function submit() {
+	async function submit(event: SubmitEvent) {
+		event.preventDefault();
 		const name = formName.trim();
-		const tare = Number(formTare);
-		if (!name || !Number.isFinite(tare) || tare < 0) {
-			pushToast('Bitte Name und ein Leergewicht ab 0 g angeben.', 'error');
+		if (!name || formTare === null || formTare < 0) {
+			formError = 'Bitte Name und ein Leergewicht ab 0 g angeben.';
 			return;
 		}
 		saving = true;
+		formError = null;
 		try {
-			const payload = { name, tare_weight_g: tare, kind: formKind };
+			const payload = { name, tare_weight_g: formTare, kind: formKind };
 			if (editingId === 'new') {
 				await createContainerProfile(payload);
 				pushToast('Profil angelegt.', 'success');
@@ -197,11 +209,12 @@
 				await updateContainerProfile(editingId, payload);
 				pushToast('Profil gespeichert.', 'success');
 			}
+			pristine = profileSnapshot();
+			profileOpen = false;
 			editingId = null;
 			await loadProfiles();
 		} catch (error) {
-			if (isOffline(error)) $online = false;
-			if (error instanceof ApiError) pushToast(error.message, 'error');
+			formError = error instanceof ApiError ? error.message : 'Speichern fehlgeschlagen.';
 		} finally {
 			saving = false;
 		}
@@ -216,8 +229,9 @@
 			deleteTarget = null;
 			await loadProfiles();
 		} catch (error) {
-			if (isOffline(error)) $online = false;
-			if (error instanceof ApiError) pushToast(error.message, 'error');
+			// A 409 names the dose or cooking run that still uses the profile.
+			pushToast(error instanceof ApiError ? error.message : 'Löschen fehlgeschlagen.', 'error');
+			deleteTarget = null;
 		} finally {
 			deleting = false;
 		}
@@ -233,279 +247,195 @@
 	<title>Einstellungen · KitchenForge</title>
 </svelte:head>
 
-<h1 class="mb-4 text-2xl font-semibold tracking-tight">Einstellungen</h1>
+{#snippet group(title: string)}
+	<h2 class="mt-6 mb-2 px-1 type-title-s text-text">{title}</h2>
+{/snippet}
+
+<h1 class="mb-2 type-title-l text-text">Einstellungen</h1>
 
 {#if native}
 	<!-- APK only: the Pi's home-network address (SPEC.md section 2). -->
-	<section class="mb-4 rounded-2xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900">
-		<h2 class="mb-1 flex items-center gap-2 font-semibold">
-			<Icon name="home" size={18} />
-			Server im Heimnetz
-		</h2>
-		<p class="mb-3 text-sm text-zinc-500 dark:text-zinc-400">
-			IP-Adresse des Pi im WLAN. Ohne Port wird 8000 verwendet.
-		</p>
-		<form class="flex gap-2" onsubmit={saveServer}>
-			<input
-				type="text"
+	{@render group('Verbindung')}
+	<Card>
+		<form class="flex flex-col gap-3" onsubmit={saveServer}>
+			<Field
+				label="Server im Heimnetz"
 				inputmode="url"
 				autocomplete="off"
 				autocapitalize="off"
 				spellcheck="false"
 				placeholder="192.168.1.20"
-				aria-label="Server-IP"
-				class="min-h-[44px] min-w-0 flex-1 rounded-lg border border-zinc-300 bg-white px-3 dark:border-zinc-700 dark:bg-zinc-950"
 				bind:value={serverInput}
+				error={serverError}
+				hint={getServer() ? 'IP-Adresse des Pi im WLAN. Ohne Port wird 8000 verwendet.' : 'Noch kein Server eingestellt – ohne ihn zeigt die App keine Daten.'}
 			/>
-			<button
-				type="submit"
-				class="flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-lg bg-amber-600 px-4 font-medium text-white hover:bg-amber-700 disabled:opacity-60"
-				disabled={serverSaving}
-			>
-				{serverSaving ? 'Prüfe …' : 'Verbinden'}
-			</button>
+			<Button type="submit" variant="tonal" icon="home" loading={serverSaving}>Verbinden</Button>
 		</form>
-		{#if serverError}
-			<p class="mt-2 text-sm text-red-600 dark:text-red-400" role="alert">{serverError}</p>
-		{:else if !getServer()}
-			<p class="mt-2 text-sm text-amber-700 dark:text-amber-400">
-				Noch kein Server eingestellt – ohne ihn zeigt die App keine Daten.
-			</p>
-		{/if}
-	</section>
+	</Card>
 {/if}
 
-<section class="mb-4 rounded-2xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900">
-	<h2 class="mb-3 font-semibold">Darstellung</h2>
-	<div class="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Design">
+{@render group('Darstellung')}
+<!-- A radio list, not a Segmented: three labels with the check did not fit
+     at 360 px and 130 % text (truncation probe). -->
+<Card class="px-2 py-1">
+	<div role="radiogroup" aria-label="Design">
 		{#each THEME_OPTIONS as option (option.value)}
 			<button
 				type="button"
 				role="radio"
 				aria-checked={theme === option.value}
-				class="flex min-h-[44px] flex-col items-center justify-center gap-1 rounded-lg border px-3 py-2.5 text-sm font-medium {theme ===
-				option.value
-					? 'border-amber-600 bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300'
-					: 'border-zinc-300 hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800'}"
+				class="flex min-h-14 w-full items-center gap-4 rounded-xl px-2 text-left active:bg-surface-2"
 				onclick={() => setTheme(option.value)}
 			>
-				<Icon name={option.icon} size={18} />
-				{option.label}
+				<Icon name={option.icon} class="text-text-2" />
+				<span class="min-w-0 flex-1 type-body-l text-text">{option.label}</span>
+				{#if theme === option.value}<Icon name="check" class="text-primary" />{/if}
 			</button>
 		{/each}
 	</div>
-</section>
+</Card>
 
-<section class="mb-4 rounded-2xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900">
-	<h2 class="mb-3 font-semibold">Daten</h2>
-	<a
-		href="/zutaten"
-		class="flex min-h-[44px] items-center justify-between gap-2 rounded-lg border border-zinc-300 px-3 py-2.5 font-medium hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
-	>
-		<span class="flex items-center gap-2">
-			<Icon name="restaurant" size={18} />
-			Zutatenverwaltung
-		</span>
-		<span aria-hidden="true">›</span>
-	</a>
-
-	<!-- SPEC.md section 9.9: backup export/import. -->
-	<div class="mt-3 grid grid-cols-2 gap-2">
-		<button
-			type="button"
-			class="flex min-h-[44px] items-center justify-center gap-2 rounded-lg border border-zinc-300 px-3 py-2.5 font-medium hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
-			onclick={exportBackup}
-		>
-			<Icon name="download" size={16} />
-			Export (JSON)
-		</button>
-		<label
-			class="flex min-h-[44px] cursor-pointer items-center justify-center gap-2 rounded-lg border border-zinc-300 px-3 py-2.5 font-medium hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
-		>
-			<Icon name="upload" size={16} />
-			Import
-			<input
-				type="file"
-				accept="application/json,.json"
-				class="sr-only"
-				onchange={onImportFile}
-			/>
-		</label>
-	</div>
-	<p class="mt-2 text-xs text-zinc-500 dark:text-zinc-400">
-		Der Export lädt einen vollständigen JSON-Dump. Der Import ersetzt alle Daten.
-	</p>
-</section>
-
-<section class="mb-4 rounded-2xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900">
-	<h2 class="mb-3 font-semibold">Tara-Profile</h2>
-	<p class="mb-3 text-sm text-zinc-500 dark:text-zinc-400">
-		Leergewicht von Kochgeschirr und Vorratsdosen. Es wird beim Einräumen und beim
-		Netto-Gewicht abgezogen.
-	</p>
-
-	{#if profilesFailed}
-		<p class="text-sm text-red-600 dark:text-red-400">
-			Profile konnten nicht geladen werden.
-		</p>
-	{:else if profiles.length === 0 && editingId === null}
-		<p class="mb-3 text-sm text-zinc-500 dark:text-zinc-400">Noch keine Profile angelegt.</p>
-	{/if}
-
-	{#if profiles.length > 0}
-		<ul class="mb-3 space-y-2">
+{@render group('Küche')}
+<Card class="px-2 py-1">
+	<p class="px-2 pt-2 type-label-m text-text-2" id="tara-title">Tara-Profile</p>
+	{#if profilesLoading}
+		<div class="flex flex-col gap-2 p-2" aria-busy="true">
+			<Skeleton class="h-12 w-full" /><Skeleton class="h-12 w-full" />
+		</div>
+	{:else if profilesFailed}
+		<div class="flex flex-wrap items-center gap-2 p-2">
+			<p class="min-w-0 flex-1 type-body-m text-danger">Profile konnten nicht geladen werden.</p>
+			<Button variant="text" icon="refresh" onclick={loadProfiles}>Erneut versuchen</Button>
+		</div>
+	{:else}
+		<ul aria-labelledby="tara-title">
 			{#each profiles as profile (profile.id)}
-				<li
-					class="flex items-center justify-between gap-2 rounded-lg border border-zinc-200 px-3 py-2 dark:border-zinc-800"
-				>
-					<div class="min-w-0">
-						<p class="truncate font-medium">{profile.name}</p>
-						<p class="text-xs text-zinc-500 dark:text-zinc-400">
-							{Math.round(profile.tare_weight_g)} g · {KIND_LABELS[profile.kind]}
-						</p>
-					</div>
-					<div class="flex shrink-0 items-center gap-1">
-						<button
-							type="button"
-							class="flex size-11 items-center justify-center rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800"
-							aria-label="{profile.name} bearbeiten"
-							onclick={() => startEdit(profile)}
-						>
-							<Icon name="edit" size={16} />
-						</button>
-						<button
-							type="button"
-							class="flex size-11 items-center justify-center rounded-lg text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40"
-							aria-label="{profile.name} löschen"
-							onclick={() => (deleteTarget = profile)}
-						>
-							<Icon name="delete" size={16} />
-						</button>
-					</div>
+				<li>
+					<ListItem
+						icon={profile.kind === 'cookware' ? 'skillet' : 'takeout_dining'}
+						headline={profile.name}
+						supporting="{Math.round(profile.tare_weight_g)} g · {KIND_LABELS[profile.kind]}"
+						onclick={() => openProfile(profile)}
+						chevron
+					/>
 				</li>
 			{/each}
 		</ul>
-	{/if}
-
-	<!-- Create / edit form (SPEC.md section 9.9). -->
-	{#if editingId !== null}
-		<form
-			class="space-y-3 rounded-lg border border-amber-300 bg-amber-50/50 p-3 dark:border-amber-900 dark:bg-amber-950/20"
-			onsubmit={(event) => {
-				event.preventDefault();
-				submit();
-			}}
-		>
-			<label class="block">
-				<span class="mb-1 block text-sm font-medium">Name</span>
-				<input
-					type="text"
-					bind:value={formName}
-					required
-					maxlength="100"
-					class="min-h-[44px] w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-base dark:border-zinc-700 dark:bg-zinc-950"
-				/>
-			</label>
-			<div class="grid grid-cols-2 gap-3">
-				<label class="block">
-					<span class="mb-1 block text-sm font-medium">Leergewicht (g)</span>
-					<input
-						type="number"
-						inputmode="numeric"
-						min="0"
-						step="1"
-						bind:value={formTare}
-						required
-						class="min-h-[44px] w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-base dark:border-zinc-700 dark:bg-zinc-950"
-					/>
-				</label>
-				<label class="block">
-					<span class="mb-1 block text-sm font-medium">Typ</span>
-					<select
-						bind:value={formKind}
-						class="min-h-[44px] w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-base dark:border-zinc-700 dark:bg-zinc-950"
-					>
-						<option value="cookware">Kochgeschirr</option>
-						<option value="storage">Vorratsdose</option>
-					</select>
-				</label>
-			</div>
-			<div class="flex gap-2">
-				<button
-					type="submit"
-					disabled={saving}
-					class="flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-lg bg-amber-600 px-4 py-2.5 font-medium text-white disabled:opacity-60"
-				>
-					<Icon name="check" size={16} />
-					{saving ? 'Speichert …' : editingId === 'new' ? 'Anlegen' : 'Speichern'}
-				</button>
-				<button
-					type="button"
-					class="flex min-h-[44px] items-center justify-center gap-2 rounded-lg border border-zinc-300 px-4 py-2.5 font-medium hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
-					onclick={cancelEdit}
-				>
-					<Icon name="close" size={16} />
-					Abbrechen
-				</button>
-			</div>
-		</form>
-	{:else}
+		{#if profiles.length === 0}
+			<p class="px-2 py-2 type-body-m text-text-2">Noch keine Profile. Leergewichte werden beim Wiegen und Einräumen abgezogen.</p>
+		{/if}
 		<button
 			type="button"
-			class="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-zinc-300 px-3 py-2.5 text-sm font-medium hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
-			onclick={startCreate}
+			class="flex min-h-14 w-full items-center gap-4 rounded-xl px-2 text-left type-label-l text-primary active:bg-surface-2"
+			onclick={() => openProfile(null)}
 		>
-			<Icon name="add" size={16} />
-			Profil hinzufügen
+			<Icon name="add" />Profil hinzufügen
 		</button>
 	{/if}
-</section>
+	<div class="border-t border-border"></div>
+	<ListItem icon="grocery" headline="Zutaten" supporting="Nährwerte, Haltbarkeit, Barcode" href="/zutaten" />
+</Card>
 
-{#if isNativeApp()}
-	<AiSettingsSection device />
-{/if}
-<AiSettingsSection />
+{@render group('KI')}
+<div class="flex flex-col gap-3">
+	{#if native}
+		<AiSettingsSection device />
+	{/if}
+	<AiSettingsSection />
+</div>
 
-<section class="rounded-2xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900">
-	<h2 class="mb-3 flex items-center gap-2 font-semibold">
-		<Icon name="info" size={18} />
-		'info'
-	</h2>
-	<dl class="space-y-2 text-sm">
+{@render group('Daten')}
+<Card class="px-2 py-1">
+	<!-- A navigation on purpose: the browser downloads, the APK's BackupDownloadPlugin catches it. -->
+	<ListItem icon="download" headline="Export (JSON)" supporting="Vollständige Sicherung herunterladen" onclick={exportBackup} />
+	<label
+		class="flex min-h-14 cursor-pointer items-center gap-4 rounded-xl px-2 py-2 active:bg-surface-2 has-focus-visible:outline-2 has-focus-visible:outline-primary"
+	>
+		<Icon name="upload" class="text-text-2" />
+		<span class="flex min-w-0 flex-1 flex-col">
+			<span class="type-title-s text-text">Import</span>
+			<span class="type-body-m text-text-2">Ersetzt alle Daten durch eine Sicherung</span>
+		</span>
+		<input type="file" accept="application/json,.json" class="sr-only" onchange={onImportFile} />
+	</label>
+</Card>
+
+{@render group('Info')}
+<Card>
+	<dl class="flex flex-col gap-3 type-body-m">
 		<div class="flex items-center justify-between gap-3">
-			<dt class="text-zinc-500 dark:text-zinc-400">App-Version</dt>
-			<dd class="font-medium">{health?.version ?? '–'}</dd>
+			<dt class="text-text-2">App-Version</dt>
+			<dd class="font-num text-text">{health?.version ?? '–'}</dd>
 		</div>
 		<div class="flex items-start justify-between gap-3">
-			<dt class="shrink-0 text-zinc-500 dark:text-zinc-400">DB-Pfad</dt>
-			<dd class="break-all text-right font-medium">
-				{health?.database ?? '–'}
-			</dd>
+			<dt class="shrink-0 text-text-2">Datenbank</dt>
+			<dd class="min-w-0 text-right break-all text-text">{health?.database ?? '–'}</dd>
 		</div>
 		<div class="flex items-center justify-between gap-3">
-			<dt class="text-zinc-500 dark:text-zinc-400">API-Status</dt>
-			<dd class="inline-flex items-center gap-1.5 font-medium {pingFailed
-				? 'text-red-600 dark:text-red-400'
-				: 'text-green-600 dark:text-green-400'}">
+			<dt class="text-text-2">Server</dt>
+			<dd>
 				{#if pingFailed}
-					nicht erreichbar
+					<StatusBadge status="bad" label="nicht erreichbar" />
+				{:else if health}
+					<StatusBadge status="ok" label="erreichbar" />
 				{:else}
-					<Icon name="check" size={14} />
-					{health?.status ?? 'prüfe …'}
+					<span class="text-text-2">prüfe …</span>
 				{/if}
 			</dd>
 		</div>
 	</dl>
-	<p class="mt-3 flex items-center gap-1.5 text-xs text-zinc-500 dark:text-zinc-400">
-		<Icon name="database" size={12} />
-		SQLite im WAL-Modus
-	</p>
-</section>
+</Card>
+
+<Sheet
+	bind:this={profileSheet}
+	bind:open={profileOpen}
+	title={editingId === 'new' ? 'Neues Tara-Profil' : 'Tara-Profil bearbeiten'}
+	dismissable={false}
+	dirty={profileDirty}
+>
+	<form id="profile-form" class="flex flex-col gap-4" onsubmit={submit} novalidate>
+		<Field label="Name" bind:value={formName} required maxlength={100} autocomplete="off" placeholder="z. B. Glasbox 1 l" />
+		<NumberField label="Leergewicht" unit="g" inputmode="numeric" min={0} bind:value={formTare} />
+		<Select
+			label="Typ"
+			bind:value={formKind}
+			options={[
+				{ value: 'cookware', label: 'Kochgeschirr (Topf, Pfanne)' },
+				{ value: 'storage', label: 'Vorratsdose' }
+			]}
+		/>
+		{#if formError}
+			<p class="flex items-start gap-2 type-body-m text-danger" role="alert">
+				<Icon name="error" size={20} class="shrink-0" />{formError}
+			</p>
+		{/if}
+		{#if editingId !== 'new' && editingId !== null}
+			{@const current = profiles.find((p) => p.id === editingId)}
+			<Button
+				variant="text"
+				icon="delete"
+				write
+				class="self-start px-3! text-danger!"
+				onclick={() => {
+					pristine = profileSnapshot();
+					profileOpen = false;
+					deleteTarget = current ?? null;
+				}}>Profil löschen</Button
+			>
+		{/if}
+	</form>
+	{#snippet actions()}
+		<Button variant="text" onclick={() => profileSheet?.requestClose()}>Abbrechen</Button>
+		<Button type="submit" write form="profile-form" loading={saving}>{editingId === 'new' ? 'Anlegen' : 'Speichern'}</Button>
+	{/snippet}
+</Sheet>
 
 <ConfirmDialog
 	open={deleteTarget !== null}
 	title="Profil löschen?"
-	message="Das Profil wird entfernt. Es kann nicht gelöscht werden, solange eine Dose oder Kochsession es noch verwendet."
+	message={deleteTarget
+		? `„${deleteTarget.name}“ wird gelöscht. Solange eine Dose oder ein Kochvorgang es verwendet, geht das nicht.`
+		: ''}
 	confirmLabel="Löschen"
 	busy={deleting}
 	onconfirm={confirmDelete}

@@ -2,6 +2,7 @@
 	import type { HTMLButtonAttributes } from 'svelte/elements';
 	import type { IconName } from '$lib/icons';
 	import Icon from './Icon.svelte';
+	import { online } from '$lib/stores/ui';
 
 	// Phase 11a primitive: 48 px round icon button; `label` is mandatory
 	// because the icon itself is aria-hidden.
@@ -11,6 +12,8 @@
 		variant?: 'standard' | 'tonal' | 'filled' | 'scrim';
 		href?: string;
 		filled?: boolean;
+		/** A write action (11e, like Button): disabled offline, described by the banner. */
+		write?: boolean;
 	};
 	let {
 		icon,
@@ -18,6 +21,8 @@
 		variant = 'standard',
 		href,
 		filled = false,
+		write = false,
+		disabled = false,
 		type = 'button',
 		class: className = '',
 		...rest
@@ -41,5 +46,14 @@
 		><Icon name={icon} {filled} /></a
 	>
 {:else}
-	<button {type} class={cls} aria-label={label} title={label} {...rest}><Icon name={icon} {filled} /></button>
+	{@const blocked = write && !$online}
+	<button
+		{type}
+		class={cls}
+		aria-label={label}
+		title={label}
+		disabled={disabled || blocked}
+		aria-describedby={blocked ? 'offline-reason' : undefined}
+		{...rest}><Icon name={icon} {filled} /></button
+	>
 {/if}

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import Icon from '$lib/components/ui/Icon.svelte';
 	import Button from '$lib/components/ui/Button.svelte';
 	import Sheet from '$lib/components/ui/Sheet.svelte';
@@ -8,7 +9,7 @@
 	import { ApiError, createIngredient, getAiSettings, updateIngredient } from '$lib/api';
 	import { labelDraft, productDraft } from '$lib/foodSearch';
 	import { pushToast } from '$lib/stores/ui';
-	import type { BarcodeProduct, Ingredient, IngredientWrite, LabelField, LabelReading } from '$lib/types';
+	import type { BarcodeProduct, Ingredient, IngredientDraft, IngredientWrite, LabelField, LabelReading } from '$lib/types';
 
 	// Shared create/edit dialog for the ingredients screen (SPEC.md section 9.8)
 	// and the editor's "+ Neue Zutat anlegen" option (SPEC.md section 9.3).
@@ -58,17 +59,25 @@
 	/** The values came from an online hit: no point offering the search again. */
 	let fromOnline = $state(false);
 
-	let form = $state<IngredientWrite>(blank());
+	let form = $state<IngredientDraft>(blank());
+	/** The form as opened, for the unsaved-input guard (11e). */
+	let pristine = $state('');
 	let saving = $state(false);
 	let error = $state<string | null>(null);
+	/** Save was tried once: empty required fields show their error. */
+	let tried = $state(false);
+	let sheet = $state<Sheet>();
 
-	function blank(name = ''): IngredientWrite {
+	// F1: a new ingredient starts with empty nutrients, not a fake 0.
+	// TODO(ANNahme): all four are required (SPEC §9.8 marks them with *); an
+	// online hit's missing value still arrives as a flagged 0.
+	function blank(name = ''): IngredientDraft {
 		return {
 			name,
-			kcal_per_100g: 0,
-			protein_per_100g: 0,
-			carbs_per_100g: 0,
-			fat_per_100g: 0,
+			kcal_per_100g: null,
+			protein_per_100g: null,
+			carbs_per_100g: null,
+			fat_per_100g: null,
 			piece_weight_g: null,
 			shelf_life_fridge_days: null,
 			shelf_life_freezer_months: null,
@@ -99,6 +108,9 @@
 				}
 			: { ...blank(initialName), ...(initial ?? {}) };
 		error = null;
+		tried = false;
+		// untrack: reading `form` here would re-run this reset on every keystroke.
+		pristine = untrack(() => JSON.stringify(form));
 		flags = ingredient ? [] : [...initialFlags];
 		photoHints = null;
 		// A hit or a scan brings name *and* barcode; a scanner miss only the code.
@@ -139,14 +151,27 @@
 		onexisting?.(found);
 	}
 
-	const valid = $derived(form.name.trim().length > 0);
+	const complete = (f: IngredientDraft): f is IngredientDraft & IngredientWrite =>
+		f.name.trim().length > 0 &&
+		f.kcal_per_100g !== null &&
+		f.protein_per_100g !== null &&
+		f.carbs_per_100g !== null &&
+		f.fat_per_100g !== null;
+	const dirty = $derived(open && JSON.stringify(form) !== pristine);
 	const editing = $derived(ingredient !== null);
 
 	const formId = $props.id();
 
 	async function submit(event: SubmitEvent) {
 		event.preventDefault();
-		if (!valid || saving) return;
+		if (saving) return;
+		tried = true;
+		if (!complete(form)) {
+			error = 'Bitte Name und alle vier Nährwerte ausfüllen.';
+			// The sheet scrolls: bring the first empty field into view.
+			setTimeout(() => document.querySelector<HTMLElement>(`#${CSS.escape(formId)} [aria-invalid="true"]`)?.focus());
+			return;
+		}
 		saving = true;
 		error = null;
 		try {
@@ -155,6 +180,7 @@
 				? await updateIngredient(ingredient.id, cleaned)
 				: await createIngredient(cleaned);
 			pushToast(`Zutat „${saved.name}“ ${editing ? 'aktualisiert' : 'angelegt'}.`, 'success');
+			pristine = JSON.stringify(form); // saved: closing must not ask
 			onsaved(saved);
 			onclose();
 		} catch (caught) {
@@ -166,43 +192,48 @@
 	}
 </script>
 
-<Sheet open={open} title={editing ? 'Zutat bearbeiten' : 'Neue Zutat'} dismissable={false} {onclose}>
+<Sheet
+	bind:this={sheet}
+	{open}
+	title={editing ? 'Zutat bearbeiten' : 'Neue Zutat'}
+	dismissable={false}
+	{dirty}
+	{onclose}
+>
 	{#if open}
-	<form id="{formId}" onsubmit={submit} class="space-y-4">
-		{#if !editing && aiHost}
-			<button
-				type="button"
-				class="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-zinc-300 px-4 py-2.5 text-sm font-medium hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
-				onclick={() => (labelOpen = true)}
-			>
-				<Icon name="photo_camera" size={18} />
-				Nährwerttabelle fotografieren
-			</button>
-		{/if}
-		{#if photoHints}
-			<div class="space-y-1 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-950/50 dark:text-amber-200" role="status">
-				<p>Aus deinem Foto gelesen. Vergleiche mit dem Etikett, bevor du speicherst.</p>
-				{#each photoHints as hint (hint)}<p>{hint}</p>{/each}
-			</div>
-		{/if}
-		<IngredientForm value={form} onchange={(next) => (form = next)} {barcodeHint} {flags}>
-			{#snippet afterName()}
-				{#if !editing && !fromOnline}
-					<OffSearchResults query={form.name} {ingredients} onpick={fromProduct} onexisting={existing} />
-				{/if}
-			{/snippet}
-		</IngredientForm>
+		<form id={formId} onsubmit={submit} novalidate class="flex flex-col gap-4">
+			{#if !editing && aiHost}
+				<Button variant="outlined" icon="photo_camera" full onclick={() => (labelOpen = true)}>
+					Nährwerttabelle fotografieren
+				</Button>
+			{/if}
+			{#if photoHints}
+				<div class="flex gap-2 rounded-xl bg-surface-2 px-3 py-3 type-body-m text-text" role="status">
+					<Icon name="info" size={20} class="shrink-0 text-text-2" />
+					<div class="flex min-w-0 flex-col gap-1">
+						<p>Aus deinem Foto gelesen. Vergleiche mit dem Etikett, bevor du speicherst.</p>
+						{#each photoHints as hint (hint)}<p class="text-text-2">{hint}</p>{/each}
+					</div>
+				</div>
+			{/if}
+			<IngredientForm value={form} onchange={(next) => (form = next)} {barcodeHint} {flags} showErrors={tried}>
+				{#snippet afterName()}
+					{#if !editing && !fromOnline}
+						<OffSearchResults query={form.name} {ingredients} onpick={fromProduct} onexisting={existing} />
+					{/if}
+				{/snippet}
+			</IngredientForm>
 
-		{#if error}
-			<p class="rounded-lg bg-red-50 px-3 py-2 text-sm font-medium text-red-700 dark:bg-red-950/50 dark:text-red-300">
-				{error}
-			</p>
-		{/if}
+			{#if error}
+				<p class="flex items-start gap-2 type-body-m text-danger" role="alert">
+					<Icon name="error" size={20} class="shrink-0" />{error}
+				</p>
+			{/if}
 		</form>
 	{/if}
 	{#snippet actions()}
-		<Button variant="text" onclick={onclose}>Abbrechen</Button>
-		<Button type="submit" write form={formId} disabled={!valid} loading={saving}>{editing ? 'Speichern' : 'Zutat anlegen'}</Button>
+		<Button variant="text" onclick={() => sheet?.requestClose()}>Abbrechen</Button>
+		<Button type="submit" write form={formId} loading={saving}>{editing ? 'Speichern' : 'Anlegen'}</Button>
 	{/snippet}
 </Sheet>
 

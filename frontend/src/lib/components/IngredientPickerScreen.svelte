@@ -6,7 +6,7 @@
 	 * under the keyboard; from `md` a centred dialog.
 	 * TODO(ANNahme): the plan says "ab md als Popover"; a centred dialog keeps
 	 * one component with the same focus trap, Esc and APK back handling.
-	 * The old inline IngredientPicker stays for the pantry sheet until 11e.
+	 * Since 11e also the pantry's "Zutat hinzufügen" (the old inline picker is gone).
 	 */
 	import Dialog from '$lib/components/ui/Dialog.svelte';
 	import Icon from '$lib/components/ui/Icon.svelte';

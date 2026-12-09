@@ -116,20 +116,6 @@ export function expiryLevel(expiresAt: Date | null, today: Date = new Date()): E
 	return 'green';
 }
 
-/** Tailwind classes per level, matching the design tokens of SPEC.md 9.0. */
-export function expiryClass(level: ExpiryLevel): string {
-	switch (level) {
-		case 'green':
-			return 'text-green-600 dark:text-green-400';
-		case 'amber':
-			return 'text-amber-600 dark:text-amber-400';
-		case 'red':
-			return 'text-red-600 dark:text-red-400';
-		default:
-			return 'text-neutral-500 dark:text-neutral-400';
-	}
-}
-
 /** A short German countdown for the inventory row (SPEC.md section 9.6). */
 export function formatCountdown(expiresAt: Date | null, today: Date = new Date()): string {
 	if (expiresAt === null) return 'unbekannt';

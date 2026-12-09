@@ -1,384 +1,397 @@
 <script lang="ts">
-/**
- * SPEC.md section 9.7: the Vorrat screen, two tabs.
- *
- * "Vorrat" — what is in stock: ingredient, optional amount, optional MHD with
- * the inventory's colour code, edit/delete, "+ Hinzufügen" with autocomplete,
- * and the note that staples always count as present.
- *
- * "Was kann ich kochen?" — the recipes ranked by pantry coverage (SPEC.md
- * section 6.6): 🟢 "Sofort kochbar", 🟡 "Es fehlen: …", ⚪ "Inspiration (x %)";
- * below 60 % the entry is hidden altogether. A "verbraucht {Zutat}" badge marks
- * the recipes that would use up the stock expiring soonest.
- */
-
-import { onMount } from 'svelte';
+	/**
+	 * SPEC.md section 9.7: the Vorrat screen, two tabs. Rebuilt in phase 11e.
+	 *
+	 * "Vorrat": one list card (ingredient, amount, MHD with status icon + text);
+	 * a row tap edits, the trailing button removes with "Rückgängig" (11b, G9).
+	 * "Zutat hinzufügen" (bottom action bar, or the empty state's single CTA,
+	 * V5) opens the full-screen picker; a missing ingredient is created right
+	 * there with the shared ingredient sheet and taken over (V1), then a small
+	 * sheet asks for amount and MHD (V2). An ingredient already in stock opens
+	 * its entry instead, because the POST would overwrite it silently.
+	 *
+	 * "Was kann ich kochen?": recipes ranked by coverage (SPEC.md 6.6) with the
+	 * recipe image and an icon + text badge (V3, V4); below 60 % hidden.
+	 */
+	import { onMount } from 'svelte';
+	import Button from '$lib/components/ui/Button.svelte';
+	import Card from '$lib/components/ui/Card.svelte';
+	import EmptyState from '$lib/components/ui/EmptyState.svelte';
+	import Field from '$lib/components/ui/Field.svelte';
 	import Icon from '$lib/components/ui/Icon.svelte';
-import Button from '$lib/components/ui/Button.svelte';
-import Sheet from '$lib/components/ui/Sheet.svelte';
-import IngredientPicker from '$lib/components/IngredientPicker.svelte';
-import { ApiError, listIngredients } from '$lib/api';
-import { apiUrl } from '$lib/server';
-import { expiryClass, expiryLevel, formatCountdown, parseIsoDate } from '$lib/mhd';
-import {
-	coverage,
-	loadPantry,
-	pantryItems,
-	pantryLoading,
-	removeItem,
-	saveItem,
-	visibleCoverage
-} from '$lib/stores/pantry';
-import { pushToast } from '$lib/stores/ui';
-import type { Ingredient, PantryItem, RecipeCoverage } from '$lib/types';
+	import IconButton from '$lib/components/ui/IconButton.svelte';
+	import NumberField from '$lib/components/ui/NumberField.svelte';
+	import Sheet from '$lib/components/ui/Sheet.svelte';
+	import Skeleton from '$lib/components/ui/Skeleton.svelte';
+	import Tabs from '$lib/components/ui/Tabs.svelte';
+	import PageActions from '$lib/components/PageActions.svelte';
+	import RecipeImage from '$lib/components/RecipeImage.svelte';
+	import IngredientModal from '$lib/components/IngredientModal.svelte';
+	import IngredientPickerScreen from '$lib/components/IngredientPickerScreen.svelte';
+	import { ApiError, createIngredient, listIngredients } from '$lib/api';
+	import { coverageLook } from '$lib/catalogView';
+	import { productDraft } from '$lib/foodSearch';
+	import { expiryLevel, expiryStatus, formatCountdown, formatDate, parseIsoDate } from '$lib/mhd';
+	import { loadPantry, pantryItems, pantryLoaded, removeItem, saveItem, visibleCoverage } from '$lib/stores/pantry';
+	import { pushToast } from '$lib/stores/ui';
+	import type { BarcodeProduct, Ingredient, IngredientWrite, LabelField, PantryItem } from '$lib/types';
 
-let tab = $state('vorrat');
-let ingredients = $state<Ingredient[]>([]);
-let failed = $state(false);
+	let tab = $state<'vorrat' | 'kochen'>('vorrat');
+	let ingredients = $state<Ingredient[]>([]);
+	let loading = $state(true);
+	let loadError = $state<string | null>(null);
 
-// --- "Add" / "edit" form (SPEC.md section 9.7) ------------------------------
-let formOpen = $state(false);
-/** The entry being edited, or null while adding a new one. */
-let editing = $state<PantryItem | null>(null);
-let picked = $state<Ingredient | null>(null);
-let formQuantity = $state('');
-let formExpiry = $state('');
-let saving = $state(false);
-let formError = $state<string | null>(null);
+	// --- add / edit -------------------------------------------------------
+	let pickerOpen = $state(false);
+	let modalOpen = $state(false);
+	let modalName = $state('');
+	let modalInitial = $state<Partial<IngredientWrite> | null>(null);
+	let modalFlags = $state<LabelField[]>([]);
 
+	let formOpen = $state(false);
+	/** The entry being edited, or null while adding a new one. */
+	let editing = $state<PantryItem | null>(null);
+	let picked = $state<Ingredient | null>(null);
+	let formQuantity = $state<number | null>(null);
+	let formExpiry = $state('');
+	let pristine = $state('');
+	let saving = $state(false);
+	let formError = $state<string | null>(null);
+	let sheet = $state<Sheet>();
 
-onMount(async () => {
-	try {
-		ingredients = await listIngredients();
-	} catch (caught) {
-		pushToast(caught instanceof ApiError ? caught.message : 'Laden fehlgeschlagen.', 'error');
+	onMount(() => {
+		void listIngredients()
+			.then((list) => (ingredients = list))
+			.catch(() => undefined); // the pantry load below reports the problem
+		void load();
+	});
+
+	async function load() {
+		loading = !$pantryLoaded;
+		loadError = null;
+		try {
+			await loadPantry();
+		} catch (caught) {
+			loadError = caught instanceof ApiError ? caught.message : 'Bitte die Verbindung prüfen.';
+		} finally {
+			loading = false;
+		}
 	}
-	try {
-		await loadPantry();
-		failed = false;
-	} catch {
-		failed = true;
+
+	function openAdd() {
+		pickerOpen = true;
 	}
-});
 
-function openAdd() {
-	editing = null;
-	picked = null;
-	formQuantity = '';
-	formExpiry = '';
-	formError = null;
-	formOpen = true;
-}
-
-function openEdit(item: PantryItem) {
-	editing = item;
-	picked = item.ingredient;
-	formQuantity = item.quantity_g === null ? '' : String(item.quantity_g);
-	formExpiry = item.expires_at ?? '';
-	formError = null;
-	formOpen = true;
-}
-
-async function submit(event: SubmitEvent) {
-	event.preventDefault();
-	if (!picked || saving) return;
-	// A number input binds a number (or null), not a string.
-	const rawQuantity = String(formQuantity ?? '').trim();
-	const quantity = rawQuantity === '' ? null : Number(rawQuantity.replace(',', '.'));
-	if (quantity !== null && (!Number.isFinite(quantity) || quantity <= 0)) {
-		formError = 'Die Menge muss eine positive Zahl in Gramm sein.';
-		return;
-	}
-	saving = true;
-	formError = null;
-	try {
-		await saveItem({
-			ingredient_id: picked.id,
-			quantity_g: quantity,
-			expires_at: formExpiry.trim() === '' ? null : formExpiry.trim()
-		});
-		pushToast(editing ? `Vorrat aktualisiert.` : `„${picked.name}“ hinzugefügt.`, 'success');
-		formOpen = false;
+	/**
+	 * Picker choice: a stocked ingredient edits its entry, a new one asks for amount and MHD.
+	 * TODO(ANNahme): SPEC §9.7 does not say what adding a stocked ingredient does; the
+	 * upsert would overwrite amount and MHD silently, so its entry opens instead.
+	 */
+	function choose(ingredient: Ingredient) {
+		const existing = $pantryItems.find((item) => item.ingredient_id === ingredient.id);
+		if (existing) return openEdit(existing);
 		editing = null;
-	} catch (caught) {
-		formError = caught instanceof ApiError ? caught.message : 'Speichern fehlgeschlagen.';
-	} finally {
-		saving = false;
+		picked = ingredient;
+		formQuantity = null;
+		formExpiry = '';
+		openForm();
 	}
-}
 
-/**
- * G9 (11b): leaving the pantry is reversible (POST upserts the same entry
- * again), so it gets "Rückgängig" instead of a confirm dialog.
- * TODO(ANNahme): plan 11b item 4 names "Vorrat neu anlegen" as undoable, so
- * removing an entry is no longer "Löschen" with a confirmation.
- */
-async function remove(item: PantryItem) {
-	try {
-		await removeItem(item.id);
-		pushToast(`„${item.ingredient.name}“ aus dem Vorrat entfernt.`, 'success', {
-			actionLabel: 'Rückgängig',
-			onaction: () => void restore(item)
-		});
-	} catch (caught) {
-		pushToast(caught instanceof ApiError ? caught.message : 'Löschen fehlgeschlagen.', 'error');
+	function openEdit(item: PantryItem) {
+		editing = item;
+		picked = item.ingredient;
+		formQuantity = item.quantity_g;
+		formExpiry = item.expires_at ?? '';
+		openForm();
 	}
-}
 
-async function restore(item: PantryItem) {
-	try {
-		await saveItem({ ingredient_id: item.ingredient_id, quantity_g: item.quantity_g, expires_at: item.expires_at });
-	} catch (caught) {
-		pushToast(caught instanceof ApiError ? caught.message : 'Wiederherstellen fehlgeschlagen.', 'error');
+	function openForm() {
+		formError = null;
+		pristine = snapshot();
+		formOpen = true;
 	}
-}
 
-function levelLabel(entry: RecipeCoverage): string {
-	if (entry.level === 'green') return '🟢 Sofort kochbar';
-	if (entry.level === 'yellow') return '🟡 Es fehlen:';
-	return `⚪ Inspiration (${Math.round(entry.coverage_percent)} %)`;
-}
+	const snapshot = () => JSON.stringify([formQuantity, formExpiry]);
+	// TODO(ANNahme): only typed amount/MHD counts as unsaved; the choice is one tap to redo.
+	const dirty = $derived(formOpen && snapshot() !== pristine);
 
-function levelClass(entry: RecipeCoverage): string {
-	if (entry.level === 'green')
-		return 'bg-green-500/15 text-green-700 dark:text-green-300';
-	if (entry.level === 'yellow')
-		return 'bg-amber-500/15 text-amber-700 dark:text-amber-300';
-	return 'bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300';
-}
+	function created(ingredient: Ingredient) {
+		ingredients = [...ingredients, ingredient].sort((a, b) => a.name.localeCompare(b.name, 'de'));
+		// The ingredient sheet closes itself after onsaved; then ask for the amount.
+		queueMicrotask(() => choose(ingredient));
+	}
+
+	/** An Open Food Facts hit: complete ones are created at once, others open the form flagged. */
+	async function addProduct(product: BarcodeProduct) {
+		const { values, missing } = productDraft(product);
+		const name = values.name ?? product.product_name;
+		const same = ingredients.find((item) => item.name.toLowerCase() === name.toLowerCase());
+		if (same) return choose(same);
+		if (missing.length === 0) {
+			try {
+				const made = await createIngredient({
+					kcal_per_100g: 0,
+					protein_per_100g: 0,
+					carbs_per_100g: 0,
+					fat_per_100g: 0,
+					...values,
+					name
+				});
+				pushToast(`Zutat „${made.name}“ angelegt.`, 'success');
+				ingredients = [...ingredients, made].sort((a, b) => a.name.localeCompare(b.name, 'de'));
+				return choose(made);
+			} catch {
+				// e.g. offline: the form shows the error on save
+			}
+		}
+		modalName = '';
+		modalInitial = values;
+		modalFlags = missing;
+		modalOpen = true;
+	}
+
+	async function submit(event: SubmitEvent) {
+		event.preventDefault();
+		if (!picked || saving) return;
+		if (formQuantity !== null && !(formQuantity > 0)) {
+			formError = 'Die Menge muss größer als 0 g sein.';
+			return;
+		}
+		saving = true;
+		formError = null;
+		try {
+			await saveItem({
+				ingredient_id: picked.id,
+				quantity_g: formQuantity === null ? null : Math.round(formQuantity),
+				expires_at: formExpiry.trim() === '' ? null : formExpiry.trim()
+			});
+			pushToast(editing ? 'Vorrat aktualisiert.' : `„${picked.name}“ hinzugefügt.`, 'success');
+			pristine = snapshot();
+			editing = picked = null;
+			formOpen = false;
+		} catch (caught) {
+			formError = caught instanceof ApiError ? caught.message : 'Speichern fehlgeschlagen.';
+		} finally {
+			saving = false;
+		}
+	}
+
+	/**
+	 * G9 (11b): leaving the pantry is reversible (POST upserts the same entry
+	 * again), so it gets "Rückgängig" instead of a confirm dialog.
+	 * TODO(ANNahme): plan 11b item 4 names "Vorrat neu anlegen" as undoable, so
+	 * removing an entry is no longer "Löschen" with a confirmation.
+	 */
+	async function remove(item: PantryItem) {
+		try {
+			await removeItem(item.id);
+			pushToast(`„${item.ingredient.name}“ aus dem Vorrat entfernt.`, 'success', {
+				actionLabel: 'Rückgängig',
+				onaction: () => void restore(item)
+			});
+		} catch (caught) {
+			pushToast(caught instanceof ApiError ? caught.message : 'Entfernen fehlgeschlagen.', 'error');
+		}
+	}
+
+	async function restore(item: PantryItem) {
+		try {
+			await saveItem({ ingredient_id: item.ingredient_id, quantity_g: item.quantity_g, expires_at: item.expires_at });
+		} catch (caught) {
+			pushToast(caught instanceof ApiError ? caught.message : 'Wiederherstellen fehlgeschlagen.', 'error');
+		}
+	}
+
+	const fmt0 = (v: number) => Math.round(v).toLocaleString('de-DE');
 </script>
 
 <svelte:head>
 	<title>Vorrat · KitchenForge</title>
 </svelte:head>
 
-<h1 class="mb-4 text-2xl font-semibold tracking-tight">Vorrat</h1>
+<h1 class="mb-2 type-title-l text-text">Vorrat</h1>
 
-<!-- SPEC.md section 9.7: the two tabs. -->
-<div class="mb-4 grid grid-cols-2 gap-2" role="tablist" aria-label="Vorrat">
-	<button
-		type="button"
-		role="tab"
-		aria-selected={tab === 'vorrat'}
-		class="min-h-[44px] rounded-lg border px-3 py-2.5 text-sm font-medium {tab === 'vorrat'
-			? 'border-amber-600 bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300'
-			: 'border-zinc-300 hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800'}"
-		onclick={() => (tab = 'vorrat')}
-	>
-		Vorrat
-		{#if $pantryItems.length > 0}
-			<span class="ml-1 text-xs text-text-3">({$pantryItems.length})</span>
-		{/if}
-	</button>
-	<button
-		type="button"
-		role="tab"
-		aria-selected={tab === 'kochen'}
-		class="min-h-[44px] rounded-lg border px-3 py-2.5 text-sm font-medium {tab === 'kochen'
-			? 'border-amber-600 bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300'
-			: 'border-zinc-300 hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800'}"
-		onclick={() => (tab = 'kochen')}
-	>
-		Was kann ich kochen?
-		{#if $visibleCoverage.length > 0}
-			<span class="ml-1 text-xs text-text-3">({$visibleCoverage.length})</span>
-		{/if}
-	</button>
-</div>
-
-{#if failed}
-	<div class="rounded-xl border border-dashed border-zinc-300 px-6 py-12 text-center dark:border-zinc-700">
-		<p class="mb-4 font-medium">Vorrat konnte nicht geladen werden.</p>
-		<button
-			type="button"
-			class="rounded-lg bg-amber-600 px-4 py-2.5 font-medium text-white"
-			onclick={() => loadPantry().catch(() => (failed = true))}
-		>
-			Erneut versuchen
-		</button>
-	</div>
-{:else if tab === 'vorrat'}
-	<div class="mb-4 flex items-start gap-2 rounded-xl bg-sky-500/10 px-3 py-2.5 text-sm text-sky-800 dark:text-sky-300">
-		<Icon name="info" size={16} class="mt-0.5 shrink-0" />
-		<p>Grundzutaten (Salz, Öl, …) gelten immer als vorhanden.</p>
-	</div>
-
-	<button
-		type="button"
-		class="mb-4 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-amber-600 px-3 py-2.5 font-medium text-white"
-		onclick={openAdd}
-	>
-		<Icon name="add" size={18} />
-		Hinzufügen
-	</button>
-
-	{#if $pantryLoading && $pantryItems.length === 0}
-		<ul class="space-y-2">
-			{#each { length: 5 } as _, index (index)}
-				<li class="h-16 animate-pulse rounded-xl bg-zinc-200 dark:bg-zinc-800"></li>
-			{/each}
-		</ul>
-	{:else if $pantryItems.length === 0}
-		<div class="flex flex-col items-center gap-3 rounded-xl border border-dashed border-zinc-300 px-6 py-12 text-center dark:border-zinc-700">
-			<Icon name="add_box" class="text-zinc-400" size={32} />
-			<p class="font-medium">Der Vorrat ist leer.</p>
-			<button
-				type="button"
-				class="rounded-lg bg-amber-600 px-4 py-2.5 font-medium text-white"
-				onclick={openAdd}
-			>
-				Zutat hinzufügen
-			</button>
-		</div>
-	{:else}
-		<ul class="space-y-2">
-			{#each $pantryItems as item (item.id)}
-				<li class="rounded-xl border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-900">
-					<div class="flex items-start justify-between gap-3">
-						<div class="min-w-0 flex-1">
-							<p class="font-medium">{item.ingredient.name}</p>
-							<p class="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
-								{#if item.quantity_g !== null}
-									{item.quantity_g.toLocaleString('de-DE', { maximumFractionDigits: 0 })} g
-								{:else}
-									Menge nicht angegeben
-								{/if}
-							</p>
-							{#if item.expires_at}
-								<span class="mt-1 inline-block rounded-full px-2 py-0.5 text-[11px] font-medium {expiryClass(
-									// SPEC.md section 9.7: the MHD uses the inventory's colours.
-									expiryLevel(parseIsoDate(item.expires_at))
-								)}">
-									MHD {formatCountdown(parseIsoDate(item.expires_at))}
-								</span>
-							{/if}
-						</div>
-						<div class="flex shrink-0 gap-1">
-							<button
-								type="button"
-								class="flex size-11 items-center justify-center rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800"
-								aria-label="{item.ingredient.name} bearbeiten"
-								onclick={() => openEdit(item)}
-							>
-								<Icon name="edit" size={16} />
-							</button>
-							<button
-								type="button"
-								class="flex size-11 items-center justify-center rounded-lg text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40"
-								aria-label="{item.ingredient.name} entfernen"
-								onclick={() => remove(item)}
-							>
-								<Icon name="delete" size={16} />
-							</button>
-						</div>
-					</div>
-				</li>
-			{/each}
-		</ul>
-	{/if}
-{:else}
-	<!-- "Was kann ich kochen?" (SPEC.md section 9.7) -->
-	{#if $pantryItems.length === 0}
-		<div class="mb-4 flex items-start gap-2 rounded-xl bg-sky-500/10 px-3 py-2.5 text-sm text-sky-800 dark:text-sky-300">
-			<Icon name="info" size={16} class="mt-0.5 shrink-0" />
-			<p>Noch nichts im Vorrat. Fülle erst den Tab „Vorrat“, dann erscheinen hier passende Rezepte.</p>
-		</div>
-	{/if}
-
-	{#if $visibleCoverage.length === 0}
-		<div class="flex flex-col items-center gap-3 rounded-xl border border-dashed border-zinc-300 px-6 py-12 text-center dark:border-zinc-700">
-			<Icon name="skillet" class="text-zinc-400" size={32} />
-			<p class="font-medium">Kein Rezept erreicht 60 %.</p>
-			<p class="text-sm text-zinc-500 dark:text-zinc-400">
-				Unter 60 % Deckung werden Rezepte ausgeblendet. Weitere Zutaten in den Vorrat legen.
-			</p>
-		</div>
-	{:else}
-		<ul class="space-y-2">
-			{#each $visibleCoverage as entry (entry.recipe_id)}
-				<li>
-					<a
-						href="/rezepte/{entry.recipe_id}"
-						class="flex touch-target gap-3 rounded-xl border border-zinc-200 bg-white p-3 hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900 dark:hover:bg-zinc-800/60"
-					>
-						{#if entry.image_url}
-							<img
-								src={apiUrl(entry.image_url)}
-								alt=""
-								class="h-16 w-16 shrink-0 rounded-lg object-cover"
-								loading="lazy"
-							/>
-						{:else}
-							<span class="flex h-16 w-16 shrink-0 items-center justify-center rounded-lg bg-zinc-100 text-zinc-400 dark:bg-zinc-800">
-								<Icon name="skillet" size={24} />
-							</span>
-						{/if}
-						<div class="min-w-0 flex-1">
-							<p class="font-medium">{entry.title}</p>
-							<span class="mt-1 inline-block rounded-full px-2 py-0.5 text-[11px] font-medium {levelClass(entry)}">
-								{levelLabel(entry)}
-								{#if entry.level === 'yellow'}
-									{entry.missing.map((missing) => missing.name).join(', ')}
-								{/if}
-							</span>
-							<div class="mt-1.5 flex flex-wrap gap-1">
-								{#if entry.priority_ingredient}
-									<span class="rounded-full bg-rose-400/20 px-2 py-0.5 text-[11px] font-medium text-rose-700 dark:text-rose-300">
-										verbraucht {entry.priority_ingredient}
+<Tabs
+	label="Vorrat"
+	bind:value={tab}
+	tabs={[
+		{ value: 'vorrat', label: 'Vorrat', count: loading || loadError ? undefined : $pantryItems.length },
+		{ value: 'kochen', label: 'Was kann ich kochen?', count: loading || loadError ? undefined : $visibleCoverage.length }
+	]}
+>
+	<div class="pt-4">
+		{#if loading}
+			<div class="flex flex-col gap-3" aria-busy="true">
+				<Skeleton class="h-5 w-2/3" />
+				<Skeleton class="h-16 w-full rounded-card" />
+				<Skeleton class="h-16 w-full rounded-card" />
+				<Skeleton class="h-16 w-full rounded-card" />
+			</div>
+		{:else if loadError}
+			<EmptyState icon="error" title="Vorrat nicht verfügbar" text={loadError}>
+				{#snippet action()}
+					<Button variant="tonal" icon="refresh" onclick={load}>Erneut versuchen</Button>
+				{/snippet}
+			</EmptyState>
+		{:else if tab === 'vorrat'}
+			{#if $pantryItems.length === 0}
+				<EmptyState
+					icon="kitchen"
+					title="Der Vorrat ist leer"
+					text="Trag ein, was du da hast. Grundzutaten wie Salz und Öl zählen immer als vorhanden."
+				>
+					{#snippet action()}
+						<Button icon="add" write onclick={openAdd}>Zutat hinzufügen</Button>
+					{/snippet}
+				</EmptyState>
+			{:else}
+				<p class="mb-3 flex items-start gap-2 px-1 type-body-m text-text-2">
+					<Icon name="info" size={20} class="shrink-0" />Grundzutaten (Salz, Öl, …) gelten immer als vorhanden.
+				</p>
+				<Card class="px-2 py-1">
+					<ul class="divide-y divide-border">
+						{#each $pantryItems as item (item.id)}
+							{@const expiry = parseIsoDate(item.expires_at)}
+							{@const status = expiryStatus(expiryLevel(expiry))}
+							<li class="flex items-center gap-1">
+								<button
+									type="button"
+									class="flex min-h-14 min-w-0 flex-1 flex-col gap-0.5 rounded-xl px-2 py-2 text-left active:bg-surface-2"
+									onclick={() => openEdit(item)}
+									aria-label="{item.ingredient.name} bearbeiten"
+								>
+									<span class="type-body-l text-text">{item.ingredient.name}</span>
+									<span class="type-body-m text-text-2">
+										{#if item.quantity_g !== null}<span class="font-num">{fmt0(item.quantity_g)} g</span>{:else}Menge offen{/if}
 									</span>
+									{#if expiry}
+										<!-- SPEC.md 9.7: the MHD in the inventory's colours, icon + text. -->
+										<span class="flex items-center gap-1 type-caption {status.tone}">
+											<Icon name={status.icon} size={16} filled class="shrink-0" />
+											<span>MHD <span class="font-num whitespace-nowrap">{formatDate(expiry)}</span> · {formatCountdown(expiry)}</span>
+										</span>
+									{/if}
+								</button>
+								<IconButton
+									icon="delete"
+									label="{item.ingredient.name} aus dem Vorrat entfernen"
+									write
+									onclick={() => remove(item)}
+								/>
+							</li>
+						{/each}
+					</ul>
+				</Card>
+			{/if}
+		{:else if $visibleCoverage.length === 0}
+			<EmptyState
+				icon="skillet"
+				title={$pantryItems.length === 0 ? 'Noch nichts im Vorrat' : 'Kein Rezept passt genug'}
+				text={$pantryItems.length === 0
+					? 'Fülle zuerst den Tab „Vorrat“, dann erscheinen hier passende Rezepte.'
+					: 'Rezepte erscheinen ab 60 % der Zutaten im Vorrat.'}
+			>
+				{#snippet action()}
+					<Button variant="tonal" icon="kitchen" onclick={() => (tab = 'vorrat')}>Zum Vorrat</Button>
+				{/snippet}
+			</EmptyState>
+		{:else}
+			<ul class="flex flex-col gap-2">
+				{#each $visibleCoverage as entry (entry.recipe_id)}
+					{@const look = coverageLook(entry)}
+					<li>
+						<a
+							href="/rezepte/{entry.recipe_id}"
+							class="flex min-h-[5.5rem] items-center gap-3 rounded-xl border border-transparent bg-surface p-2 shadow-1 transition duration-120
+								ease-standard active:scale-[0.99] active:bg-surface-2 dark:border-border"
+						>
+							<div class="size-18 shrink-0 overflow-hidden rounded-lg">
+								<RecipeImage title={entry.title} imageUrl={entry.image_url} aspect="fill" />
+							</div>
+							<div class="flex min-w-0 flex-1 flex-col gap-1">
+								<h2 class="line-clamp-2 type-title-s text-text">{entry.title}</h2>
+								<p class="flex items-center gap-1 type-label-m {look.tone}">
+									<Icon name={look.icon} size={16} filled class="shrink-0" />{look.label}
+								</p>
+								{#if entry.level === 'yellow' && entry.missing.length > 0}
+									<p class="type-caption text-text-2">
+										<span class="sr-only">Es fehlen: </span>{entry.missing.map((m) => m.name).join(' · ')}
+									</p>
+								{/if}
+								{#if entry.priority_ingredient}
+									<p class="flex items-center gap-1 type-caption text-text-2">
+										<Icon name="schedule" size={16} class="shrink-0" />verbraucht {entry.priority_ingredient}
+									</p>
 								{/if}
 							</div>
-						</div>
-					</a>
-				</li>
-			{/each}
-		</ul>
-	{/if}
+						</a>
+					</li>
+				{/each}
+			</ul>
+		{/if}
+	</div>
+</Tabs>
+
+{#if !loading && !loadError && tab === 'vorrat' && $pantryItems.length > 0}
+	<PageActions>
+		<Button icon="add" full write onclick={openAdd}>Zutat hinzufügen</Button>
+	</PageActions>
 {/if}
 
-<!-- Add / edit sheet (SPEC.md section 9.7), the Sheet primitive since 11b (V2). -->
-<Sheet bind:open={formOpen} title={editing ? 'Vorrat bearbeiten' : 'Zutat hinzufügen'} dismissable={false}>
-	<form id="pantry-form" onsubmit={submit} class="space-y-3">
-		{#if editing}
-			<p class="font-medium">{editing.ingredient.name}</p>
-		{:else}
-			<IngredientPicker
-				inline
-				{ingredients}
-				selected={picked}
-				onselect={(ingredient) => (picked = ingredient)}
-				oncreate={() => pushToast('Bitte die Zutat zuerst in der Zutatenverwaltung anlegen.', 'info')}
-				placeholder="Zutat suchen …"
-			/>
+<IngredientPickerScreen
+	bind:open={pickerOpen}
+	{ingredients}
+	onselect={choose}
+	oncreate={(typed) => {
+		modalName = typed;
+		modalInitial = null;
+		modalFlags = [];
+		modalOpen = true;
+	}}
+	onproduct={(product) => void addProduct(product)}
+/>
+
+<IngredientModal
+	open={modalOpen}
+	initialName={modalName}
+	initial={modalInitial}
+	initialFlags={modalFlags}
+	{ingredients}
+	onexisting={(ingredient) => {
+		modalOpen = false;
+		choose(ingredient);
+	}}
+	onsaved={created}
+	onclose={() => (modalOpen = false)}
+/>
+
+<!-- Amount and MHD (SPEC.md section 9.7), the Sheet primitive (V2). -->
+<Sheet
+	bind:this={sheet}
+	bind:open={formOpen}
+	title={editing ? 'Vorrat bearbeiten' : 'Zutat hinzufügen'}
+	dismissable={false}
+	{dirty}
+>
+	<form id="pantry-form" onsubmit={submit} class="flex flex-col gap-4">
+		{#if picked}
+			<div class="flex min-h-14 items-center gap-3 rounded-xl bg-surface-2 py-1 pr-1 pl-4">
+				<span class="min-w-0 flex-1 type-title-s text-text">{picked.name}</span>
+				{#if !editing}
+					<Button variant="text" class="shrink-0" onclick={() => (pickerOpen = true)}>Ändern</Button>
+				{/if}
+			</div>
 		{/if}
-
-		<label class="block">
-			<span class="mb-1 block text-sm font-medium">Menge in g (optional)</span>
-			<input
-				type="number"
-				min="1"
-				step="1"
-				inputmode="numeric"
-				bind:value={formQuantity}
-				class="min-h-[44px] w-full rounded-xl border border-zinc-300 bg-white px-3 py-2.5 dark:border-zinc-700 dark:bg-zinc-900"
-			/>
-		</label>
-
-		<label class="block">
-			<span class="mb-1 block text-sm font-medium">MHD (optional)</span>
-			<input
-				type="date"
-				bind:value={formExpiry}
-				class="min-h-[44px] w-full rounded-xl border border-zinc-300 bg-white px-3 py-2.5 dark:border-zinc-700 dark:bg-zinc-900"
-			/>
-		</label>
-
+		<NumberField label="Menge (optional)" unit="g" inputmode="numeric" min={1} bind:value={formQuantity} />
+		<Field label="MHD (optional)" type="date" bind:value={formExpiry} />
 		{#if formError}
-			<p class="type-body-m text-danger" role="alert">{formError}</p>
+			<p class="flex items-start gap-2 type-body-m text-danger" role="alert">
+				<Icon name="error" size={20} class="shrink-0" />{formError}
+			</p>
 		{/if}
 	</form>
 	{#snippet actions()}
-		<Button variant="text" onclick={() => (formOpen = false)}>Abbrechen</Button>
+		<Button variant="text" onclick={() => sheet?.requestClose()}>Abbrechen</Button>
 		<Button type="submit" write form="pantry-form" disabled={!picked} loading={saving}>Speichern</Button>
 	{/snippet}
 </Sheet>

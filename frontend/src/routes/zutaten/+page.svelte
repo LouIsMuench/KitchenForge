@@ -1,29 +1,35 @@
 <script lang="ts">
 	/**
-	 * SPEC.md section 9.8 ingredient management: searchable list with all values,
-	 * badges, create/edit dialog and guarded deletion. Reachable from the
-	 * settings screen.
-	 *
-	 * The barcode scanner is a phase 5 feature (SPEC.md section 12); the button
-	 * is therefore not rendered yet rather than being a dead control. Section
-	 * 9.8 would additionally hide it on browsers without BarcodeDetector.
+	 * SPEC.md section 9.8 ingredient management, rebuilt in phase 11e: app bar
+	 * with "Zurück" and the scanner (Z3, Z4), a search field, one list card with
+	 * values, badges and the freezer score as icon + text (Z2, Z5), a row tap
+	 * edits, deleting sits in the row menu with a confirm, and a refused delete
+	 * opens a dialog with links to the blocking recipes (Z1). "Neue Zutat" is
+	 * the primary action at the bottom.
 	 */
 
 	import { onMount } from 'svelte';
 	import Icon from '$lib/components/ui/Icon.svelte';
 	import BarcodeScannerModal from '$lib/components/BarcodeScannerModal.svelte';
 	import ConfirmDialog from '$lib/components/ui/ConfirmDialog.svelte';
+	import Dialog from '$lib/components/ui/Dialog.svelte';
 	import Button from '$lib/components/ui/Button.svelte';
+	import Card from '$lib/components/ui/Card.svelte';
+	import EmptyState from '$lib/components/ui/EmptyState.svelte';
+	import Menu from '$lib/components/ui/Menu.svelte';
+	import PageActions from '$lib/components/PageActions.svelte';
+	import Skeleton from '$lib/components/ui/Skeleton.svelte';
 	import IconButton from '$lib/components/ui/IconButton.svelte';
 	import TopAppBar from '$lib/components/ui/TopAppBar.svelte';
 	import IngredientModal from '$lib/components/IngredientModal.svelte';
 	import OffSearchResults from '$lib/components/OffSearchResults.svelte';
-	import { ApiError, deleteIngredient, getAiSettings, listIngredients } from '$lib/api';
+	import { ApiError, deleteIngredient, getAiSettings, listIngredients, listRecipes } from '$lib/api';
+	import { blockingRecipes, shelfLine, suitabilityLook } from '$lib/catalogView';
 	import { scanBlocker } from '$lib/barcode';
 	import { productDraft } from '$lib/foodSearch';
 	import { isNativeApp } from '$lib/server';
-	import { pushToast } from '$lib/stores/ui';
-	import type { BarcodeProduct, Ingredient, IngredientWrite, LabelField } from '$lib/types';
+	import { online, pushToast } from '$lib/stores/ui';
+	import type { BarcodeProduct, Ingredient, IngredientWrite, LabelField, RecipeSummary } from '$lib/types';
 
 	let ingredients = $state<Ingredient[]>([]);
 	let loading = $state(true);
@@ -38,6 +44,9 @@
 	let draftFlags = $state<LabelField[]>([]);
 	let pendingDelete = $state<Ingredient | null>(null);
 	let deleting = $state(false);
+	/** Z1: a refused delete, with the recipes that block it as links. */
+	let blocked = $state<{ message: string; recipes: RecipeSummary[] } | null>(null);
+	let loadError = $state<string | null>(null);
 
 	// CHANGES.md C2: the button is always visible; this names what is missing
 	// (no Chrome, no HTTPS or no camera) and drives the disabled state. The
@@ -65,7 +74,8 @@
 			failed = false;
 		} catch (caught) {
 			failed = true;
-			pushToast(caught instanceof ApiError ? caught.message : 'Laden fehlgeschlagen.', 'error');
+			// In place with "Erneut versuchen" (criterion 3), not as a toast.
+			loadError = caught instanceof ApiError ? caught.message : 'Bitte die Verbindung prüfen.';
 		} finally {
 			loading = false;
 		}
@@ -128,31 +138,28 @@
 	}
 
 	async function confirmDelete() {
-		if (!pendingDelete) return;
+		const target = pendingDelete;
+		if (!target) return;
 		deleting = true;
 		try {
-			await deleteIngredient(pendingDelete.id);
-			ingredients = ingredients.filter((item) => item.id !== pendingDelete?.id);
-			pushToast(`Zutat „${pendingDelete.name}“ gelöscht.`, 'success');
+			await deleteIngredient(target.id);
+			ingredients = ingredients.filter((item) => item.id !== target.id);
+			// Final: a deleted ingredient cannot come back with its id, so no undo.
+			pushToast(`Zutat „${target.name}“ gelöscht.`, 'success');
 			pendingDelete = null;
 		} catch (caught) {
-			// A 409 lists the blocking recipes (SPEC.md section 9.8).
-			pushToast(
-				caught instanceof ApiError
-					? caught.message
-					: 'Die Zutat konnte nicht gelöscht werden.',
-				'error'
-			);
+			pendingDelete = null;
+			if (caught instanceof ApiError && caught.status === 409) {
+				// Z1: SPEC.md 9.8 "Fehlermeldung mit Rezeptliste", as a dialog with links.
+				const recipes = await listRecipes().catch(() => [] as RecipeSummary[]);
+				blocked = { message: caught.message, recipes: blockingRecipes(caught.message, recipes) };
+			} else {
+				pushToast(caught instanceof ApiError ? caught.message : 'Die Zutat konnte nicht gelöscht werden.', 'error');
+			}
 		} finally {
 			deleting = false;
 		}
 	}
-
-	const SUITABILITY_LABEL: Record<string, string> = {
-		green: '🟢',
-		yellow: '🟡',
-		red: '🔴'
-	};
 
 	function fmt(value: number): string {
 		return value.toLocaleString('de-DE', { maximumFractionDigits: 1 });
@@ -166,56 +173,50 @@
 <!-- Z4 (11b): a sub page of the settings, with an app bar and "Zurück". -->
 <TopAppBar title="Zutaten" back="/einstellungen">
 	{#snippet actions()}
-		<!-- CHANGES.md C2: the scanner button is always rendered. Where scanning
-		     is impossible it is disabled and its label names the reason
-		     (missing Chrome, missing HTTPS/Tailscale or no camera). -->
+		<!-- CHANGES.md C2 / SPEC 9.8: always rendered; where scanning is impossible
+		     it is disabled and the reason stands right under the search (Z3).
+		     TODO(ANNahme): a caption under the search, since a title tooltip never shows on touch. -->
 		<IconButton
 			icon="barcode_scanner"
-			label={scannerSupported ? 'Barcode scannen' : (scanHint ?? 'Scannen nicht möglich')}
+			label="Barcode scannen"
 			disabled={!scannerSupported}
+			aria-describedby={scannerSupported ? undefined : 'scan-hint'}
 			onclick={() => (scannerOpen = true)}
 		/>
-		<Button icon="add" class="px-4" onclick={() => openCreate()}>Neue Zutat</Button>
 	{/snippet}
 </TopAppBar>
 
-{#if scanHint}
-	<!-- CHANGES.md C2: the hint stays visible instead of hiding the button. -->
-	<div class="mb-4 flex items-start gap-2 rounded-xl bg-sky-500/10 px-3 py-2.5 text-sm text-sky-800 dark:text-sky-300">
-		<p>{scanHint}</p>
-	</div>
-{/if}
-
-<div class="relative mb-4">
-	<Icon name="search"
-		size={18}
-		class="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-zinc-400" />
+<div class="relative mb-2 flex items-center">
+	<Icon name="search" class="pointer-events-none absolute left-4 text-text-2" />
 	<input
 		type="search"
 		bind:value={query}
 		placeholder="Zutaten durchsuchen"
 		aria-label="Zutaten durchsuchen"
-		class="min-h-[44px] w-full rounded-xl border border-zinc-300 bg-white py-2.5 pr-3 pl-10 text-base dark:border-zinc-700 dark:bg-zinc-900"
+		enterkeyhint="search"
+		autocomplete="off"
+		class="min-h-12 w-full min-w-0 rounded-full border border-outline bg-surface pr-4 pl-12 type-body-l text-text placeholder:text-text-3"
 	/>
 </div>
+{#if scanHint}
+	<p id="scan-hint" class="mb-2 flex items-start gap-1.5 px-1 type-caption text-text-2">
+		<Icon name="barcode_scanner" size={16} class="shrink-0" />{scanHint}
+	</p>
+{/if}
 
 {#if loading}
-	<ul class="space-y-2">
-		{#each { length: 8 } as _, index (index)}
-			<li class="h-20 animate-pulse rounded-xl bg-zinc-200 dark:bg-zinc-800"></li>
+	<div class="mt-4 flex flex-col gap-2" aria-busy="true">
+		<Skeleton class="h-4 w-1/3" />
+		{#each { length: 6 } as _, index (index)}
+			<Skeleton class="h-16 w-full" />
 		{/each}
-	</ul>
-{:else if failed}
-	<div class="rounded-xl border border-dashed border-zinc-300 px-6 py-12 text-center dark:border-zinc-700">
-		<p class="mb-4 font-medium">Zutaten konnten nicht geladen werden.</p>
-		<button
-			type="button"
-			class="rounded-lg bg-amber-600 px-4 py-2.5 font-medium text-white"
-			onclick={load}
-		>
-			Erneut versuchen
-		</button>
 	</div>
+{:else if failed}
+	<EmptyState icon="error" title="Zutaten nicht verfügbar" text={loadError ?? undefined}>
+		{#snippet action()}
+			<Button variant="tonal" icon="refresh" onclick={load}>Erneut versuchen</Button>
+		{/snippet}
+	</EmptyState>
 {:else}
 	<!-- More than 5 local hits would push the online block off screen, so it
 	     moves above the list then (phase 10). TODO(ANNahme): chosen over
@@ -225,93 +226,89 @@
 			<OffSearchResults {query} {ingredients} onpick={openFromProduct} onexisting={openEdit} />
 		</div>
 	{/if}
-	<p class="mb-2 text-xs text-text-3">
-		{visible.length} von {ingredients.length} Zutaten
-	</p>
-	<ul class="space-y-2">
-		{#each visible as ingredient (ingredient.id)}
-			<li class="rounded-xl border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-900">
-				<div class="flex items-start justify-between gap-3">
-					<div class="min-w-0 flex-1">
-						<p class="font-medium">{ingredient.name}</p>
-						<p class="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
-							{fmt(ingredient.kcal_per_100g)} kcal · P {fmt(ingredient.protein_per_100g)} ·
-							K {fmt(ingredient.carbs_per_100g)} · F {fmt(ingredient.fat_per_100g)} (je 100 g)
-						</p>
-						<p class="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
-							{#if ingredient.piece_weight_g}
-								Stück {fmt(ingredient.piece_weight_g)} g ·
-							{/if}
-							{#if ingredient.shelf_life_fridge_days !== null}
-								Kühlschrank {ingredient.shelf_life_fridge_days} T ·
-							{/if}
-							{#if ingredient.shelf_life_freezer_months !== null}
-								TK {ingredient.shelf_life_freezer_months} Mon ·
-							{/if}
-							{#if ingredient.freezer_suitability}
-								Gefrieren {SUITABILITY_LABEL[ingredient.freezer_suitability]}
-							{/if}
-						</p>
-						<ul class="mt-1.5 flex flex-wrap gap-1">
-							{#if ingredient.is_staple}
-								<li class="rounded-full bg-zinc-100 px-2 py-0.5 text-[11px] font-medium text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
-									Grundzutat
-								</li>
-							{/if}
-							{#if ingredient.is_carb_base}
-								<li class="rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
-									Kohlenhydrat-Basis
-								</li>
-							{/if}
-							{#if ingredient.source === 'seed'}
-								<li class="rounded-full bg-sky-500/15 px-2 py-0.5 text-[11px] font-medium text-sky-700 dark:text-sky-300">
-									Seed
-								</li>
-							{/if}
-						</ul>
-					</div>
-					<div class="flex shrink-0 gap-1">
+
+	{#if visible.length > 0}
+		<p class="mt-2 mb-2 px-1 type-caption text-text-2">
+			<span class="font-num">{visible.length}</span> von <span class="font-num">{ingredients.length}</span> Zutaten
+		</p>
+		<Card class="px-2 py-1">
+			<ul class="divide-y divide-border">
+				{#each visible as ingredient (ingredient.id)}
+					{@const suit = ingredient.freezer_suitability ? suitabilityLook(ingredient.freezer_suitability) : null}
+					{@const shelf = shelfLine(ingredient)}
+					<li class="flex items-center gap-1">
 						<button
 							type="button"
-							class="flex size-11 items-center justify-center rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800"
-							aria-label="{ingredient.name} bearbeiten"
+							class="flex min-h-14 min-w-0 flex-1 flex-col gap-0.5 rounded-xl px-2 py-2.5 text-left active:bg-surface-2"
 							onclick={() => openEdit(ingredient)}
 						>
-							<Icon name="edit" size={16} />
+							<span class="type-title-s text-text">{ingredient.name}</span>
+							<span class="type-body-m text-text-2">
+								<span class="font-num whitespace-nowrap">{Math.round(ingredient.kcal_per_100g)} kcal</span> ·
+								<span class="whitespace-nowrap">P <span class="font-num">{fmt(ingredient.protein_per_100g)}</span></span> ·
+								<span class="whitespace-nowrap">K <span class="font-num">{fmt(ingredient.carbs_per_100g)}</span></span> ·
+								<span class="whitespace-nowrap">F <span class="font-num">{fmt(ingredient.fat_per_100g)}</span></span>
+								<span class="type-caption">je 100 g</span>
+							</span>
+							{#if shelf}<span class="type-caption text-text-2">{shelf}</span>{/if}
+							{#if suit || ingredient.is_staple || ingredient.is_carb_base}
+								<span class="mt-1 flex flex-wrap gap-1">
+									{#if ingredient.is_staple}
+										<span class="rounded-lg bg-surface-2 px-2 py-0.5 type-caption text-text-2">Grundzutat</span>
+									{/if}
+									{#if ingredient.is_carb_base}
+										<span class="rounded-lg bg-surface-2 px-2 py-0.5 type-caption text-text-2">Kohlenhydrat-Basis</span>
+									{/if}
+									{#if suit}
+										<!-- Z5: the freezer score as icon + words. -->
+										<span class="inline-flex items-center gap-1 rounded-lg border border-border px-2 py-0.5 type-caption {suit.tone}">
+											<Icon name={suit.icon} size={16} filled />{suit.label}
+										</span>
+									{/if}
+								</span>
+							{/if}
 						</button>
-						<button
-							type="button"
-							class="flex size-11 items-center justify-center rounded-lg text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40"
-							aria-label="{ingredient.name} löschen"
-							onclick={() => (pendingDelete = ingredient)}
-						>
-							<Icon name="delete" size={16} />
-						</button>
-					</div>
-				</div>
-			</li>
-		{/each}
-	</ul>
-
-	{#if visible.length === 0}
-		<div class="flex flex-col items-center gap-3 rounded-xl border border-dashed border-zinc-300 px-6 py-12 text-center dark:border-zinc-700">
-			<Icon name="skillet" class="text-zinc-400" size={32} />
-			<p class="font-medium">Keine Treffer</p>
-			<button
-				type="button"
-				class="rounded-lg bg-amber-600 px-4 py-2.5 font-medium text-white"
-				onclick={() => openCreate(query.trim())}
-			>
-				<span class="block max-w-[16rem] truncate">
-					{query.trim() ? `„${query.trim()}“ anlegen` : 'Neue Zutat anlegen'}
-				</span>
-			</button>
-		</div>
+						<Menu
+							label="Aktionen für {ingredient.name}"
+							items={[
+								{ label: 'Bearbeiten', icon: 'edit', onclick: () => openEdit(ingredient) },
+								{
+									label: 'Löschen',
+									icon: 'delete',
+									danger: true,
+									// A menu item cannot be disabled; offline it explains instead (as in mealprep).
+									onclick: () =>
+										$online ? (pendingDelete = ingredient) : pushToast('Offline – Löschen geht wieder mit Verbindung.', 'info')
+								}
+							]}
+						/>
+					</li>
+				{/each}
+			</ul>
+		</Card>
+	{:else}
+		<EmptyState
+			icon={ingredients.length === 0 ? 'grocery' : 'search'}
+			title={ingredients.length === 0 ? 'Noch keine Zutaten' : 'Keine Treffer'}
+			text={ingredients.length === 0
+				? 'Lege die erste Zutat an oder suche sie online.'
+				: `Keine Zutat im Katalog passt zu „${query.trim()}“. Leg sie an oder such online.`}
+		/>
 	{/if}
 
 	{#if visible.length <= 5 || query.trim().length < 2}
-		<OffSearchResults {query} {ingredients} onpick={openFromProduct} onexisting={openEdit} />
+		<div class="mt-2">
+			<OffSearchResults {query} {ingredients} onpick={openFromProduct} onexisting={openEdit} />
+		</div>
 	{/if}
+
+	<PageActions>
+		<Button icon="add" full write onclick={() => openCreate(visible.length === 0 ? query.trim() : '')}>
+			<span class="min-w-0 truncate">
+				{visible.length === 0 && query.trim() ? `„${query.trim()}“ anlegen` : 'Neue Zutat'}
+			</span>
+		</Button>
+	</PageActions>
 {/if}
 
 <IngredientModal
@@ -343,9 +340,45 @@
 <ConfirmDialog
 	open={pendingDelete !== null}
 	title="Zutat löschen?"
-	message="Zutaten, die in Rezepten verwendet werden, können nicht gelöscht werden – der Fehler nennt die betroffenen Rezepte."
+	message={pendingDelete ? `„${pendingDelete.name}“ wird endgültig gelöscht.` : ''}
 	confirmLabel="Löschen"
 	busy={deleting}
 	onconfirm={confirmDelete}
 	oncancel={() => (pendingDelete = null)}
 />
+
+<!-- Z1: the delete protection as a dialog with links to the recipes.
+     TODO(ANNahme): the links open the editor, where the ingredient is removed. -->
+<Dialog
+	open={blocked !== null}
+	title={blocked && blocked.recipes.length > 0
+		? `Wird in ${blocked.recipes.length} ${blocked.recipes.length === 1 ? 'Rezept' : 'Rezepten'} verwendet`
+		: 'Kann nicht gelöscht werden'}
+	onclose={() => (blocked = null)}
+>
+	{#if blocked}
+		{#if blocked.recipes.length > 0}
+			<p class="type-body-l text-text-2">Entferne die Zutat zuerst aus diesen Rezepten:</p>
+			<ul class="mt-2 -mx-2">
+				{#each blocked.recipes as recipe (recipe.id)}
+					<li>
+						<a
+							href="/rezepte/{recipe.id}/bearbeiten"
+							class="flex min-h-12 items-center gap-3 rounded-xl px-2 type-body-l text-primary active:bg-surface-2"
+							onclick={() => (blocked = null)}
+						>
+							<Icon name="menu_book" class="shrink-0" />
+							<span class="min-w-0 flex-1">{recipe.title}</span>
+							<Icon name="chevron_right" class="shrink-0 text-text-3" />
+						</a>
+					</li>
+				{/each}
+			</ul>
+		{:else}
+			<p class="type-body-l text-text-2">{blocked.message}</p>
+		{/if}
+	{/if}
+	{#snippet actions()}
+		<Button variant="text" onclick={() => (blocked = null)}>Schließen</Button>
+	{/snippet}
+</Dialog>

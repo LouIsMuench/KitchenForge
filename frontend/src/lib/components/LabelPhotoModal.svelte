@@ -6,6 +6,7 @@
 	 * ingredient form. Photos live only in this component's memory.
 	 */
 	import { onDestroy } from 'svelte';
+	import Button from '$lib/components/ui/Button.svelte';
 	import Icon from '$lib/components/ui/Icon.svelte';
 	import Sheet from '$lib/components/ui/Sheet.svelte';
 	import { ApiError, readLabel } from '$lib/api';
@@ -108,27 +109,27 @@
 		onclose();
 	}
 
-	const buttonClass =
-		'flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-zinc-300 px-4 py-2.5 text-sm font-medium hover:bg-zinc-100 disabled:opacity-50 dark:border-zinc-700 dark:hover:bg-zinc-800';
+	const pickClass =
+		'inline-flex min-h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-full border border-outline px-4 type-label-l text-primary active:bg-surface-2';
 </script>
 
 {#snippet photoField(title: string, photo: Photo, which: 'table' | 'front')}
-	<div class="flex min-h-14 items-center gap-3">
+	<div class="flex items-center gap-3">
 		{#if photo}
-			<img src={photo.url} alt={title} class="size-20 shrink-0 rounded-lg object-cover" />
+			<img src={photo.url} alt={title} class="size-20 shrink-0 rounded-xl object-cover" />
 		{:else}
-			<span class="grid size-20 shrink-0 place-items-center rounded-lg bg-zinc-100 text-zinc-400 dark:bg-zinc-800" aria-hidden="true">
-				<Icon name="photo_camera" size={24} />
+			<span class="grid size-20 shrink-0 place-items-center rounded-xl bg-surface-2 text-text-2" aria-hidden="true">
+				<Icon name="photo_camera" size={28} />
 			</span>
 		{/if}
-		<div class="min-w-0 flex-1 space-y-2">
-			<p class="text-sm font-medium">{title}</p>
+		<div class="flex min-w-0 flex-1 flex-col gap-2">
+			<p class="type-label-l text-text">{title}</p>
 			{#if native}
-				<button type="button" class={buttonClass} disabled={reading} onclick={() => shoot(which)}>
+				<Button variant="outlined" full disabled={reading} onclick={() => shoot(which)}>
 					{photo ? 'Neu aufnehmen' : 'Foto aufnehmen'}
-				</button>
+				</Button>
 			{:else}
-				<label class="{buttonClass} cursor-pointer {reading ? 'pointer-events-none opacity-50' : ''}">
+				<label class="{pickClass} {reading ? 'pointer-events-none opacity-40' : ''}">
 					{photo ? 'Neu aufnehmen' : 'Foto aufnehmen'}
 					<input
 						id="label-photo-{which}"
@@ -144,53 +145,38 @@
 	</div>
 {/snippet}
 
-<!-- 11b (G4): the Sheet primitive, opened above the ingredient sheet. -->
+<!-- 11b (G4): the Sheet primitive, opened above the ingredient sheet; 11e: tokens. -->
 <Sheet {open} title="Etikett fotografieren" dismissable={false} {onclose}>
 	{#if open}
-	<div class="space-y-3">
-		{@render photoField('Nährwerttabelle', table, 'table')}
-		{@render photoField('Vorderseite mit Name (optional)', front, 'front')}
+		<div class="flex flex-col gap-4">
+			{@render photoField('Nährwerttabelle', table, 'table')}
+			{@render photoField('Vorderseite mit Name (optional)', front, 'front')}
 
-		{#if noTable}
-			<div class="rounded-lg bg-zinc-100 px-3 py-3 text-sm dark:bg-zinc-800" role="alert">
-				<p>Im Foto wurde keine Nährwerttabelle gefunden.</p>
-				<div class="mt-2 grid grid-cols-2 gap-2">
-					<button type="button" class="{buttonClass} bg-white dark:bg-zinc-900" onclick={() => shoot('table')}>
-						Neu aufnehmen
-					</button>
-					<button type="button" class="{buttonClass} bg-white dark:bg-zinc-900" onclick={byHand}>
-						Von Hand ausfüllen
-					</button>
+			{#if noTable || error}
+				<div class="flex flex-col gap-3 rounded-xl bg-surface-2 px-3 py-3" role="alert">
+					<p class="flex items-start gap-2 type-body-m {noTable ? 'text-text' : 'text-danger'}">
+						<Icon name={noTable ? 'info' : 'error'} size={20} class="shrink-0" />
+						{noTable ? 'Im Foto wurde keine Nährwerttabelle gefunden.' : error}
+					</p>
+					<div class="grid grid-cols-2 gap-2">
+						<Button variant="tonal" onclick={() => (noTable ? shoot('table') : read())}>
+							{noTable ? 'Neu aufnehmen' : 'Noch einmal'}
+						</Button>
+						<Button variant="tonal" onclick={byHand}>Von Hand</Button>
+					</div>
 				</div>
-			</div>
-		{:else if error}
-			<div class="rounded-lg bg-red-50 px-3 py-3 text-sm text-red-700 dark:bg-red-950/50 dark:text-red-300" role="alert">
-				<p>{error}</p>
-				<div class="mt-2 grid grid-cols-2 gap-2">
-					<button type="button" class="{buttonClass} bg-white text-zinc-900 dark:bg-zinc-900 dark:text-zinc-100" onclick={read}>
-						Noch einmal
-					</button>
-					<button type="button" class="{buttonClass} bg-white text-zinc-900 dark:bg-zinc-900 dark:text-zinc-100" onclick={byHand}>
-						Von Hand ausfüllen
-					</button>
-				</div>
-			</div>
-		{/if}
+			{/if}
 
-		<p class="text-xs text-zinc-500 dark:text-zinc-400">
-			Die Fotos gehen einmal an {provider} und werden nicht gespeichert.
-		</p>
-		{#if !table}
-			<p class="text-sm text-zinc-500 dark:text-zinc-400">Fotografiere zuerst die Nährwerttabelle.</p>
-		{/if}
-		<button
-			type="button"
-			class="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-amber-600 px-4 py-2.5 font-medium text-white disabled:opacity-50"
-			disabled={!table || reading}
-			onclick={read}
-		>
-			{reading ? 'Lese Etikett …' : 'Werte auslesen'}
-		</button>
-	</div>
+			{#if !table}
+				<p class="type-body-m text-text-2">Fotografiere zuerst die Nährwerttabelle.</p>
+			{/if}
+			<p class="type-caption text-text-2">
+				Die Fotos gehen einmal an {provider} und werden nicht gespeichert.
+			</p>
+		</div>
 	{/if}
+	{#snippet actions()}
+		<Button variant="text" onclick={onclose}>Abbrechen</Button>
+		<Button icon="auto_awesome" disabled={!table} loading={reading} onclick={read}>Werte auslesen</Button>
+	{/snippet}
 </Sheet>

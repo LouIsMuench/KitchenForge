@@ -5,10 +5,14 @@
 	 * Only reachable when `KITCHENFORGE_PASSCODE` is set on the server. The root
 	 * layout routes here when the API answers 401; the page posts the passcode and
 	 * the backend sets the HttpOnly 30 day cookie. With no passcode configured the
-	 * layout never shows this page at all.
+	 * layout never shows this page at all. Phase 11e (L1): the same primitives
+	 * as everywhere else, the error in place under the field.
 	 */
 
 	import { onMount } from 'svelte';
+	import Button from '$lib/components/ui/Button.svelte';
+	import Card from '$lib/components/ui/Card.svelte';
+	import Field from '$lib/components/ui/Field.svelte';
 	import Icon from '$lib/components/ui/Icon.svelte';
 	import { ApiError, fetchAuthStatus, login } from '$lib/api';
 
@@ -51,39 +55,16 @@
 </svelte:head>
 
 <div class="mx-auto flex min-h-[70dvh] max-w-sm flex-col justify-center">
-	<div class="rounded-2xl border border-zinc-200 bg-white p-6 dark:border-zinc-800 dark:bg-zinc-900">
-		<div class="mb-4 flex items-center gap-2">
-			<Icon name="key" size={20} />
-			<h1 class="text-xl font-semibold tracking-tight">Anmelden</h1>
-		</div>
-		<p class="mb-4 text-sm text-zinc-500 dark:text-zinc-400">
-			Diese Instanz ist mit einem Passcode geschützt.
-		</p>
+	<Card class="p-6">
+		<span class="mb-4 grid size-14 place-items-center rounded-full bg-primary-soft text-on-primary-soft">
+			<Icon name="key" size={28} />
+		</span>
+		<h1 class="type-title-l text-text">Anmelden</h1>
+		<p class="mt-1 mb-6 type-body-m text-text-2">Diese KitchenForge-Instanz ist mit einem Passcode geschützt.</p>
 
-		<form onsubmit={submit} class="space-y-3">
-			<label class="block">
-				<span class="mb-1 block text-sm font-medium">Passcode</span>
-				<input
-					type="password"
-					bind:value={passcode}
-					autocomplete="current-password"
-					class="min-h-[44px] w-full rounded-xl border border-zinc-300 bg-white px-3 py-2.5 text-base dark:border-zinc-700 dark:bg-zinc-900"
-				/>
-			</label>
-
-			{#if error}
-				<p class="rounded-lg bg-red-50 px-3 py-2 text-sm font-medium text-red-700 dark:bg-red-950/50 dark:text-red-300">
-					{error}
-				</p>
-			{/if}
-
-			<button
-				type="submit"
-				disabled={!passcode || busy}
-				class="flex min-h-[44px] w-full items-center justify-center rounded-lg bg-amber-600 px-4 py-2.5 font-medium text-white disabled:opacity-60"
-			>
-				{busy ? 'Prüft …' : 'Anmelden'}
-			</button>
+		<form onsubmit={submit} class="flex flex-col gap-4">
+			<Field label="Passcode" type="password" autocomplete="current-password" bind:value={passcode} {error} />
+			<Button type="submit" full disabled={!passcode} loading={busy}>Anmelden</Button>
 		</form>
-	</div>
+	</Card>
 </div>

@@ -1,6 +1,6 @@
 # Phase 11 – UX/UI-Review & Design-Revamp / UX/UI review & design revamp
 
-Status: geplant am 08.12.2026; am selben Tag mit den empfohlenen Entscheidungen 1–9 freigegeben („starte mit Phase 11a“); 11a–11d umgesetzt. / Planned 2026-12-08, approved the same day with the recommended decisions 1–9; 11a–11d implemented.
+Status: geplant am 08.12.2026; am selben Tag mit den empfohlenen Entscheidungen 1–9 freigegeben („starte mit Phase 11a“); 11a–11e umgesetzt. / Planned 2026-12-08, approved the same day with the recommended decisions 1–9; 11a–11e implemented.
 Verbindlich ist der Eintrag in SPEC.md §12; diese Datei ist der Arbeitsplan.
 SPEC.md §12 is binding; this file is the working plan.
 Quelle: UX/UI-Review vom 08.12.2026 über `a3f6d7b`: Code aller 10 Routen und
@@ -788,6 +788,81 @@ Rückgängig, hell und dunkel; „Bildschirm anlassen“ im APK-Ablauf
 DoD: Zieltabelle vollständig erreicht; jede Route der Matrix in jedem Zustand
 gesehen.
 
+**Ergebnis 11e (09.12.2026):**
+- **Vorrat:** Tabs-Primitive; Liste als eine Karte (Zutat, Menge, MHD mit
+  Status-Icon + Text), Tap bearbeitet, Entfernen mit „Rückgängig“.
+  „Zutat hinzufügen“ in der Aktionsleiste, im leeren Vorrat als einziger CTA
+  (V5). Hinzufügen über `IngredientPickerScreen` (Vollbild wie im Editor);
+  „Neue Zutat“ bzw. ein Online-Treffer legt die Zutat im selben Ablauf an und
+  übernimmt sie (V1), danach Sheet mit Menge und MHD (V2). Eine Zutat, die
+  schon im Vorrat ist, öffnet ihren Eintrag (der POST würde still
+  überschreiben). „Was kann ich kochen?“ mit Rezeptbild und Badge als Icon +
+  Text (V3, V4). Der alte `IngredientPicker` und `mhd.expiryClass` sind weg.
+- **Zutaten:** App-Bar mit Zurück und Scanner (Z4); gesperrter Scanner mit
+  Hinweis direkt unter der Suche, per `aria-describedby` (Z3); eine
+  Listenkarte mit Werten, Badges ohne „Seed“ (Z2) und Gefrier-Eignung als
+  Icon + Text (Z5); Löschen im ⋮-Menü mit Bestätigung; ein 409 öffnet „Wird
+  in n Rezepten verwendet“ mit Links in den Editor (Z1, `blockingRecipes`,
+  `TODO(ANNahme)`: Zuordnung über den Titel, Backend unverändert). „Neue
+  Zutat“ in der Aktionsleiste, Ladefehler am Ort.
+- **Zutat-Formular:** Abschnitte Basis, Nährwerte pro 100 g, Stück,
+  Haltbarkeit, Eigenschaften (Schalter) mit `NumberField`/`Field`/`Select`;
+  Nährwerte starten leer und sperren das Speichern, solange eins fehlt (F1);
+  „Bitte prüfen“ als Icon + Text (F2). Etikett-Foto und Scanner auf Tokens
+  und `Button`.
+- **Änderungsschutz in Sheets:** `Dialog`/`Sheet` haben `dirty`; ✕, Esc,
+  Hintergrund, APK-Zurück und „Abbrechen“ fragen dann „Änderungen
+  verwerfen?“ (Zutat, Vorrat, Tara-Profil). Nebenbei: `Dialog` schließt jetzt
+  synchron statt erst mit dem `close`-Event, das im Browser-Pane spät kam
+  (ein schnelles Wiederöffnen scheiterte; vermutlich auch die offene Frage
+  aus 11d „Back nach Dialog aus Menü“).
+- **Einstellungen** als gruppierte Liste (S1): Verbindung (APK), Darstellung
+  (Auswahlliste), Küche (Tara-Profile mit Sheet, Zutaten), KI (Anbieter als
+  Select, Felder als `Field`, Änderungsschutz), Daten (Export, Import), Info
+  (Status-Badge). Kein „Kochsession“ mehr.
+- **Login und Fehlerseite** (L1): Card mit `Field`/`Button`, Fehler am Feld;
+  Fehlerseite als Empty-State mit „Zur Rezeptübersicht“ und bei anderen
+  Fehlern „Erneut versuchen“.
+- **SPEC:** §9.0 (keine Emojis, Änderungsschutz in Sheets), §9.7, §9.8, §9.9.
+- **Gate:** `pytest` (255 bestanden, 2 übersprungen), `npm run check`,
+  `npm test` (115), `npm run build`, `npm run build:native`: grün. `npm run
+  apk` nicht gelaufen: Docker Desktop war aus (`KeepAwakePlugin` aus 11d
+  weiter nicht kompiliert).
+- **Matrix:** 23 Zustände (Vorrat: Liste, Kochen-Tab, leer, leer/Kochen,
+  Inspiration, Ladefehler, Picker, Bearbeiten, Neue Zutat aus dem Picker;
+  Zutaten: Liste, Suche, keine Treffer, Ladefehler, Bearbeiten,
+  Pflichtfeld-Fehler, 409-Dialog, Verwerfen-Rückfrage; Einstellungen, Tara
+  bearbeiten, Tara neu; Login, Login-Fehler; 404) × 360/375/412 ×
+  hell/dunkel × 100/130 % = 276 Läufe: 0 Befunde, Kontrast eingeschlossen.
+  Nach den letzten Korrekturen 7 Zustände erneut über alle 12 Kombinationen
+  sowie 11 Overlay-Zustände (mit Editor-Picker und Mealprep-Menü) in 3
+  Kombinationen: 0 Befunde.
+- **APK-Stub (`window.Capacitor`):** 34 Prüfungen grün: Zurück schließt
+  Scanner (ML-Kit-Aufruf), Zutat-Sheet, Etikett-Sheet darüber (nur das
+  oberste), Menü, Bestätigung, 409-Dialog, Picker, Mengen-Sheet,
+  Tara-Sheet; bei Eingaben fragt Zurück erst, ein zweites Zurück schließt nur
+  die Rückfrage (Eingabe bleibt); Unterseite → Elternseite, Hauptseite →
+  `exitApp`; KI-Block „auf diesem Handy“ sichtbar.
+- **Zusatzprüfungen:** Scanner (APK: leer, „nicht gefunden“, „Gefunden“)
+  und APK-Einstellungen mit/ohne Server hell 100 % / dunkel 130 %: 0
+  Befunde. V1 komplett: Picker → „neu anlegen“ → Speichern → Mengen-Sheet →
+  Zeile → Entfernen → „Rückgängig“ (Server hat den Eintrag wieder).
+  Regressionen am gemeinsamen `Dialog` (APK-Stub): Rezept löschen
+  (Abbrechen, sofort wieder öffnen, Zurück, Fokus zurück aufs ⋮), Editor
+  dirty → Zurück fragt → „Verwerfen“ verlässt ihn, Kochen abbrechen
+  (Zurück, Bestätigen), Mealprep löschen: alles grün. Echte Esc-Taste:
+  unverändertes Sheet schließt (Fokus zurück auf „Neue Zutat“), geändertes
+  fragt, zweites Esc schließt nur die Rückfrage. Nicht im Matrix-Lauf: das
+  Etikett-Sheet im Fehler-/„keine Tabelle“-Zustand (nur geöffnet/geschlossen).
+- **Screenshots** bei 360 px hell und dunkel angesehen, dazu eine
+  Abschneide-Sonde (Ellipse/Zeilenlimit, umbrechende Fußleisten), die der
+  ui-check nicht kennt. Korrigiert: „System“ (Design jetzt als Auswahlliste),
+  „OpenRouter“ (Anbieter als Select), „Kochgeschirr | Vorratsdose“ (Select),
+  Fußleiste des Zutat-Sheets bei 100 % („Anlegen“, Fokus aufs erste leere
+  Feld). Bewusst gelassen: bei 130 % stapeln sich die zwei Fußleisten-Knöpfe
+  der Sheets, sehr lange Rezeptnamen und „„…“ online suchen“ enden mit „…“.
+- **Offen:** Handy (APK zuerst); `npm run apk`.
+
 **11f – Verifikation & Doku**
 
 1. Volle Matrix mit dem erweiterten Skript, dazu 320 px einmal.
@@ -981,6 +1056,10 @@ written in the sub-phase that implements them.
 - **11e Pantry, ingredients, settings, login, error:** inline ingredient
   creation, coverage badges, delete dialog with recipe links, sectioned
   ingredient form, grouped settings.
+  *Done 2026-12-09* (details in the German "Ergebnis 11e"): gate green
+  (`npm run apk` not run, Docker was off); 276-run matrix over 23 states
+  with 0 findings; 34 stubbed-APK back checks pass; sheets with input ask
+  before discarding; `Dialog` now finishes closing synchronously.
 - **11f Verification & docs:** full matrix plus 320 px, final table with
   evidence per criterion, `build:native` flow, AGENTS.md and SPEC §2/§9,
   phone checklist.

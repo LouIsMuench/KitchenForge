@@ -46,6 +46,7 @@
 		saveSessionBatches,
 		updateBatch
 	} from '$lib/api';
+	import { suitabilityLook } from '$lib/catalogView';
 	import {
 		expiryLevel,
 		expiryStatus,
@@ -384,13 +385,6 @@
 	const groups = $derived(groupInventory(inventory));
 	const fmt0 = (v: number) => Math.round(v).toLocaleString('de-DE');
 
-	const suitability = {
-		green: { icon: 'check_circle', tone: 'text-success', label: 'einfrierbar' },
-		yellow: { icon: 'warning', tone: 'text-warning', label: 'bedingt einfrierbar' },
-		red: { icon: 'block', tone: 'text-danger', label: 'nicht einfrieren' }
-	} as const;
-	const noSuitability = { icon: 'info', tone: 'text-text-2', label: 'keine Angabe' } as const;
-
 	/** "einfrierbar · Kühlschrank 2 Tage · TK 9 Monate" (M4: words, no emoji). */
 	function shelfText(
 		label: string,
@@ -615,7 +609,7 @@
 							{#if overview.ingredients.length > 0}
 								<ul class="flex flex-col">
 									{#each overview.ingredients as ingredient (ingredient.id)}
-										{@const score = ingredient.freezer_suitability ? suitability[ingredient.freezer_suitability] : noSuitability}
+										{@const score = suitabilityLook(ingredient.freezer_suitability)}
 										<li class="flex items-start gap-2 py-1">
 											<Icon name={score.icon} size={18} filled class="mt-0.5 shrink-0 {score.tone}" />
 											<span class="min-w-0 flex-1">

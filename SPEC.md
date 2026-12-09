@@ -498,8 +498,8 @@ Pfad (Abschnitt 6.1, Backend bleibt Autorität für Makros).
   11b–11e von den alten Tailwind-Farben auf die Tokens um.
 - Touch-Targets >= 44 px. Content max. `max-w-2xl`, zentriert.
 - Icons: Material Symbols Rounded über `Icon.svelte` (Namen typisiert in
-  `src/lib/icons.ts`). Keine Emojis in UI-Komponenten außer 🟢🟡🔴/❄️ wo
-  spezifiziert (entfallen in 11b–11e, Entscheidung 6 im Plan).
+  `src/lib/icons.ts`). Keine Emojis in der UI (Entscheidung 6 im Plan, seit
+  11e vollständig): Status immer als Icon + Text.
 - Navigation (Phase 11b): Bottom-Nav mit 5 Slots
   `Rezepte` | `Vorrat` | `+` (FAB, Neues Rezept, Primärfarbe) | `Mealprep` | `Mehr`.
   „Mehr“ (`more_horiz`) führt zu den Einstellungen; Seitentitel und Sidebar
@@ -523,7 +523,9 @@ Pfad (Abschnitt 6.1, Backend bleibt Autorität für Makros).
   Seite zurück, auf einer Hauptseite verlässt sie die App
   (`BackButtonPlugin`, eigenes Plugin ohne neue Dependency).
 - Ungespeicherte Änderungen im Editor: Verlassen (Link, Nav, Zurück, Tab
-  schließen) fragt nach, nur wenn sich etwas geändert hat.
+  schließen) fragt nach, nur wenn sich etwas geändert hat. Ebenso Formulare in
+  Sheets (Zutat, Vorrat, Tara-Profil; Phase 11e): Schließen per ✕, Esc,
+  Zurück oder „Abbrechen“ fragt „Änderungen verwerfen?“.
 - Loading: Skeletons; leere Listen: Empty-State mit CTA.
 - Offline: neutrales Banner (`cloud_off`) „Offline – nur Lesen. Speichern geht
   wieder mit Verbindung.“ mit „Erneut prüfen“, wenn die API nicht erreichbar
@@ -710,25 +712,35 @@ Tab "Inventar":
 
 ### 9.7 Vorrat `/vorrat` (Tabs: "Vorrat" | "Was kann ich kochen?")
 
-Tab "Vorrat":
-- Liste: Zutat, Menge (optional), MHD (optional, Farbcode wie Inventar),
-  Edit/Löschen. "+ Hinzufügen" (Autocomplete). Hinweisbox: "Grundzutaten
-  (Salz, Öl, ...) gelten immer als vorhanden."
+Tab "Vorrat" (Phase 11e):
+- Liste: Zutat, Menge (optional), MHD (optional, Status-Icon + Text und Farbe
+  wie Inventar). Tap auf die Zeile bearbeitet, „Entfernen“ mit „Rückgängig“.
+  Hinweis: "Grundzutaten (Salz, Öl, ...) gelten immer als vorhanden."
+- „Zutat hinzufügen“ (Aktionsleiste; im leeren Vorrat der eine CTA des
+  Empty-States) öffnet die Zutatenwahl im Vollbild wie im Editor; eine fehlende
+  Zutat wird dort angelegt („Neue Zutat“ bzw. Online-Treffer) und direkt
+  übernommen. Danach ein Sheet mit Menge (g) und MHD. Ist die Zutat schon im
+  Vorrat, öffnet sich ihr Eintrag zum Bearbeiten.
 
 Tab "Was kann ich kochen?":
-- Rezeptliste mit Coverage-Badge: 🟢 "Sofort kochbar", 🟡 "Es fehlen: {Chips
-  der fehlenden Zutaten}", ⚪ "Inspiration (x %)". < 60 % ausgeblendet.
-- Badge "verbraucht {Zutat}" bei MHD-Priorisierung. Tap → Rezept-Detail.
+- Rezeptliste mit Rezeptbild und Coverage-Badge als Icon + Text:
+  `check_circle` „Sofort kochbar“, `shopping_basket` „Es fehlen n“ mit den
+  fehlenden Zutaten darunter, `lightbulb` „Inspiration x %“. < 60 % ausgeblendet.
+- Hinweis "verbraucht {Zutat}" bei MHD-Priorisierung. Tap → Rezept-Detail.
 
 ### 9.8 Zutatenverwaltung `/zutaten`
 
-- Erreichbar über Einstellungen-Link. Suchbare Liste: Name, kcal/100g, P/C/F,
-  Badges (Staple, Basis), Stückgewicht, Haltbarkeiten, Gefrier-Score.
-- "+ Neue Zutat" / Edit: Formular mit allen Ingredient-Feldern.
-- "📷 Barcode scannen": immer sichtbar. Ohne `BarcodeDetector` **oder** ohne
+- Erreichbar über Einstellungen-Link, App-Bar mit „Zurück“. Suchbare Liste:
+  Name, kcal/100g, P/C/F, Badges (Grundzutat, Kohlenhydrat-Basis),
+  Stückgewicht, Haltbarkeiten, Gefrier-Eignung als Icon + Text (wie 9.6).
+  Tap auf die Zeile bearbeitet; Löschen im ⋮-Menü mit Bestätigung.
+- „Neue Zutat“ (Aktionsleiste) / Edit: Sheet mit allen Ingredient-Feldern in
+  Abschnitten (Basis, Nährwerte pro 100 g, Stück, Haltbarkeit, Eigenschaften);
+  ein geleertes Nährwertfeld bleibt leer und sperrt das Speichern (keine stille 0).
+- „Barcode scannen“ (`barcode_scanner` in der App-Bar): immer sichtbar. Ohne `BarcodeDetector` **oder** ohne
   Secure Context (`window.isSecureContext`, also ohne HTTPS/Tailscale-URL)
-  **oder** ohne Kamera ist der Button deaktiviert und erklärt im Tooltip bzw.
-  Hinweistext, was fehlt ("Scanner benötigt HTTPS (Tailscale-URL) und Chrome");
+  **oder** ohne Kamera ist der Button deaktiviert und erklärt im Hinweistext
+  direkt unter der Suche (per `aria-describedby` am Button), was fehlt ("Scanner benötigt HTTPS (Tailscale-URL) und Chrome");
   zusätzlich steht der Hinweis im Zutaten-Formular. Erkannte Formate:
   `['ean_13', 'ean_8', 'upc_a', 'upc_e']`. Fullscreen-Modal mit Kamerabild +
   Zielrahmen; bei Erkennung:
@@ -746,12 +758,17 @@ Tab "Was kann ich kochen?":
   KI): Modal mit "Nährwerttabelle" und "Vorderseite mit Name (optional)",
   "Werte auslesen" füllt das Formular vor, Hinweis "Aus deinem Foto gelesen.
   Vergleiche mit dem Etikett, bevor du speicherst."
-- Löschschutz: bei Verwendung in Rezepten Fehlermeldung mit Rezeptliste.
+- Löschschutz: bei Verwendung in Rezepten ein Dialog „Wird in n Rezepten
+  verwendet“ mit Links zu diesen Rezepten (Editor).
 
 ### 9.9 Einstellungen `/einstellungen`
 
-- Dark Mode: System | Hell | Dunkel.
-- Tara-Profile: Liste + CRUD (Name, Leergewicht g, Typ Kochgeschirr/Vorratsdose).
+Gruppierte Liste (Phase 11e): Verbindung (nur APK) · Darstellung · Küche
+(Tara-Profile, Zutaten) · KI · Daten · Info.
+
+- Dark Mode: System | Hell | Dunkel (Auswahlliste).
+- Tara-Profile: Liste + CRUD (Name, Leergewicht g, Typ Kochgeschirr/Vorratsdose)
+  im Sheet; Löschen im Sheet mit Bestätigung.
 - Link zur Zutatenverwaltung.
 - Backup: Button "Export (JSON)" (Download), "Import" (Upload + Confirm-Dialog
   "Ersetzt alle Daten").

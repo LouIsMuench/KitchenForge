@@ -40,6 +40,20 @@ export interface IngredientWrite {
 	barcode?: string | null;
 }
 
+/**
+ * The ingredient form's state (phase 11e, F1): like IngredientWrite, but a
+ * nutrient may be empty while typing; saving refuses an empty one.
+ */
+export type IngredientDraft = Omit<
+	IngredientWrite,
+	'kcal_per_100g' | 'protein_per_100g' | 'carbs_per_100g' | 'fat_per_100g'
+> & {
+	kcal_per_100g: number | null;
+	protein_per_100g: number | null;
+	carbs_per_100g: number | null;
+	fat_per_100g: number | null;
+};
+
 export interface Tag {
 	id: number;
 	name: string;
