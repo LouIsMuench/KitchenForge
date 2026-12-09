@@ -6,7 +6,7 @@ inventory, and pantry matching. Single household, single tenant.
 
 ## Project
 
-- **Status: Phase 11a (design-system foundation) implemented; 11b (shell) is next**
+- **Status: Phase 11b (shell & global patterns) implemented; 11c (recipes) is next**
   (plan: `docs/PHASE_11_UX_UI_REVAMP.md`, sub-phases 11a–11f, stop after each).
   Phase 10 (review fixes) implemented; phone check (PWA + APK) open (phase 9 UI checkup done in the browser, phone check open), plus the APK read-only
   offline cache and the OFF food search + label photo (see Architecture). Phase 1 (recipe core: data
@@ -90,7 +90,7 @@ Layout fixed by SPEC §3. What exists today:
   serves `index.html` for unknown non-API paths so deep links survive a hard
   reload and the PWA install.
 - **Phase 1 added (frontend):** `lib/{types,api,macros,time}.ts`, `lib/stores/ui.ts`,
-  components (`ToastHost`, `MacroChips`, `MacroBar`, `RecipeImage`,
+  components (`ToastHost` (replaced by `SnackbarHost` in 11b), `MacroChips`, `MacroBar`, `RecipeImage`,
   `RecipeCard`, `ConfirmDialog`, `TagInput`, `IngredientPicker`, `IngredientForm`,
   `IngredientModal`, `RecipeEditor`), routes `/` (overview), `/rezepte/neu`,
   `/rezepte/[id]`, `/rezepte/[id]/bearbeiten`, `/zutaten`, `/einstellungen`,
@@ -101,7 +101,7 @@ Layout fixed by SPEC §3. What exists today:
   AudioContext unlocked on the first gesture), `lib/stores/timer.ts` (single
   250 ms tick derived from the wall clock, localStorage persistence with shape
   validation and 24 h staleness pruning, alarm repeated every 4 s until
-  acknowledged), components `TimerDock.svelte` (z-50, mounted in `+layout.svelte`)
+  acknowledged), components `TimerDock.svelte` (replaced by `TimerBar.svelte` in 11b)
   and `TimerChips.svelte` (wired into the `/rezepte/[id]` steps), and
   `frontend/tests/timer.test.ts` run by `npm test` (Node's built-in runner).
   No backend work in phase 2 — timers are purely client-side (SPEC §6.3).
@@ -298,9 +298,26 @@ Layout fixed by SPEC §3. What exists today:
   initialised with `''`. Never call `.trim()`/`.replace()` on it; go through
   `parseGrams()` (accepts both) or `String(x ?? '')`. This crashed cook-mode
   completion once. `svelte-check` does not catch it.
-- **Sticky action bars** use the `bottom-above-nav` utility (`app.css`) plus a
-  solid `bg-zinc-50/95 dark:bg-zinc-950/95` strip and `md:bottom-0`; hand-picked
-  `bottom-16`/`bottom-20` offsets left gaps over the bottom nav.
+- **Shell (phase 11b):** everything pinned to the bottom lives in the
+  layout's `BottomStack` (timer bar → page action bar → nav); `main` pads by
+  its measured `--bottom-stack`. A page's action bar is `<PageActions>` (a
+  snippet the layout renders, `stores/shell.ts actionBar`), never its own
+  `fixed`/`sticky` strip; a submit button there needs `form="<form id>"`.
+  Sub pages use `TopAppBar` (`back` = fallback URL; "Zurück" goes through the
+  history when the app got there, else `replaceTo` the fallback); the phone
+  nav shows on the four main pages only (`lib/back.ts`, tested). Feedback
+  goes through `pushToast(msg, kind, { actionLabel, onaction })` → one
+  snackbar at a time; offer "Rückgängig" only where an endpoint reverses it.
+  Overlays are only `ui/Dialog`/`Sheet`/`ConfirmDialog`/`Menu`: they register
+  in the shell's overlay stack, which the APK back button
+  (`BackButtonPlugin.java` → window event `kitchenforge:back` →
+  `handleNativeBack`) closes top first. Forms that can lose input use
+  `<UnsavedGuard dirty={…} />` (a confirmed discard replaces the history
+  entry). Write buttons take `<Button write>` (disabled offline, described by
+  the banner). Leaving a page after save/delete uses `replaceTo(url)` so
+  "Zurück" does not return to the editor. A `.dark` below `<html>` works
+  (`body .dark` re-resolves the `--color-*` aliases in `app.css`); keep that
+  rule in sync when a token is added.
 - **Long words wrap globally** (`overflow-wrap: anywhere` on `body`, phase 9).
   That also lets flex items squeeze *numbers*: give big figures
   `whitespace-nowrap` (see `MacroBar`). Inputs next to buttons in a flex row
@@ -319,6 +336,13 @@ Layout fixed by SPEC §3. What exists today:
   loading the iframe (toggling `.dark` afterwards measures mid-transition
   colours), wait until `document.styleSheets` is non-empty, and unregister
   the service worker after a rebuild or you test the old bundle.
+  Phase 11b added `covered` (content left under the BottomStack at the end
+  of the page) and the matrix driver `scripts/ui-check-harness.js` (copy it
+  into `build/` next to `ui-check.js`; it expects the check source in
+  `window.CHECK`). Run the matrix with the Browser pane *shown*: a hidden
+  pane throttles timers, so the harness waits via `MessageChannel` and sets
+  `--bottom-stack` itself (no frames → the ResizeObserver never fires →
+  false `covered`).
 - **Design system (phase 11a):** tokens live in `app.css` as `--kf-*` (light in
   `:root`, dark in `.dark`) behind Tailwind colours `bg`, `surface`,
   `surface-2`, `border`, `outline`, `text`, `text-2`, `text-3`, `primary`,

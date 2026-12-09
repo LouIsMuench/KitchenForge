@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import type { IconName } from '$lib/icons';
-	import { canGoBack, goBack } from '$lib/stores/shell';
+	import { goBack } from '$lib/stores/shell';
 	import IconButton from './IconButton.svelte';
 
 	// Phase 11a primitive, wired in 11b (D1, Z4): sticky bar below the status
@@ -21,11 +21,12 @@
 
 	function onBack(event: MouseEvent) {
 		if (typeof back === 'function') return back();
-		// A link to the fallback, so a deep link or a new tab still works.
-		if (canGoBack()) {
-			event.preventDefault();
-			goBack(back);
-		}
+		// Still a link, so Ctrl/middle click opens the fallback in a new tab.
+		if (event.ctrlKey || event.metaKey || event.shiftKey || event.button !== 0) return;
+		event.preventDefault();
+		// After a deep link this replaces the entry, so "Zurück" on the parent
+		// does not return here (goBack → replaceTo).
+		goBack(back);
 	}
 </script>
 

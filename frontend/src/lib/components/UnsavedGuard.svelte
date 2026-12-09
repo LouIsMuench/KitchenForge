@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { beforeNavigate, goto } from '$app/navigation';
+	import { beforeNavigate } from '$app/navigation';
+	import { replaceTo } from '$lib/stores/shell';
 	import ConfirmDialog from '$lib/components/ui/ConfirmDialog.svelte';
 
 	// Phase 11b (G12): while `dirty`, leaving the page asks first: links, the
@@ -18,7 +19,12 @@
 		if (nav.type === 'leave' || !nav.to) return;
 		const target = nav.to.url;
 		const delta = nav.delta;
-		proceed = nav.type === 'popstate' ? () => history.go(delta ?? -1) : () => void goto(target);
+		// A discarded form leaves no history entry behind: otherwise "Zurück"
+		// on the next page would land in the editor again.
+		proceed =
+			nav.type === 'popstate'
+				? () => history.go(delta ?? -1)
+				: () => void replaceTo(`${target.pathname}${target.search}${target.hash}`).finally(() => (bypass = false));
 		open = true;
 	});
 
