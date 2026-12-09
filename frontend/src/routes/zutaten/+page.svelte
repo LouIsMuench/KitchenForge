@@ -304,7 +304,7 @@
 
 	<PageActions>
 		<Button icon="add" full write onclick={() => openCreate(visible.length === 0 ? query.trim() : '')}>
-			<span class="min-w-0 truncate">
+			<span data-clamp class="min-w-0 truncate">
 				{visible.length === 0 && query.trim() ? `„${query.trim()}“ anlegen` : 'Neue Zutat'}
 			</span>
 		</Button>

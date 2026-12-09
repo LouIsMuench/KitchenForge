@@ -23,6 +23,9 @@
 //   covered       scrolled to the end, page content still lies under the
 //                 BottomStack (timer bar, action bar, nav): main's padding
 //                 does not follow --bottom-stack (G3)
+// Phase 11f adds:
+//   truncated     ellipsis or line-clamp text that does not fit; intentional
+//                 clamps (long recipe titles, „…“ query rows) carry `data-clamp`
 (() => {
 	const vw = document.documentElement.clientWidth;
 	const findings = [];
@@ -207,6 +210,13 @@
 		const off = [...el.classList].some((c) => /^(focus(-visible)?:)?outline-(none|hidden)$/.test(c));
 		const ring = [...el.classList].some((c) => /^focus(-visible)?:(ring|outline)-/.test(c) && !/outline-(none|hidden)$/.test(c));
 		if (off && !ring && visible(el)) add('focus', el, 'focus ring switched off by class');
+	}
+
+	for (const el of document.body.querySelectorAll('*')) {
+		if (el.closest('[data-clamp]') || !visible(el) || srOnly(el)) continue;
+		const s = getComputedStyle(el);
+		if (s.textOverflow === 'ellipsis' && el.scrollWidth > el.clientWidth + 1) add('truncated', el, `${el.scrollWidth} > ${el.clientWidth}`);
+		else if (s.webkitLineClamp !== 'none' && el.scrollHeight > el.clientHeight + 1) add('truncated', el, `clamp ${s.webkitLineClamp}: ${el.scrollHeight} > ${el.clientHeight}`);
 	}
 
 	for (const el of document.body.querySelectorAll('.icon')) {

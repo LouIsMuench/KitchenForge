@@ -309,7 +309,7 @@
 								<RecipeImage title={entry.title} imageUrl={entry.image_url} aspect="fill" />
 							</div>
 							<div class="flex min-w-0 flex-1 flex-col gap-1">
-								<h2 class="line-clamp-2 type-title-s text-text">{entry.title}</h2>
+								<h2 data-clamp class="line-clamp-2 type-title-s text-text">{entry.title}</h2>
 								<p class="flex items-center gap-1 type-label-m {look.tone}">
 									<Icon name={look.icon} size={16} filled class="shrink-0" />{look.label}
 								</p>

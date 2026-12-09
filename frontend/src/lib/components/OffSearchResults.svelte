@@ -165,7 +165,7 @@
 			<button type="button" class={buttonClass} onclick={search} disabled={!$online}>
 				{#if $online}
 					<Icon name="search" size={16} />
-					<span class="min-w-0 truncate">„{term}“ online suchen</span>
+					<span data-clamp class="min-w-0 truncate">„{term}“ online suchen</span>
 				{:else}
 					Offline – nur dein Katalog
 				{/if}

@@ -24,7 +24,8 @@
 						name={option.icon}
 						size={18}
 					/>{/if}
-				<span class="truncate">{option.label}</span>
+				<!-- Wraps rather than truncates (360 px at 130 %); put &shy; into long words. -->
+				<span class="text-center [overflow-wrap:normal]">{option.label}</span>
 			</label>
 		{/each}
 	</div>

@@ -41,7 +41,7 @@
 		<IconButton icon={backIcon} label={backLabel} onclick={onBack} />
 	{/if}
 	<div class="flex min-w-0 flex-1 flex-col {back ? '' : 'pl-2'}">
-		<h1 class="truncate type-title-m text-text">{title}</h1>
+		<h1 data-clamp class="truncate type-title-m text-text">{title}</h1>
 		{#if subtitle}
 			<p class="flex min-w-0 items-center gap-1.5 type-caption text-text-2">
 				{#if live}<span class="size-2 shrink-0 rounded-full bg-danger" aria-hidden="true"></span>{/if}

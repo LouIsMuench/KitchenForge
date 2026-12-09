@@ -343,8 +343,21 @@ Layout fixed by SPEC §3. What exists today:
   window stays awake everywhere. `Menu` items take `checked` (→
   `menuitemcheckbox`). Mealprep groups and orders the inventory with
   `mhd.groupInventory` / `sortInventory` (tested) and colours expiry with
-  `expiryStatus` (tokens; the old `expiryClass` is still used by `/vorrat`
-  until 11e). `TopAppBar` has `live` for the static red dot.
+  `expiryStatus` (tokens). `TopAppBar` has `live` for the static red dot.
+- **Pantry, ingredients, settings (phase 11e):** `/vorrat` adds through
+  `IngredientPickerScreen` (the old `IngredientPicker` and `mhd.expiryClass`
+  are gone) → optional `IngredientModal` → a small amount/MHD sheet; a stocked
+  ingredient opens its entry instead (the POST upserts). Status looks live in
+  `lib/catalogView.ts` (tested): `suitabilityLook` (also used by mealprep),
+  `coverageLook`, and `blockingRecipes`, which turns the 409 text of an
+  ingredient delete into recipe links (matched by „title“, backend unchanged).
+  `IngredientForm` edits an `IngredientDraft` (nutrients `number | null`; save
+  refuses an empty one, never a silent 0). `Dialog`/`Sheet` take `dirty`:
+  ✕, Esc, backdrop and the APK back button then ask "Änderungen verwerfen?"
+  (a nested native `<dialog>`); a form's "Abbrechen" calls the Sheet's
+  `requestClose()` (`bind:this`). `IconButton` has `write` like `Button`.
+  In an `$effect` that resets a form, take the pristine snapshot with
+  `untrack`, or the effect re-runs on every keystroke.
 - **Tailwind class overrides on primitives:** a `px-4` passed through
   `class` loses to the primitive's own `px-6` (same property, Tailwind's
   order). Use the important suffix (`px-4!`).

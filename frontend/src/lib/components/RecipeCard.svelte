@@ -26,7 +26,7 @@
 		<RecipeImage title={recipe.title} imageUrl={recipe.image_url} aspect="fill" class="sm:aspect-video" />
 	</div>
 	<div class="flex min-w-0 flex-1 flex-col gap-1 sm:p-4">
-		<h2 class="line-clamp-2 type-title-s text-text">{recipe.title}</h2>
+		<h2 data-clamp class="line-clamp-2 type-title-s text-text">{recipe.title}</h2>
 		<p class="flex items-baseline gap-1 whitespace-nowrap">
 			<span class="font-num type-label-l text-text">{kcal}</span>
 			<span class="type-caption text-text-2">kcal/Portion</span>

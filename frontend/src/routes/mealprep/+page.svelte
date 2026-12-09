@@ -448,7 +448,7 @@
 										{@const status = expiryStatus(expiryLevel(expiry))}
 										<li class="flex items-center gap-1 py-2 pl-2">
 											<div class="min-w-0 flex-1">
-												<p class="line-clamp-2 type-body-l text-text">{batch.recipe_title}</p>
+												<p data-clamp class="line-clamp-2 type-body-l text-text">{batch.recipe_title}</p>
 												<p class="flex items-center gap-1 type-body-m text-text-2">
 													<Icon name={batch.storage === 'freezer' ? 'ac_unit' : 'kitchen'} size={16} class="shrink-0" />
 													<span class="min-w-0">
@@ -674,8 +674,8 @@
 												label="Lagerung Dose {index + 1}"
 												bind:value={() => line.storage, (v) => updateLine(line.key, { storage: v })}
 												options={[
-													{ value: 'fridge', label: 'Kühlschrank', icon: 'kitchen' },
-													{ value: 'freezer', label: 'Tiefkühler', icon: 'ac_unit' }
+													{ value: 'fridge', label: 'Kühl­schrank', icon: 'kitchen' },
+													{ value: 'freezer', label: 'Tief­kühler', icon: 'ac_unit' }
 												]}
 											/>
 										</Card>

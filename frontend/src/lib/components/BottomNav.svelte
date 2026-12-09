@@ -8,8 +8,9 @@
 	// the centre. `variant="bar"` is the phone bar (inside the BottomStack, main
 	// pages only); `variant="sidebar"` the rail from md up, on every route. The
 	// active entry follows the route prefix (G2, lib/back.ts) and shows a
-	// filled icon. The phone label for settings is "Mehr" (G13, decision 9).
-	type NavItem = { href: Section; label: string; short?: string; icon: IconName };
+	// filled icon. The phone label for settings is "Mehr" (G13, decision 9);
+	// `tight` replaces the label only where its column is too narrow (360 px at 130 %).
+	type NavItem = { href: Section; label: string; short?: string; tight?: string; icon: IconName };
 
 	let { variant }: { variant: 'bar' | 'sidebar' } = $props();
 
@@ -18,7 +19,7 @@
 		{ href: '/vorrat', label: 'Vorrat', icon: 'grocery' }
 	];
 	const trailing: NavItem[] = [
-		{ href: '/mealprep', label: 'Mealprep', icon: 'takeout_dining' },
+		{ href: '/mealprep', label: 'Mealprep', tight: 'Prep', icon: 'takeout_dining' },
 		{ href: '/einstellungen', label: 'Einstellungen', short: 'Mehr', icon: 'more_horiz' }
 	];
 
@@ -31,14 +32,20 @@
 		href={item.href}
 		aria-current={current ? 'page' : undefined}
 		title={item.short ? item.label : undefined}
-		class="group flex min-h-16 flex-col items-center justify-center gap-1 type-caption font-semibold text-text-2 aria-[current=page]:text-text"
+		class="group @container flex min-h-16 flex-col items-center justify-center gap-1 type-caption font-semibold text-text-2 aria-[current=page]:text-text"
 	>
 		<span
 			class="grid h-8 w-14 max-w-full place-items-center rounded-full transition duration-200 ease-standard group-active:scale-95 group-aria-[current=page]:bg-primary-soft group-aria-[current=page]:text-on-primary-soft"
 		>
 			<Icon name={item.icon} size={24} filled={current} />
 		</span>
-		<span>{item.short ?? item.label}</span>
+		{#if item.tight}
+			<!-- "Mealprep" needs ~4.6em of caption text = 3.45rem; rem follows the text size. -->
+			<span class="@max-[3.5rem]:hidden">{item.label}</span>
+			<span class="hidden @max-[3.5rem]:inline">{item.tight}</span>
+		{:else}
+			<span>{item.short ?? item.label}</span>
+		{/if}
 	</a>
 {/snippet}
 
