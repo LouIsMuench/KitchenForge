@@ -75,8 +75,13 @@
 	// the app starts or returns to the front, when a request gets through
 	// again, and every 30 s while some are waiting (`online` only flips back on
 	// a request that reaches the Pi).
+	// The callers overlap (a sync flips `online`, which asks for one again):
+	// only the first one reports.
+	let reporting = false;
 	async function sync() {
-		const result = await syncOutbox();
+		if (reporting) return;
+		reporting = true;
+		const result = await syncOutbox().finally(() => (reporting = false));
 		if (!result) return;
 		// A page opened on an entity created offline moves to its real ID.
 		const path = resolveTempPath(page.url.pathname);

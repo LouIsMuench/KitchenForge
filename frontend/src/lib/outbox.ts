@@ -8,8 +8,9 @@
  * `idMap` translates every later path and body. Until then reads show the
  * cached server data with the pending ops laid over it (`overlay`).
  *
- * Conflict rule: last write wins in the order the writes reach the Pi; no
- * versions. Kept free of browser globals so Node tests can load it.
+ * TODO(ANNahme): conflict rule is last write wins in the order the writes
+ * reach the Pi, no versions: offline edits overwrite what changed on the Pi
+ * meanwhile. Kept free of browser globals so Node tests can load it.
  */
 
 import type { KeyValueStore } from './offlineCache.ts';
@@ -146,6 +147,7 @@ export async function drain(
 			persist();
 			return { synced, failed, done: false };
 		}
+		// TODO(ANNahme): a DELETE answered 404 is done: it was deleted elsewhere.
 		if (answer.status < 300 || (op.method === 'DELETE' && answer.status === 404)) {
 			state.ops = state.ops.filter((item) => item !== op);
 			const realId = (answer.body as { id?: unknown } | null)?.id;
@@ -222,8 +224,9 @@ export function overlay(path: string, base: unknown, ops: Op[]): unknown {
 	return body;
 }
 
-// shortcut: only the text search is applied to new rows; tag filters and the
-// sort order show them at the end until the sync. Upgrade if that confuses.
+// TODO(ANNahme) / shortcut: only the text search is applied to new rows; tag
+// filters and the sort order show them at the end until the sync. Upgrade if
+// that confuses.
 function matchesSearch(row: Row, q: string | null): boolean {
 	if (!q) return true;
 	return (row.name ?? row.title ?? '').toLowerCase().includes(q.toLowerCase());

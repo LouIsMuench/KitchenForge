@@ -138,6 +138,15 @@ test('reads show pending ops over the server copy', () => {
 	assert.deepEqual(overlay('/api/tags', [{ id: 1 }], [created]), [{ id: 1 }]);
 });
 
+test('consumed and taken back offline, a batch shows its whole row again', () => {
+	const row = { id: 3, consumed: false, recipe_title: 'Bowl', expires_at: '2026-12-12' };
+	const ops = [
+		op({ method: 'PATCH', path: '/api/batches/3', result: { ...row, consumed: true } }),
+		op({ method: 'PATCH', path: '/api/batches/3', result: { ...row, consumed: false } })
+	];
+	assert.deepEqual(overlay('/api/batches', [row], ops), [row]);
+});
+
 test('list overlay honours the text search and hides consumed batches', () => {
 	const created = op({ method: 'POST', path: '/api/ingredients', result: { id: -1, name: 'Kokosmilch' } });
 	assert.deepEqual(overlay('/api/ingredients?q=reis', [], [created]), []);

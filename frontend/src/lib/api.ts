@@ -142,7 +142,8 @@ async function request<T>(path: string, init?: RequestInit, timeoutMs = TIMEOUT_
 
 /** The APK's view of a cacheable read, from the cache only (no network). */
 function cachedRead<T>(path: string): T | undefined {
-	const shown = overlay(path, readCache(localStorage, apiUrl(path)), outboxState.ops);
+	const resolved = resolvePath(path, outboxState.idMap);
+	const shown = overlay(resolved, readCache(localStorage, apiUrl(resolved)), outboxState.ops);
 	return shown === NOT_FOUND ? undefined : (shown as T | undefined);
 }
 
@@ -524,6 +525,9 @@ export function getBatchOverview(params: {
 	return request<BatchOverview>(`/api/batches/overview?${search.toString()}`);
 }
 
+// TODO(ANNahme): "Einräumen" (the two saves below) stays online-only in the
+// APK; stage B covers the inventory's "verbraucht"/delete only.
+
 /** Save a cook session's container split; replaces the previous one. */
 export function saveSessionBatches(
 	sessionId: number,
@@ -548,7 +552,13 @@ export function listBatches(includeConsumed = false): Promise<Batch[]> {
 
 function cachedBatch(id: number): Batch | undefined {
 	const find = (path: string) => cachedRead<Batch[]>(path)?.find((batch) => batch.id === id);
-	return find('/api/batches') ?? find('/api/batches?include_consumed=true');
+	// A batch consumed offline is hidden by the overlay: its pending op still has
+	// the whole row (the undo of "verbraucht" needs it), else the server copy.
+	const pending = outboxState.ops.findLast(
+		(op) => op.status === 'pending' && op.path === `/api/batches/${id}` && op.result
+	)?.result as Batch | undefined;
+	const server = (readCache(localStorage, apiUrl('/api/batches')) as Batch[] | undefined)?.find((batch) => batch.id === id);
+	return find('/api/batches') ?? find('/api/batches?include_consumed=true') ?? pending ?? server;
 }
 
 export function updateBatch(id: number, payload: BatchPatch): Promise<Batch> {

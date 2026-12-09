@@ -84,7 +84,8 @@ class OpIdMiddleware:
         stored = await run_in_threadpool(_lookup, op_id)
         if stored is not None:
             if stored.status_code is None:
-                # Applied, but the server stopped before it could keep the answer.
+                # TODO(ANNahme): applied, but the server stopped before it could keep
+                # the answer; the phone shows it as failed ("bitte prüfen").
                 response: Response = JSONResponse(
                     {"detail": "Diese Änderung ist schon übernommen, die Antwort ging verloren – bitte prüfen."},
                     status_code=409,
