@@ -57,11 +57,14 @@ export function trackNavigation(nav: { type: string; delta?: number }): void {
 	replacing = false;
 }
 
-/** goto() that replaces the current history entry (and keeps the depth). */
-export function replaceTo(url: string): Promise<void> {
+/**
+ * goto() that replaces the current history entry (and keeps the depth).
+ * `quiet` keeps focus and scroll: for state kept in the URL (11c filters).
+ */
+export function replaceTo(url: string, quiet = false): Promise<void> {
 	replacing = true;
 	// A cancelled navigation (UnsavedGuard) never reaches afterNavigate.
-	return goto(url, { replaceState: true }).finally(() => {
+	return goto(url, { replaceState: true, keepFocus: quiet, noScroll: quiet }).finally(() => {
 		replacing = false;
 	});
 }

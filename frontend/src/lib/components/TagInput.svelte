@@ -1,11 +1,13 @@
 <script lang="ts">
+	import Chip from '$lib/components/ui/Chip.svelte';
 	import Icon from '$lib/components/ui/Icon.svelte';
 	import { createTag, listTags } from '$lib/api';
 	import { pushToast } from '$lib/stores/ui';
 	import type { Tag } from '$lib/types';
 
 	// SPEC.md section 9.3: chip input — Enter creates a tag, autocomplete
-	// suggests existing ones, "x" removes.
+	// suggests existing ones, "x" removes. Phase 11c: input chips and tokens;
+	// the suggestions flow in the page (no floating list under the keyboard).
 	interface Props {
 		value: string[];
 		onchange: (tags: string[]) => void;
@@ -66,66 +68,45 @@
 	}
 </script>
 
-<div class="rounded-xl border border-zinc-300 bg-white p-2 dark:border-zinc-700 dark:bg-zinc-900">
-	<ul class="mb-2 flex flex-wrap gap-1.5">
-		{#each value as tag (tag)}
-			<li
-				class="inline-flex items-center gap-1 rounded-full bg-amber-500/15 py-1 pr-1 pl-2.5 text-sm font-medium text-amber-800 dark:text-amber-300"
-			>
-				{tag}
-				<button
-					type="button"
-					class="flex size-6 items-center justify-center rounded-full hover:bg-amber-500/25"
-					aria-label="{tag} entfernen"
-					onclick={() => remove(tag)}
-				>
-					<Icon name="close" size={14} />
-				</button>
-			</li>
-		{/each}
-	</ul>
+<div class="flex flex-col gap-2">
+	{#if value.length > 0}
+		<ul class="flex flex-wrap gap-2" aria-label="Gewählte Tags">
+			{#each value as tag (tag)}
+				<li><Chip kind="input" label={tag} onremove={() => remove(tag)} /></li>
+			{/each}
+		</ul>
+	{/if}
 
-	<div class="relative">
-		<div class="flex gap-2">
-			<input
-				type="text"
-				bind:value={draft}
-				onkeydown={onKeydown}
-				onfocus={() => (focused = true)}
-				onblur={() => setTimeout(() => (focused = false), 150)}
-				placeholder="Tag eingeben und Enter drücken"
-				aria-label="Tag hinzufügen"
-				class="min-h-[44px] min-w-0 flex-1 rounded-lg border border-zinc-200 bg-transparent px-3 py-2 text-base dark:border-zinc-700"
-			/>
-			<button
-				type="button"
-				class="flex min-h-[44px] shrink-0 items-center gap-1 rounded-lg border border-zinc-300 px-3 py-2 text-sm font-medium hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
-				onclick={() => add(draft)}
-			>
-				<Icon name="add" size={16} />
-				Hinzufügen
-			</button>
-		</div>
-
-		{#if focused && suggestions.length > 0}
-			<ul
-				class="absolute inset-x-0 top-full z-30 mt-1 max-h-60 overflow-auto rounded-xl border border-zinc-200 bg-white shadow-lg dark:border-zinc-700 dark:bg-zinc-900"
-			>
-				{#each suggestions as tag (tag.id)}
-					<li>
-						<button
-							type="button"
-							class="min-h-[44px] w-full px-3 py-2 text-left text-sm hover:bg-amber-50 dark:hover:bg-amber-950/40"
-							onmousedown={(event) => {
-								event.preventDefault();
-								add(tag.name);
-							}}
-						>
-							{tag.name}
-						</button>
-					</li>
-				{/each}
-			</ul>
-		{/if}
+	<div class="flex gap-2">
+		<input
+			type="text"
+			bind:value={draft}
+			onkeydown={onKeydown}
+			onfocus={() => (focused = true)}
+			onblur={() => setTimeout(() => (focused = false), 150)}
+			placeholder="Tag eingeben"
+			aria-label="Tag hinzufügen"
+			enterkeyhint="done"
+			class="min-h-12 min-w-0 flex-1 rounded-xl border border-outline bg-surface px-4 type-body-l text-text placeholder:text-text-3"
+		/>
+		<button
+			type="button"
+			class="inline-grid size-12 shrink-0 place-items-center rounded-full bg-surface-2 text-text active:scale-[0.94]"
+			aria-label="Tag hinzufügen"
+			onclick={() => add(draft)}
+		>
+			<Icon name="add" />
+		</button>
 	</div>
+
+	{#if focused && suggestions.length > 0}
+		<!-- mousedown keeps the focus in the field, so a tap does not close the list. -->
+		<ul class="flex flex-wrap gap-2" aria-label="Vorschläge">
+			{#each suggestions as tag (tag.id)}
+				<li role="presentation" onmousedown={(event) => event.preventDefault()}>
+					<Chip label={tag.name} icon="add" onclick={() => add(tag.name)} />
+				</li>
+			{/each}
+		</ul>
+	{/if}
 </div>

@@ -2,142 +2,158 @@
 	/**
 	 * SPEC.md section 9.2 recipe detail: full-bleed hero, servings stepper that
 	 * scales every amount and macro live within the 0.5-10x limit, macro panel,
-	 * ingredient list with visual checkboxes (localStorage) and numbered steps.
+	 * ingredient checklist (localStorage) and numbered steps with timer chips.
+	 *
+	 * Phase 11c: tokens only; auto chips with icons (D6); one-row servings
+	 * stepper "6 Portionen · ×1,5" (D5); kcal large with P/K/F bars; whole
+	 * ingredient rows as checkboxes (D3) with "2 Stück · 110 g" (D4); action
+	 * bar "Einräumen" | "Kochmodus starten".
 	 */
 
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
-	import Icon from '$lib/components/ui/Icon.svelte';
-	import ConfirmDialog from '$lib/components/ui/ConfirmDialog.svelte';
 	import Button from '$lib/components/ui/Button.svelte';
+	import Card from '$lib/components/ui/Card.svelte';
+	import CheckRow from '$lib/components/ui/CheckRow.svelte';
+	import ConfirmDialog from '$lib/components/ui/ConfirmDialog.svelte';
+	import EmptyState from '$lib/components/ui/EmptyState.svelte';
+	import Icon from '$lib/components/ui/Icon.svelte';
 	import IconButton from '$lib/components/ui/IconButton.svelte';
 	import Menu from '$lib/components/ui/Menu.svelte';
+	import Skeleton from '$lib/components/ui/Skeleton.svelte';
+	import Stepper from '$lib/components/ui/Stepper.svelte';
 	import PageActions from '$lib/components/PageActions.svelte';
-	import { canGoBack, goBack, replaceTo } from '$lib/stores/shell';
-	import MacroChips from '$lib/components/MacroChips.svelte';
 	import RecipeImage from '$lib/components/RecipeImage.svelte';
 	import TimerChips from '$lib/components/TimerChips.svelte';
+	import { canGoBack, goBack, replaceTo } from '$lib/stores/shell';
 	import { ApiError, deleteRecipe, getRecipe, isOffline, startCookSession } from '$lib/api';
 	import { MAX_SCALE, MIN_SCALE, scaleMacros } from '$lib/macros';
 	import { stepTimerLabel } from '$lib/stores/timer';
 	import { findDurations } from '$lib/time';
-	import { online, pushToast } from '$lib/stores/ui';
+	import { pushToast } from '$lib/stores/ui';
 	import type { RecipeDetail } from '$lib/types';
 
-const recipeId = $derived(Number(page.params.id));
+	const recipeId = $derived(Number(page.params.id));
 
-let recipe = $state<RecipeDetail | null>(null);
-let loading = $state(true);
-let error = $state<string | null>(null);
+	let recipe = $state<RecipeDetail | null>(null);
+	let loading = $state(true);
+	let error = $state<string | null>(null);
 
-/** Servings currently displayed; drives the scaling factor (SPEC.md 9.2). */
-let shownServings = $state(1);
-let confirmDelete = $state(false);
-let deleting = $state(false);
-/** True while the cook session is being created (SPEC.md section 9.2 CTA). */
-let startingCook = $state(false);
-/** Ingredient ids ticked off; visual only, persisted per recipe. */
-let checked = $state<number[]>([]);
+	/** Servings currently displayed; drives the scaling factor (SPEC.md 9.2). */
+	let shownServings = $state(1);
+	let confirmDelete = $state(false);
+	let deleting = $state(false);
+	/** True while the cook session is being created (SPEC.md section 9.2 CTA). */
+	let startingCook = $state(false);
+	/** Ingredient ids ticked off; visual only, persisted per recipe. */
+	let checked = $state<number[]>([]);
 
-const STORAGE_PREFIX = 'kitchenforge.checked.';
+	const STORAGE_PREFIX = 'kitchenforge.checked.';
 
-/** First serving change that loads the value; also restores the checkboxes. */
-onMount(async () => {
-	try {
-		const loaded = await getRecipe(recipeId);
-		recipe = loaded;
-		shownServings = loaded.servings;
-		const stored = localStorage.getItem(`${STORAGE_PREFIX}${recipeId}`);
-		if (stored) {
+	/** U4-style retry: reloads the data only, not the page. */
+	async function load() {
+		loading = true;
+		error = null;
+		try {
+			const loaded = await getRecipe(recipeId);
+			recipe = loaded;
+			shownServings = loaded.servings;
 			try {
-				checked = JSON.parse(stored) as number[];
+				const stored = JSON.parse(localStorage.getItem(`${STORAGE_PREFIX}${recipeId}`) ?? '[]');
+				checked = Array.isArray(stored) ? stored.filter((v): v is number => typeof v === 'number') : [];
 			} catch {
 				checked = [];
 			}
+		} catch (caught) {
+			// request() owns the online flag (offlineCache), so only the text is set here.
+			error = isOffline(caught)
+				? 'Offline – dieses Rezept ist nicht im Cache.'
+				: caught instanceof ApiError
+					? caught.message
+					: 'Rezept konnte nicht geladen werden.';
+		} finally {
+			loading = false;
 		}
-	} catch (caught) {
-		if (isOffline(caught)) {
-			$online = false;
-			error = 'Offline – dieses Rezept ist nicht im Cache.';
-		} else if (caught instanceof ApiError) {
-			error = caught.message;
+	}
+
+	onMount(load);
+
+	/** SPEC.md section 4: the factor stays within 0.5x-10x. */
+	const minServings = $derived(recipe ? Math.max(1, Math.ceil(recipe.servings * MIN_SCALE)) : 1);
+	const maxServings = $derived(recipe ? Math.max(1, Math.floor(recipe.servings * MAX_SCALE)) : 1);
+	const factor = $derived(recipe && recipe.servings > 0 ? shownServings / recipe.servings : 1);
+
+	const scaledMacros = $derived(
+		recipe ? scaleMacros(recipe.macros.per_serving, factor) : { kcal: 0, protein: 0, carbs: 0, fat: 0 }
+	);
+	const scaledTotal = $derived(recipe ? scaleMacros(recipe.macros.total, factor) : { kcal: 0, protein: 0, carbs: 0, fat: 0 });
+
+	/** Share of the energy per macro (4/4/9 kcal per g), for the bars. */
+	const bars = $derived.by(() => {
+		const m = scaledMacros;
+		const energy = m.protein * 4 + m.carbs * 4 + m.fat * 9;
+		const pct = (kcal: number) => (energy > 0 ? Math.round((kcal / energy) * 100) : 0);
+		return [
+			{ label: 'Protein', value: m.protein, pct: pct(m.protein * 4), color: 'bg-protein' },
+			{ label: 'Kohlenhydrate', value: m.carbs, pct: pct(m.carbs * 4), color: 'bg-carbs' },
+			{ label: 'Fett', value: m.fat, pct: pct(m.fat * 9), color: 'bg-fat' }
+		];
+	});
+
+	function setChecked(id: number, on: boolean) {
+		checked = on ? [...new Set([...checked, id])] : checked.filter((value) => value !== id);
+		localStorage.setItem(`${STORAGE_PREFIX}${recipeId}`, JSON.stringify(checked));
+	}
+
+	/** SPEC.md section 4: amounts are shown in 1 g steps; piece weight optional. */
+	function scaledAmount(amountG: number): number {
+		return Math.round(amountG * factor);
+	}
+
+	/** D4: "2 Stück · 110 g", or just "110 g" without a piece weight. */
+	function amountText(amountG: number, pieceWeight: number | null, optional: boolean): string {
+		const grams = `${scaledAmount(amountG).toLocaleString('de-DE')} g`;
+		const pieces = pieceWeight ? Math.round((scaledAmount(amountG) / pieceWeight) * 10) / 10 : null;
+		const amount = pieces ? `${pieces.toLocaleString('de-DE')} Stück · ${grams}` : grams;
+		return optional ? `${amount} · optional` : amount;
+	}
+
+	function fmt1(value: number): string {
+		return value.toLocaleString('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+	}
+
+	async function confirmRemoval() {
+		deleting = true;
+		try {
+			await deleteRecipe(recipeId);
+			pushToast('Rezept gelöscht.', 'success');
+			await replaceTo('/');
+		} catch (caught) {
+			pushToast(caught instanceof ApiError ? caught.message : 'Löschen fehlgeschlagen.', 'error');
+			confirmDelete = false;
+		} finally {
+			deleting = false;
 		}
-	} finally {
-		loading = false;
 	}
-});
 
-/** SPEC.md section 4: the factor stays within 0.5x-10x. */
-const minServings = $derived(recipe ? Math.max(1, Math.ceil(recipe.servings * MIN_SCALE)) : 1);
-const maxServings = $derived(recipe ? Math.max(1, Math.floor(recipe.servings * MAX_SCALE)) : 1);
-const factor = $derived(recipe && recipe.servings > 0 ? shownServings / recipe.servings : 1);
-
-const scaledMacros = $derived(
-	recipe ? scaleMacros(recipe.macros.per_serving, factor) : { kcal: 0, protein: 0, carbs: 0, fat: 0 }
-);
-const scaledTotal = $derived(
-	recipe ? scaleMacros(recipe.macros.total, factor) : { kcal: 0, protein: 0, carbs: 0, fat: 0 }
-);
-
-function stepServings(delta: number) {
-	shownServings = Math.min(maxServings, Math.max(minServings, shownServings + delta));
-}
-
-function toggleChecked(id: number) {
-	checked = checked.includes(id) ? checked.filter((value) => value !== id) : [...checked, id];
-	if (recipe) {
-		localStorage.setItem(`${STORAGE_PREFIX}${recipe.id}`, JSON.stringify(checked));
+	/**
+	 * SPEC.md section 9.2: start cooking with the portions currently shown.
+	 *
+	 * CHANGES.md C5: the stepper factor travels along, so "8 instead of 4 portions"
+	 * starts the cook mode with doubled amounts while the recipe stays untouched.
+	 */
+	async function startCooking() {
+		startingCook = true;
+		try {
+			const session = await startCookSession(recipeId, factor);
+			await goto(`/kochen/${session.id}`);
+		} catch (caught) {
+			pushToast(caught instanceof ApiError ? caught.message : 'Kochmodus konnte nicht gestartet werden.', 'error');
+		} finally {
+			startingCook = false;
+		}
 	}
-}
-
-/** SPEC.md section 4: amounts are shown in 1 g steps; piece weight optional. */
-function scaledAmount(amountG: number): number {
-	return Math.round(amountG * factor);
-}
-
-function pieces(amountG: number, pieceWeight: number): number {
-	return Math.round((scaledAmount(amountG) / pieceWeight) * 10) / 10;
-}
-
-function formatMacro(value: number): string {
-	return value.toLocaleString('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-}
-
-async function confirmRemoval() {
-	deleting = true;
-	try {
-		await deleteRecipe(recipeId);
-		pushToast('Rezept gelöscht.', 'success');
-		await replaceTo('/');
-	} catch (caught) {
-		pushToast(caught instanceof ApiError ? caught.message : 'Löschen fehlgeschlagen.', 'error');
-		confirmDelete = false;
-	} finally {
-		deleting = false;
-	}
-}
-
-/**
- * SPEC.md section 9.2: start cooking with the portions currently shown.
- *
- * CHANGES.md C5: the stepper factor travels along, so "8 instead of 4 portions"
- * starts the cook mode with doubled amounts while the recipe stays untouched.
- */
-async function startCooking() {
-	startingCook = true;
-	try {
-		const session = await startCookSession(recipeId, factor);
-		await goto(`/kochen/${session.id}`);
-	} catch (caught) {
-		pushToast(
-			caught instanceof ApiError ? caught.message : 'Kochmodus konnte nicht gestartet werden.',
-			'error'
-		);
-	} finally {
-		startingCook = false;
-	}
-}
 </script>
 
 <svelte:head>
@@ -145,26 +161,35 @@ async function startCooking() {
 </svelte:head>
 
 {#if loading}
-	<div class="animate-pulse space-y-4">
-		<div class="aspect-video w-full rounded-2xl bg-zinc-200 dark:bg-zinc-800"></div>
-		<div class="h-6 w-2/3 rounded bg-zinc-200 dark:bg-zinc-800"></div>
-		<div class="h-24 rounded-2xl bg-zinc-200 dark:bg-zinc-800"></div>
+	<div class="-mx-4 -mt-4 mb-4 md:mx-0 md:mt-0" aria-busy="true">
+		<Skeleton class="aspect-[16/9] w-full rounded-none md:rounded-card" />
+	</div>
+	<div class="flex flex-col gap-4">
+		<Skeleton class="h-8 w-2/3" />
+		<Skeleton class="h-16 w-full rounded-card" />
+		<Skeleton class="h-40 w-full rounded-card" />
 	</div>
 {:else if !recipe}
-	<div class="rounded-xl border border-dashed border-zinc-300 px-6 py-12 text-center dark:border-zinc-700">
-		<p class="mb-4 font-medium">{error ?? 'Rezept nicht gefunden.'}</p>
-		<a
-			href="/"
-			class="inline-flex min-h-[44px] items-center rounded-lg bg-amber-600 px-4 py-2.5 font-medium text-white"
-		>
-			Zur Übersicht
-		</a>
+	<div class="-mx-4 -mt-4 mb-2 flex min-h-16 items-center px-2">
+		<IconButton icon="arrow_back" label="Zurück" href="/" onclick={(event) => {
+			if (!canGoBack()) return;
+			event.preventDefault();
+			goBack('/');
+		}} />
 	</div>
+	<EmptyState icon="error" title="Rezept nicht verfügbar" text={error ?? 'Rezept nicht gefunden.'}>
+		{#snippet action()}
+			<div class="flex flex-wrap justify-center gap-2">
+				{#if error}<Button variant="tonal" icon="refresh" onclick={load}>Erneut versuchen</Button>{/if}
+				<Button variant="text" href="/">Zur Übersicht</Button>
+			</div>
+		{/snippet}
+	</EmptyState>
 {:else}
 	<!-- Full-bleed hero with the overlay actions (SPEC.md section 9.2). -->
-	<div class="relative -mx-4 -mt-4 mb-4 md:mx-0 md:mt-0 md:overflow-hidden md:rounded-2xl">
+	<div class="relative -mx-4 -mt-4 mb-4 md:mx-0 md:mt-0 md:overflow-hidden md:rounded-card">
 		<RecipeImage title={recipe.title} imageUrl={recipe.image_url} aspect="hero" />
-		<div class="absolute inset-x-0 top-0 flex items-start justify-between p-3">
+		<div class="absolute inset-x-0 top-0 flex items-start justify-between p-2">
 			<!-- D1: back through the history when the app got here, else "/". -->
 			<IconButton
 				icon="arrow_back"
@@ -188,162 +213,148 @@ async function startCooking() {
 		</div>
 	</div>
 
-	<h1 class="mb-2 text-2xl font-semibold tracking-tight">{recipe.title}</h1>
-
-	{#if recipe.description}
-		<p class="mb-3 text-sm text-zinc-600 dark:text-zinc-300">{recipe.description}</p>
-	{/if}
-
-	<!-- Tag badges and the automatic taxonomy badges (SPEC.md 9.2). -->
-	{#if recipe.tags.length > 0 || recipe.auto_protein_source || recipe.auto_carb_base}
-		<ul class="mb-4 flex flex-wrap gap-1.5">
-			{#if recipe.auto_protein_source}
-				<li class="rounded-full bg-sky-500/15 px-2.5 py-1 text-xs font-medium text-sky-700 dark:text-sky-300">
-					🥩 {recipe.auto_protein_source}
-				</li>
+	<div class="flex flex-col gap-4">
+		<header class="flex flex-col gap-2">
+			<h1 class="type-title-l text-text">{recipe.title}</h1>
+			{#if recipe.description}<p class="type-body-l text-text-2">{recipe.description}</p>{/if}
+			<!-- D6: auto badges as chips with an icon and a label, tags after them. -->
+			{#if recipe.tags.length > 0 || recipe.auto_protein_source || recipe.auto_carb_base}
+				<ul class="flex flex-wrap gap-2" aria-label="Merkmale und Tags">
+					{#if recipe.auto_protein_source}
+						<li class="inline-flex items-center gap-1.5 rounded-lg bg-surface-2 px-2.5 py-1.5 type-label-m text-text">
+							<Icon name="egg_alt" size={18} class="text-text-2" />Protein: {recipe.auto_protein_source}
+						</li>
+					{/if}
+					{#if recipe.auto_carb_base}
+						<li class="inline-flex items-center gap-1.5 rounded-lg bg-surface-2 px-2.5 py-1.5 type-label-m text-text">
+							<Icon name="grain" size={18} class="text-text-2" />Basis: {recipe.auto_carb_base}
+						</li>
+					{/if}
+					{#each recipe.tags as tag (tag.id)}
+						<li class="rounded-lg border border-border px-2.5 py-1.5 type-label-m text-text-2">{tag.name}</li>
+					{/each}
+				</ul>
 			{/if}
-			{#if recipe.auto_carb_base}
-				<li class="rounded-full bg-amber-500/15 px-2.5 py-1 text-xs font-medium text-amber-700 dark:text-amber-300">
-					🍚 {recipe.auto_carb_base}
-				</li>
-			{/if}
-			{#each recipe.tags as tag (tag.id)}
-				<li class="rounded-full bg-zinc-100 px-2.5 py-1 text-xs font-medium text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
-					{tag.name}
-				</li>
-			{/each}
-		</ul>
-	{/if}
+		</header>
 
-	<!-- Servings stepper: scales every amount and macro live (SPEC.md 9.2). -->
-	<div class="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-900">
-		<div class="flex items-center gap-2">
-			<button
-				type="button"
-				class="flex size-11 items-center justify-center rounded-lg border border-zinc-300 disabled:opacity-40 dark:border-zinc-700"
-				aria-label="Eine Portion weniger"
-				disabled={shownServings <= minServings}
-				onclick={() => stepServings(-1)}
-			>
-				<Icon name="remove" size={18} />
-			</button>
-			<p class="min-w-28 text-center" aria-live="polite">
-				<span class="text-xl font-semibold">{shownServings}</span>
-				<span class="text-sm text-zinc-500 dark:text-zinc-400">
-					{shownServings === 1 ? 'Portion' : 'Portionen'}
-				</span>
+		<!-- D5: one row "− 6 Portionen + / ×1,5 · Rezept für 4" (fits 360 px at 130 %). -->
+		<Card class="px-2 py-2">
+			<Stepper label="Portionen" bind:value={shownServings} min={minServings} max={maxServings} full>
+				{#snippet display()}
+					<span class="flex flex-col items-center px-1">
+						<span class="type-title-s text-text">
+							<span class="font-num">{shownServings}</span>
+							{shownServings === 1 ? 'Portion' : 'Portionen'}
+						</span>
+						<span class="type-caption text-text-2">
+							{#if factor === 1}
+								wie im Rezept
+							{:else}
+								<span class="font-num">×{factor.toLocaleString('de-DE', { maximumFractionDigits: 2 })}</span> · Rezept für
+								<span class="font-num">{recipe!.servings}</span>
+							{/if}
+						</span>
+					</span>
+				{/snippet}
+			</Stepper>
+		</Card>
+
+		<!-- Macro panel: big kcal, P/K/F bars (share of energy), totals (SPEC.md 9.2). -->
+		<Card>
+			<p class="flex flex-wrap items-baseline gap-x-2">
+				<span class="font-num type-display text-text">{scaledMacros.kcal.toLocaleString('de-DE')}</span>
+				<span class="type-body-m text-text-2">kcal pro Portion</span>
 			</p>
-			<button
-				type="button"
-				class="flex size-11 items-center justify-center rounded-lg border border-zinc-300 disabled:opacity-40 dark:border-zinc-700"
-				aria-label="Eine Portion mehr"
-				disabled={shownServings >= maxServings}
-				onclick={() => stepServings(1)}
-			>
-				<Icon name="add" size={18} />
-			</button>
-		</div>
-		<div class="ml-auto text-right text-xs text-zinc-500 dark:text-zinc-400">
-			<p class="flex items-center justify-end gap-1">
-				<Icon name="group" size={14} />
-				Rezept für {recipe.servings}
+			<dl class="mt-4 flex flex-col gap-3">
+				{#each bars as bar (bar.label)}
+					<div class="grid grid-cols-[minmax(0,7.5rem)_minmax(2rem,1fr)_auto] items-center gap-3">
+						<dt class="flex items-center gap-1.5 type-label-m text-text-2">
+							<span class="size-2 shrink-0 rounded-full {bar.color}" aria-hidden="true"></span>{bar.label}
+						</dt>
+						<dd class="h-2 overflow-hidden rounded-full bg-surface-2" aria-hidden="true">
+							<div class="h-full rounded-full {bar.color}" style:width="{bar.pct}%"></div>
+						</dd>
+						<dd class="text-right font-num type-label-m whitespace-nowrap text-text">{fmt1(bar.value)} g</dd>
+					</div>
+				{/each}
+			</dl>
+			<p class="mt-3 type-caption text-text-2">
+				gesamt: <span class="font-num">{scaledTotal.kcal.toLocaleString('de-DE')}</span> kcal · P
+				<span class="font-num">{fmt1(scaledTotal.protein)}</span> g · K <span class="font-num">{fmt1(scaledTotal.carbs)}</span> g ·
+				F <span class="font-num">{fmt1(scaledTotal.fat)}</span> g
 			</p>
-			<p>Faktor {factor.toLocaleString('de-DE', { maximumFractionDigits: 2 })}×</p>
-		</div>
+		</Card>
+
+		<!-- Ingredient checklist (D3): the whole row ticks off, ticked = struck through. -->
+		<section aria-labelledby="ingredients-title">
+			<h2 id="ingredients-title" class="mb-2 type-title-s text-text">Zutaten</h2>
+			<Card class="px-2 py-1">
+				<ul class="divide-y divide-border">
+					{#each recipe.ingredients as line (line.id)}
+						<li>
+							<CheckRow
+								bind:checked={() => checked.includes(line.id), (on) => setChecked(line.id, on)}
+								label={line.ingredient.name}
+								supporting={amountText(line.amount_g, line.ingredient.piece_weight_g, line.is_optional)}
+							>
+								{#snippet trailing()}
+									<span class="shrink-0 pl-2 text-right type-caption whitespace-nowrap text-text-2">
+										<span class="font-num">{scaleMacros(line.contribution, factor).kcal.toLocaleString('de-DE')}</span> kcal
+									</span>
+								{/snippet}
+							</CheckRow>
+						</li>
+					{/each}
+				</ul>
+			</Card>
+		</section>
+
+		<!-- Steps (SPEC.md 9.2) with timer chips that start a timer "Schritt n". -->
+		{#if recipe.steps.length > 0}
+			<section aria-labelledby="steps-title">
+				<h2 id="steps-title" class="mb-2 type-title-s text-text">Zubereitung</h2>
+				<ol class="flex flex-col gap-2">
+					{#each recipe.steps as step (step.id)}
+						<li class="rounded-card border border-transparent bg-surface p-4 shadow-1 dark:border-border">
+							<div class="flex gap-3">
+								<span
+									class="grid size-8 shrink-0 place-items-center rounded-full bg-primary-soft font-num type-label-m text-on-primary-soft"
+									aria-hidden="true">{step.position + 1}</span
+								>
+								<p class="min-w-0 flex-1 pt-1 type-body-l text-text">
+									<span class="sr-only">Schritt {step.position + 1}: </span>{step.text}
+								</p>
+							</div>
+							{#if step.duration_seconds || findDurations(step.text).length > 0}
+								<TimerChips text={step.text} label={stepTimerLabel(step.position + 1)} fallbackSeconds={step.duration_seconds} />
+							{/if}
+						</li>
+					{/each}
+				</ol>
+			</section>
+		{/if}
 	</div>
 
-	<!-- Macro panel: big kcal, P/C/F chips, totals underneath (SPEC.md 9.2). -->
-	<section class="mb-4 rounded-2xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900">
-		<p class="flex items-baseline gap-2">
-			<span class="text-3xl font-bold text-amber-700 dark:text-amber-400">{scaledMacros.kcal}</span>
-			<span class="text-sm text-zinc-500 dark:text-zinc-400">kcal pro Portion</span>
-		</p>
-		<div class="mt-3">
-			<MacroChips macros={scaledMacros} />
-		</div>
-		<p class="mt-2 text-xs text-zinc-500 dark:text-zinc-400">
-			gesamt: {scaledTotal.kcal} kcal · P {formatMacro(scaledTotal.protein)} g · K {formatMacro(
-				scaledTotal.carbs
-			)} g · F {formatMacro(scaledTotal.fat)} g
-		</p>
-	</section>
-
-	<!-- Ingredient list (SPEC.md 9.2). -->
-	<section class="mb-4">
-		<h2 class="mb-2 text-lg font-semibold">Zutaten</h2>
-		<ul class="divide-y divide-zinc-200 overflow-hidden rounded-2xl border border-zinc-200 bg-white dark:divide-zinc-800 dark:border-zinc-800 dark:bg-zinc-900">
-			{#each recipe.ingredients as line (line.id)}
-				<li class="flex items-center gap-3 px-3 py-2.5">
-					<input
-						type="checkbox"
-						class="size-5 shrink-0 accent-amber-600"
-						checked={checked.includes(line.id)}
-						aria-label="{line.ingredient.name} abhaken"
-						onchange={() => toggleChecked(line.id)}
-					/>
-					<div class="min-w-0 flex-1">
-						<p class="text-sm {checked.includes(line.id)
-							? 'text-zinc-400 line-through dark:text-zinc-500'
-							: 'font-medium'}">
-							{line.ingredient.name}
-							{#if line.is_optional}
-								<span class="ml-1 text-xs text-zinc-500 dark:text-zinc-400">(optional)</span>
-							{/if}
-						</p>
-						<p class="text-xs text-zinc-500 dark:text-zinc-400">
-							{scaledAmount(line.amount_g)} g
-							{#if line.ingredient.piece_weight_g}
-								· × {pieces(line.amount_g, line.ingredient.piece_weight_g)}
-								({scaledAmount(line.amount_g)} g)
-							{/if}
-						</p>
-					</div>
-					<p class="shrink-0 text-right text-xs text-zinc-500 dark:text-zinc-400">
-						<span class="font-medium text-amber-700 dark:text-amber-400">
-							{scaleMacros(line.contribution, factor).kcal}
-						</span>
-						kcal
-					</p>
-				</li>
-			{/each}
-		</ul>
-	</section>
-
-	<!-- Steps (SPEC.md 9.2). Timer chips arrive with the timer dock in phase 2. -->
-	{#if recipe.steps.length > 0}
-		<section class="mb-4">
-			<h2 class="mb-2 text-lg font-semibold">Zubereitung</h2>
-			<ol class="space-y-2">
-				{#each recipe.steps as step (step.id)}
-					<li class="rounded-2xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900">
-						<div class="flex gap-3">
-							<span class="flex size-7 shrink-0 items-center justify-center rounded-full bg-amber-600 text-sm font-semibold text-white">
-								{step.position + 1}
-							</span>
-							<p class="flex-1 text-sm leading-relaxed">{step.text}</p>
-						</div>
-						{#if step.duration_seconds || findDurations(step.text).length > 0}
-							<!-- SPEC.md section 9.2: recognised times become timer chips
-							     that start a dock timer labelled "Schritt n". -->
-							<TimerChips
-								text={step.text}
-								label={stepTimerLabel(step.position + 1)}
-								fallbackSeconds={step.duration_seconds}
-							/>
-						{/if}
-					</li>
-				{/each}
-			</ol>
-		</section>
-	{/if}
-
-	<!-- Bottom CTA (SPEC.md section 9.2), rendered in the BottomStack (G3).
-	     The secondary one opens the mealprep screen for this recipe. -->
+	<!-- Action bar in the BottomStack: "Einräumen" (tonal) | "Kochmodus starten"
+	     (primary). Where both labels do not fit (360 px at 130 %), the secondary
+	     keeps its icon and accessible name and drops the visible text; the
+	     container query is in rem, so it follows the text size (both labels
+	     need 319 px at 100 %, measured).
+	     TODO(ANNahme): an icon-only "Einräumen" there, instead of wrapping. -->
 	<PageActions>
-		<!-- Wraps instead of breaking a label mid-word when the text is scaled up. -->
-		<div class="flex w-full flex-wrap gap-2">
-			<Button write class="flex-[1_1_12rem] whitespace-nowrap" loading={startingCook} onclick={startCooking}>Kochmodus starten</Button>
-			<Button variant="tonal" class="flex-[1_0_auto] whitespace-nowrap" href="/mealprep?recipe={recipe.id}" aria-label="Mealprep einräumen">Mealprep</Button>
+		<div class="@container flex w-full">
+			<div class="flex w-full gap-2">
+				<Button
+					variant="tonal"
+					icon="takeout_dining"
+					class="shrink-0 whitespace-nowrap px-4! @max-[20.25rem]:px-3!"
+					href="/mealprep?recipe={recipe.id}"
+					aria-label="Mealprep einräumen"
+				>
+					<span class="@max-[20.25rem]:sr-only">Einräumen</span>
+				</Button>
+				<Button write class="min-w-0 flex-1 whitespace-nowrap px-4!" loading={startingCook} onclick={startCooking}>Kochmodus starten</Button>
+			</div>
 		</div>
 	</PageActions>
 {/if}

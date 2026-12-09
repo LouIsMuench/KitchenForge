@@ -1,6 +1,6 @@
 # Phase 11 – UX/UI-Review & Design-Revamp / UX/UI review & design revamp
 
-Status: geplant am 08.12.2026; am selben Tag mit den empfohlenen Entscheidungen 1–9 freigegeben („starte mit Phase 11a“); 11a und 11b umgesetzt. / Planned 2026-12-08, approved the same day with the recommended decisions 1–9; 11a and 11b implemented.
+Status: geplant am 08.12.2026; am selben Tag mit den empfohlenen Entscheidungen 1–9 freigegeben („starte mit Phase 11a“); 11a–11c umgesetzt. / Planned 2026-12-08, approved the same day with the recommended decisions 1–9; 11a–11c implemented.
 Verbindlich ist der Eintrag in SPEC.md §12; diese Datei ist der Arbeitsplan.
 SPEC.md §12 is binding; this file is the working plan.
 Quelle: UX/UI-Review vom 08.12.2026 über `a3f6d7b`: Code aller 10 Routen und
@@ -529,7 +529,7 @@ fixes Element überdeckt ein anderes oder Inhalt (Skript, alle Routen, mit 1
 und 10 Timern); die Nav markiert jede Hauptseite, die Sidebar ab `md` jede
 Route.
 
-**Ergebnis 11b (08.12.2026, nicht committet):**
+**Ergebnis 11b (08.12.2026):**
 - **Shell:** `BottomNav` mit Präfix-Zuordnung (`lib/back.ts`, Test), aktives
   Icon gefüllt, FAB in Primär, „Mehr“ auf dem Handy; Sidebar ab `md` auf
   allen Routen, mit „Neues Rezept“. Auf dem Handy zeigt nur `/`, `/vorrat`,
@@ -652,6 +652,33 @@ Route.
 
 DoD: Zieltabelle für diese Bildschirme erreicht; E1 per Test oder
 nachgestelltem Upload-Fehler belegt: kein zweites Rezept.
+
+**Ergebnis 11c (08.12.2026; Eintrag am 09.12. aus dem Statusbericht der
+11c-Sitzung nachgetragen, die am Nutzungslimit stoppte):**
+- **Übersicht:** Chip-Zeile mit „Filter“ und Sortierung, Filter-Sheet,
+  Zustand in der URL (`lib/recipeFilters.ts`, Test), Listenkarten, Skeletons,
+  „Keine Treffer“ mit „Filter zurücksetzen“, Ladefehler am Ort.
+- **Detail:** Checklisten-Zeilen, Portionen-Stepper, Makro-Panel mit Balken,
+  Auto-Chips, Aktionsleiste „Einräumen“ | „Kochmodus starten“.
+- **Editor:** Vollbild, kompakte Zutatenzeilen mit Zeilenmenü,
+  `IngredientPickerScreen` im Vollbild (ab `md` als Dialog), `NumberField`,
+  Schrittkarten, Mengen `number | null` („Menge fehlt“ sperrt das
+  Speichern). E1: `lib/recipeSave.ts` (Test); im Browser belegt, dass ein
+  fehlgeschlagener Upload und erneutes Speichern genau ein Rezept ergeben.
+- **Gate:** `pytest` (255 bestanden, 2 übersprungen), `npm run check`,
+  `npm test` (103), `npm run build`, `npm run build:native`: grün.
+- **Matrix:** 140 Läufe über 7 Rezeptrouten (inkl. URL-Zustand und „keine
+  Treffer“), 360/375/412 × hell/dunkel × 100/130 % mit 1 Timer, dazu 360/412
+  mit 10 Timern (2 abgelaufen): 0 Befunde, Kontrast eingeschlossen. 48
+  Overlay-/Zustandsläufe (Filter-Sheet, Detailmenü, Picker, Zeilenmenü,
+  Import-Markierungen, Bildfehler): 0 Befunde.
+- **Tastatur und APK-Back (gestubbt):** Fokus bleibt im Overlay, Esc schließt,
+  Fokus kehrt zurück; Back schließt das oberste Overlay, danach Detail → `/`,
+  Editor → Detail.
+- **Offen:** Screenshots bei 360 px hell/dunkel nicht angesehen.
+  `TODO(ANNahme)`: Protein-/Carb-URL-Parameter, Picker ab `md` als Dialog,
+  „Einräumen“ bei schmaler Breite nur als Icon, `history.back()` nach dem
+  Speichern, alter `IngredientPicker` in `/vorrat` bis 11e.
 
 **11d – Kochen & Mealprep**
 
@@ -859,7 +886,7 @@ written in the sub-phase that implements them.
   with back logic, on phones the nav only on the main pages (settings
   labelled "Mehr"), unsaved-changes guard, neutral
   offline banner, optional view transitions.
-  *Done 2026-12-08, not committed* (details in the German "Ergebnis 11b"):
+  *Done 2026-12-08* (details in the German "Ergebnis 11b"):
   gate green; matrix 0 findings apart from the contrast baseline on
   old page content (124 per width, down from 156), shell
   itself 0; fixed-overlap and covered 0 with 1 and 10 timers; keyboard pass
@@ -871,6 +898,9 @@ written in the sub-phase that implements them.
   "Kochmodus starten"), editor
   (full-screen, compact rows, full-screen picker, `NumberField`, E1 fix,
   dirty guard).
+  *Done 2026-12-08* (details in the German "Ergebnis 11c"): gate green,
+  140-run matrix and 48 overlay runs with 0 findings, E1 proven in the
+  browser; screenshots at 360 px not reviewed.
 - **11d Cooking & mealprep:** progress bar, "Mengen anpassen" collapsed
   above the steps with autosave, whole-card toggle, a primary button
   "Schritt n abhaken" that becomes "Fertig – Gericht wiegen", wake lock,

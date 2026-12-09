@@ -99,40 +99,40 @@
 	}
 
 	const buttonClass =
-		'mt-1 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-zinc-300 px-4 py-2.5 text-sm font-medium hover:bg-zinc-100 disabled:opacity-50 dark:border-zinc-700 dark:hover:bg-zinc-800';
+		'mt-1 flex min-h-12 w-full items-center justify-center gap-2 rounded-full border border-outline px-4 type-label-l text-primary active:bg-surface-2 disabled:opacity-40';
 </script>
 
 {#if term.length >= 2}
 	<section class="pt-2" aria-label="Online-Suche">
-		<h3 class="px-1 pb-1 text-xs font-medium tracking-wide text-zinc-500 uppercase dark:text-zinc-400">
+		<h3 class="px-1 pb-1 type-label-m text-text-2">
 			Online · Open Food Facts
 		</h3>
 
 		{#if view.phase === 'done'}
 			{#if view.products.length > 0}
-				<ul class="divide-y divide-zinc-100 dark:divide-zinc-800">
+				<ul class="divide-y divide-border">
 					{#each view.products as product (product.barcode)}
 						{@const known = byBarcode(product.barcode)}
 						<li>
 							<button
 								type="button"
-								class="flex min-h-14 w-full items-center gap-3 rounded-lg px-1 py-1.5 text-left hover:bg-amber-50 active:bg-amber-50 dark:hover:bg-amber-950/40"
+								class="flex min-h-14 w-full items-center gap-3 rounded-xl px-1 py-1.5 text-left active:bg-surface-2"
 								onclick={() => pick(product)}
 							>
 								<span class="min-w-0 flex-1">
-									<span class="block truncate text-sm font-medium">
+									<span class="block truncate type-body-l text-text">
 										{product.product_name}
-										{#if known}<span class="ml-1 text-xs font-normal text-zinc-500 dark:text-zinc-400">im Katalog</span>{/if}
+										{#if known}<span class="ml-1 type-caption text-text-2">im Katalog</span>{/if}
 									</span>
-									<span class="block truncate text-xs text-zinc-500 tabular-nums dark:text-zinc-400">
+									<span class="block truncate type-caption text-text-2 tabular-nums">
 										{product.brand ? `${product.brand} · ` : ''}{Math.round(product.kcal_per_100g ?? 0)} kcal · P {fmt1(product.protein_per_100g)} · K {fmt1(product.carbs_per_100g)} · F {fmt1(product.fat_per_100g)} g / 100 g
 									</span>
 								</span>
 								<span
 									aria-hidden="true"
 									class="grid size-11 shrink-0 place-items-center rounded-full {known
-										? 'border-[1.5px] border-amber-600 text-amber-700 dark:text-amber-400'
-										: 'bg-zinc-100 dark:bg-zinc-800'}"
+										? 'border-[1.5px] border-primary text-primary'
+										: 'bg-surface-2 text-text'}"
 								>
 									{#if known}<Icon name="check" size={20} />{:else}<Icon name="add" size={20} />{/if}
 								</span>
@@ -141,7 +141,7 @@
 					{/each}
 				</ul>
 			{:else}
-				<p class="px-1 py-3 text-sm text-zinc-500 dark:text-zinc-400">
+				<p class="px-1 py-3 type-body-m text-text-2">
 					Keine Produkte mit Nährwerten für „{searchedFor}“ gefunden.
 				</p>
 			{/if}
@@ -176,18 +176,18 @@
 
 {#snippet skeleton(retrying: boolean)}
 	<div class="space-y-2 py-2">
-		<p role="status" class={retrying ? 'px-1 text-sm text-zinc-500 dark:text-zinc-400' : 'sr-only'}>
+		<p role="status" class={retrying ? 'px-1 type-body-m text-text-2' : 'sr-only'}>
 			{retrying ? 'Open Food Facts ist ausgelastet – neuer Versuch …' : 'Suche läuft …'}
 		</p>
 		{#each [0, 1, 2] as i (i)}
-			<div aria-hidden="true" class="h-12 animate-pulse rounded-lg bg-zinc-100 dark:bg-zinc-800"></div>
+			<div aria-hidden="true" class="h-12 animate-pulse rounded-xl bg-surface-2"></div>
 		{/each}
 	</div>
 {/snippet}
 
 {#snippet failed(retry: () => void)}
-	<div class="mt-1 rounded-lg bg-zinc-100 px-3 py-3 text-sm dark:bg-zinc-800">
+	<div class="mt-1 rounded-xl bg-surface-2 px-3 py-3 type-body-m text-text">
 		<p>Die Online-Suche hat nicht geantwortet. Versuch es noch einmal.</p>
-		<button type="button" class="{buttonClass} mt-2 bg-white dark:bg-zinc-900" onclick={retry}>Noch einmal</button>
+		<button type="button" class="{buttonClass} mt-2 bg-surface" onclick={retry}>Noch einmal</button>
 	</div>
 {/snippet}

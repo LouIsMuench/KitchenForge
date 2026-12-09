@@ -540,51 +540,78 @@ Pfad (Abschnitt 6.1, Backend bleibt Autorität für Makros).
 
 ### 9.1 Rezeptübersicht `/`
 
-- Header: App-Name, Suchfeld (live, filtert Titel + Tags).
-- Darunter horizontal scrollbare Filter-Chips (Tags, Mehrfachauswahl),
-  Dropdowns für Proteinquelle/Carb-Basis (aus vorhandenen Werten),
-  Sortierung: Neueste | Name | kcal/Portion.
-- Karten-Grid (1 Spalte mobile, 2 ab `sm`, 3 ab `lg`). Karte:
-  Hero-Bild 16:9 lazy-loaded, Titel, groß `kcal/Portion`,
-  drei Makro-Chips (P/C/F farbcodiert), Tag-Badges, Portionen-Icon + Zahl.
-- Tap → Detail. Empty-State: "Noch keine Rezepte" + Button "Erstes Rezept anlegen".
+- Header: Seitentitel „Rezepte“, Suchfeld (live, filtert Titel, Beschreibung + Tags).
+- Darunter eine horizontal scrollbare Chip-Zeile (Phase 11c, U1): „Filter“ mit
+  Zähler, die Sortierung (Neueste | Name | kcal/Portion) und die aktiven Filter
+  als entfernbare Chips. Beide öffnen ein Filter-Sheet: Sortierung, Tags
+  (Mehrfachauswahl, alle müssen passen), Proteinquelle und Kohlenhydrat-Basis
+  (aus vorhandenen Werten); jede Änderung wirkt sofort. Der Zustand steht in
+  der URL (`?q=&tag=&tag=&protein=&carb=&sort=`, per `replaceState`), so
+  bleiben Filter bei „Rezept öffnen, zurück“ und beim Neuladen erhalten.
+- Handy: Listenkarten (Bild 72 px links, Titel bis zwei Zeilen, kcal/Portion in
+  Textfarbe, Makros als Punkt + Buchstabe + Zahl); ab `sm` Grid mit 2, ab `lg`
+  3 Spalten (Bild 16:9, dazu Tags und Portionen). Ohne Bild: neutrale Fläche
+  mit Gericht-Icon.
+- Tap → Detail. Laden: Skeletons. Empty-State: "Noch keine Rezepte" + Button
+  "Erstes Rezept anlegen"; keine Treffer: „Keine Treffer“ + „Filter
+  zurücksetzen“; Ladefehler am Ort mit „Erneut versuchen“ (lädt nur die Daten).
 
 ### 9.2 Rezept-Detail `/rezepte/[id]`
 
 - Full-bleed Hero-Bild, darauf Zurück-Pfeil, Edit-Stift, Overflow-Menü (Löschen
-  mit Confirm-Dialog).
-- Titel, Tag-Badges, Auto-Badges: "🥩 {auto_protein_source}", "🍚 {auto_carb_base}".
-- Portionen-Stepper `[−] n Portionen [+]` (skaliert Faktor 0,5–10×);
+  mit Confirm-Dialog), als Icon-Buttons auf dunklem Scrim.
+- Titel, Beschreibung, Auto-Chips "Protein: {auto_protein_source}" (`egg_alt`)
+  und "Basis: {auto_carb_base}" (`grain`), dann die Tags (Phase 11c, D6).
+- Portionen-Stepper in einer Zeile `[−] n Portionen [+]`, darunter klein
+  „×1,5 · Rezept für 4“ bzw. „wie im Rezept“ (skaliert Faktor 0,5–10×);
   alle Mengen + Makros aktualisieren sofort.
-- Makro-Panel: kcal groß, P/C/F-Chips; darunter klein "gesamt: ...".
-- Zutatenliste: Checkboxen (nur visuell, localStorage), Menge (g oder ×Stück),
-  optional-Badge "(optional)".
-- Schritte nummeriert; erkannte Zeiten als Timer-Chips `[⏱ 12 Min]` →
-  startet Timer im Dock mit Label "Schritt n".
-- Sticky Bottom-CTA: primär "Kochmodus starten", sekundär "Mealprep einräumen"
-  (öffnet `/mealprep?recipe={id}`).
+- Makro-Panel: kcal pro Portion groß, P/K/F als Balken (Anteil an der Energie)
+  mit Grammzahl; darunter klein "gesamt: ...".
+- Zutatenliste als Checkliste: die ganze Zeile hakt ab (nur visuell,
+  localStorage), abgehakt = durchgestrichen; Menge „2 Stück · 110 g“ bzw.
+  „110 g“, „optional“ in der Unterzeile, kcal rechts.
+- Schritte nummeriert; erkannte Zeiten als Timer-Chips (`timer`-Icon, z. B.
+  „12 Min“) → startet einen Timer in der Timer-Leiste mit Label "Schritt n".
+- Aktionsleiste (BottomStack): „Einräumen“ (tonal, zugänglicher Name
+  „Mealprep einräumen“, öffnet `/mealprep?recipe={id}`) | „Kochmodus starten“
+  (primär). Reicht die Breite für beide Beschriftungen nicht (360 px bei
+  130 % Schrift), zeigt „Einräumen“ nur sein Icon.
 
 ### 9.3 Rezept-Editor `/rezepte/neu`, `/rezepte/[id]/bearbeiten`
 
-- Single-Page-Formular (kein Wizard), vertikal scrollend, Abschnitte als Cards.
-- Sticky Macro-Bar direkt unter dem Header (kcal gesamt | kcal/Portion | P/C/F),
-  aktualisiert mit 50-ms-Debounce bei jeder Mengen-/Zutatenänderung.
+- Single-Page-Formular (kein Wizard) im Vollbild mit App-Bar („Schließen“),
+  vertikal scrollend, Abschnitte als Cards.
+- Sticky Macro-Bar direkt unter der App-Bar, einzeilig: kcal/Portion groß und
+  P/K/F kompakt; ein Tap wechselt auf die Werte des ganzen Rezepts und zurück.
+  Aktualisiert mit 50-ms-Debounce bei jeder Mengen-/Zutatenänderung.
 - Abschnitt Foto: Upload-Zone (Tap → Galerie/Kamera), 16:9-Vorschau mit
   "Ersetzen"/"Entfernen", Progress-Bar, Hinweis "Wird als WebP optimiert".
-- Abschnitt Basis: Titel (Pflicht), Beschreibung, Portionen (int ≥ 1).
+- Abschnitt Basis: Titel (Pflicht), Beschreibung, Portionen (int ≥ 1, Stepper −/+).
 - Abschnitt Tags: Chip-Input – Enter legt neuen Tag an, Autocomplete schlägt
   bestehende vor, × entfernt.
-- Abschnitt Zutaten: Zeilen mit [Autocomplete-Zutatenfeld mit Option
-  "+ Neue Zutat anlegen" (Modal mit allen Ingredient-Feldern)], Mengenfeld,
-  Einheiten-Toggle `g | Stück` (nur wenn `piece_weight_g` vorhanden; Anzeige
-  "× 2 (110 g)"), Optional-Switch, Löschen-Icon. Unten "+ Zutat hinzufügen".
-- Abschnitt Schritte: nummerierte, auto-resizende Textareas; erkannte Dauer
-  als Chip-Vorschau unter dem Feld; optionales explizites Dauerfeld (Minuten);
-  Sortieren per Drag-Handle (mobile: Hoch/Runter-Buttons); "+ Schritt".
+- Abschnitt Zutaten (Phase 11c, E2): kompakte Zeilen `Zutat · Menge + Einheit
+  · ⋮`. Ein Tap auf die Zutat öffnet die Auswahl im Vollbild (ab `md` als
+  Dialog): Suchfeld oben, Treffer aus dem Katalog, „Neue Zutat anlegen“
+  (Sheet mit allen Ingredient-Feldern, Name vorbefüllt) und der Open-Food-
+  Facts-Block. Das Mengenfeld darf leer sein (nie still 0, Komma erlaubt,
+  Gramm mit Zifferntastatur); eine Zutat ohne Menge sperrt das Speichern mit
+  „Menge fehlt“. Die Unterzeile zeigt „optional“, bei Stück die Gramm, und
+  die kcal. Das Zeilenmenü: „In Stück/Gramm angeben“ (nur mit
+  `piece_weight_g`), „Als optional markieren“, „Nach oben/unten“, „Zutat
+  entfernen“. Unten "+ Zutat hinzufügen" (öffnet gleich die Auswahl).
+- Abschnitt Schritte: nummerierte Karten mit auto-resizender Textarea und
+  Menü (Nach oben/unten, Entfernen); optionales Dauerfeld (Minuten, Komma
+  erlaubt); erkannte Zeiten als Chips mit `timer`-Icon, ein Tap übernimmt
+  sie als Dauer; "+ Schritt hinzufügen".
 - Aktionsleiste (BottomStack): "Speichern" (disabled ohne Titel/≥1 Zutat).
   Abbrechen über das ✕ der Top-App-Bar (oder Zurück); mit ungespeicherten
   Änderungen fragt der Guard „Änderungen verwerfen?“ (Phase 11b).
 - Nach Speichern: Toast "Gespeichert. Erkannt: Proteinquelle {x}, Basis {y}".
+- Teil-Speichern (Phase 11c, E1): Ist das Rezept angelegt, gilt ab sofort
+  seine ID (die URL wird zu `/rezepte/{id}/bearbeiten`); jedes weitere
+  Speichern aktualisiert es. Scheitert danach das Foto, bleibt der Editor
+  offen mit „Rezept gespeichert, Bild nicht hochgeladen.“ und „Erneut
+  versuchen“ (nur das Foto); es entsteht nie ein zweites Rezept.
 - KI-Import (nur `/rezepte/neu`, Phase 7): oben eine Card "Aus Bild oder Text
   importieren" (deaktiviert mit Hinweis "In den Einstellungen einrichten",
   solange `key_set = false`). Öffnet ein Modal: Bilder wählen (Galerie/Kamera,
@@ -595,11 +622,12 @@ Pfad (Abschnitt 6.1, Backend bleibt Autorität für Makros).
   `apiUrl()`.
 - Ergebnis füllt das Formular vor (Titel, Beschreibung, Portionen, Zutaten,
   Schritte); nichts ist gespeichert. Zeilen-Markierung:
-  `uncertain` → gelber Rahmen + "Meintest du {Zutat}?" (Tap bestätigt);
-  `estimated` → Badge "geschätzt" an der Menge;
-  `unknown` → roter Rahmen, Originalname, Button "Neue Zutat anlegen"
-  (bestehendes Modal, Name vorbefüllt, Makros leer).
-  `notes` erscheinen als Hinweisbox über den Zutaten. Speichern bleibt
+  `uncertain` → Randmarkierung in `warning` + Status „Prüfen“ + "„{Name}“ –
+  meintest du {Zutat}?" mit Button „Ja“;
+  `estimated` → „Menge geschätzt“ (Info-Icon) in der Unterzeile;
+  `unknown` → Randmarkierung in `danger` + Status „Unbekannt“, Originalname,
+  Button "Neue Zutat anlegen" (Sheet, Name vorbefüllt, Makros leer).
+  `notes` erscheinen als Hinweisbox „Hinweise zum Import“ über dem Foto. Speichern bleibt
   blockiert, solange eine Zeile `unknown` ist oder `amount_g` fehlt.
 - Phase 8: im selben Modal zusätzlich "Video (Bildschirmaufnahme)"; zeigt
   während des Jobs den Status und darf geschlossen werden (Job läuft weiter,

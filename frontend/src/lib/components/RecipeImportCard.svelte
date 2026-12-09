@@ -10,6 +10,7 @@
 	import { onDestroy, onMount } from 'svelte';
 	import Icon from '$lib/components/ui/Icon.svelte';
 	import Sheet from '$lib/components/ui/Sheet.svelte';
+	import Button from '$lib/components/ui/Button.svelte';
 	import { ApiError, getAiSettings, getImportJob, importRecipeDraft, startVideoImport } from '$lib/api';
 	import type { AiSettings, ImportDraft } from '$lib/types';
 
@@ -170,25 +171,27 @@
 	}
 </script>
 
-<section class="mb-5 rounded-2xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900">
+<!-- Phase 11c: a tonal list row on tokens; disabled, it says where to set it up. -->
+<section class="mb-4 rounded-card border border-transparent bg-surface p-2 shadow-1 dark:border-border">
 	<button
 		type="button"
 		disabled={!ready}
-		class="flex min-h-[44px] w-full items-center gap-3 text-left disabled:opacity-50"
+		class="flex min-h-14 w-full items-center gap-3 rounded-xl px-2 text-left active:bg-surface-2 disabled:opacity-40"
 		onclick={() => (open = true)}
 	>
-		<Icon name="auto_awesome" size={20} class="shrink-0 text-amber-600" />
-		<span class="font-semibold">Aus Bild oder Text importieren</span>
+		<span class="grid size-10 shrink-0 place-items-center rounded-full bg-primary-soft text-on-primary-soft">
+			<Icon name="auto_awesome" size={20} />
+		</span>
+		<span class="min-w-0 flex-1 type-title-s text-text">Aus Bild oder Text importieren</span>
+		<Icon name="chevron_right" class="text-text-3" />
 	</button>
 	{#if ready && jobId !== null}
-		<p class="mt-1 text-xs text-amber-700 dark:text-amber-400" role="status">
+		<p class="px-2 pb-2 type-caption text-text-2" role="status">
 			Video-Import läuft – öffnen, um den Status zu sehen.
 		</p>
 	{/if}
 	{#if !ready}
-		<p class="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
-			<a href="/einstellungen" class="inline-flex min-h-[44px] items-center underline">In den Einstellungen einrichten</a>
-		</p>
+		<a href="/einstellungen" class="flex min-h-11 items-center px-2 type-label-m text-primary underline">In den Einstellungen einrichten</a>
 	{/if}
 </section>
 
@@ -205,7 +208,7 @@
 					<button
 						type="button"
 						disabled={working}
-						class="absolute top-1 right-1 flex size-11 items-center justify-center rounded-lg bg-black/60 text-white"
+						class="absolute top-1 right-1 flex size-11 items-center justify-center rounded-full bg-black/60 text-white"
 						aria-label="Bild {index + 1} entfernen"
 						onclick={() => unpick(index)}
 					>
@@ -219,7 +222,7 @@
 	{#if picked.length < MAX_IMAGES}
 		<!-- No `capture`: Android then offers both gallery and camera. -->
 		<label
-			class="flex min-h-[44px] cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed border-zinc-300 px-3 py-2 text-sm font-medium hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
+			class="flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-outline px-3 type-label-l text-primary active:bg-surface-2 has-focus-visible:outline-2 has-focus-visible:outline-primary"
 		>
 			<Icon name="upload" size={16} />
 			Bilder wählen ({picked.length}/{MAX_IMAGES})
@@ -235,13 +238,13 @@
 	{/if}
 
 	{#if video}
-		<div class="flex min-h-[44px] items-center gap-2 rounded-lg border border-zinc-300 px-3 text-sm dark:border-zinc-700">
+		<div class="flex min-h-12 items-center gap-2 rounded-xl border border-outline pl-3 type-body-m text-text">
 			<Icon name="movie" size={16} class="shrink-0" />
 			<span class="min-w-0 flex-1 truncate">{video.name}</span>
 			<button
 				type="button"
 				disabled={working}
-				class="flex size-11 items-center justify-center rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800"
+				class="flex size-11 items-center justify-center rounded-full text-text-2 active:bg-surface-2"
 				aria-label="Video entfernen"
 				onclick={() => (video = null)}
 			>
@@ -250,7 +253,7 @@
 		</div>
 	{:else}
 		<label
-			class="flex min-h-[44px] cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed border-zinc-300 px-3 py-2 text-sm font-medium hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
+			class="flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-outline px-3 type-label-l text-primary active:bg-surface-2 has-focus-visible:outline-2 has-focus-visible:outline-primary"
 		>
 			<Icon name="movie" size={16} />
 			Video (Bildschirmaufnahme, max. 3 min)
@@ -264,43 +267,38 @@
 		</label>
 	{/if}
 
-	<label class="block text-xs font-medium text-zinc-500 dark:text-zinc-400">
+	<label class="flex flex-col gap-1.5 type-label-m text-text-2">
 		Beschreibung / Rezepttext (optional)
 		<textarea
 			bind:value={text}
 			rows="5"
 			maxlength={MAX_TEXT}
 			disabled={working}
-			class="mt-1 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-base dark:border-zinc-700 dark:bg-zinc-900"
+			class="w-full rounded-xl border border-outline bg-surface px-4 py-3 type-body-l text-text"
 		></textarea>
 	</label>
 
-	<p class="text-xs text-zinc-500 dark:text-zinc-400">
+	<p class="type-caption text-text-2">
 		Bilder und Text werden an {host} gesendet.{#if video}{transcribeHost
 				? ` Der Ton des Videos geht zur Transkription an ${transcribeHost}.`
 				: ' Ohne Transkription (Einstellungen) wird der Ton nicht ausgewertet.'}{/if}
 	</p>
 
 	{#if jobStatus}
-		<p class="rounded-lg bg-amber-50 px-3 py-2 text-sm font-medium text-amber-800 dark:bg-amber-950/50 dark:text-amber-300" role="status">
+		<p class="rounded-xl bg-surface-2 px-3 py-2 type-body-m text-text" role="status">
 			{JOB_LABEL[jobStatus]} Du kannst den Dialog schließen.
 		</p>
 	{/if}
 
 	{#if error}
-		<p class="rounded-lg bg-red-50 px-3 py-2 text-sm font-medium text-red-700 dark:bg-red-950/50 dark:text-red-300">
+		<p class="flex items-start gap-2 rounded-xl bg-surface-2 px-3 py-2 type-body-m text-danger"><Icon name="error" size={20} />
 			{error}
 		</p>
 	{/if}
 
-	<button
-		type="button"
-		disabled={!canSubmit}
-		class="min-h-[44px] w-full rounded-xl bg-amber-600 px-5 py-2.5 font-semibold text-white disabled:opacity-50"
-		onclick={submit}
-	>
-		{busy ? (video ? 'Video wird hochgeladen …' : 'Entwurf wird erstellt …') : 'Entwurf erstellen'}
-	</button>
+	<Button write full disabled={!canSubmit} loading={busy} onclick={submit}>
+			{busy ? (video ? 'Video wird hochgeladen …' : 'Entwurf wird erstellt …') : 'Entwurf erstellen'}
+		</Button>
 	</div>
 	{/if}
 </Sheet>

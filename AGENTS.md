@@ -6,7 +6,7 @@ inventory, and pantry matching. Single household, single tenant.
 
 ## Project
 
-- **Status: Phase 11b (shell & global patterns) implemented; 11c (recipes) is next**
+- **Status: Phase 11c (recipes) implemented; 11d (cooking & mealprep) is next**
   (plan: `docs/PHASE_11_UX_UI_REVAMP.md`, sub-phases 11a–11f, stop after each).
   Phase 10 (review fixes) implemented; phone check (PWA + APK) open (phase 9 UI checkup done in the browser, phone check open), plus the APK read-only
   offline cache and the OFF food search + label photo (see Architecture). Phase 1 (recipe core: data
@@ -318,6 +318,26 @@ Layout fixed by SPEC §3. What exists today:
   "Zurück" does not return to the editor. A `.dark` below `<html>` works
   (`body .dark` re-resolves the `--color-*` aliases in `app.css`); keep that
   rule in sync when a token is added.
+- **Recipes (phase 11c):** overview filters live in the URL
+  (`lib/recipeFilters.ts`, tested; `?q=&tag=&protein=&carb=&sort=`), written
+  with `replaceTo(url, true)` (replaceState + keepFocus + noScroll, depth kept).
+  The editor's save sequence is `lib/recipeSave.ts` (tested, E1): after the
+  first create it keeps `currentId` and moves the URL with SvelteKit's
+  *shallow* `replaceState` to `/rezepte/{id}/bearbeiten` (a real `goto` would
+  remount the editor and drop the picked photo); a failed photo step stays in
+  the editor with an in-place "Erneut versuchen". Ingredient choice in the
+  editor is `IngredientPickerScreen` (full-screen Dialog; the old
+  `IngredientPicker` is only left in `/vorrat` until 11e). `NumberField` has
+  `hideLabel`, `inputmode` (`numeric` for grams) and `oninput`; `Stepper` has
+  `full` + a `display` snippet. Amount rows are `number | null`: a chosen
+  ingredient without an amount blocks saving ("Menge fehlt"), it is never
+  dropped silently.
+- **Tailwind class overrides on primitives:** a `px-4` passed through
+  `class` loses to the primitive's own `px-6` (same property, Tailwind's
+  order). Use the important suffix (`px-4!`).
+- **Width-dependent labels:** use a container query in `rem`
+  (`@container` + `@max-[20.25rem]:sr-only`): in container queries `rem`
+  follows the root font size, so the switch also happens at 130 % text.
 - **Long words wrap globally** (`overflow-wrap: anywhere` on `body`, phase 9).
   That also lets flex items squeeze *numbers*: give big figures
   `whitespace-nowrap` (see `MacroBar`). Inputs next to buttons in a flex row
@@ -342,7 +362,8 @@ Layout fixed by SPEC §3. What exists today:
   `window.CHECK`). Run the matrix with the Browser pane *shown*: a hidden
   pane throttles timers, so the harness waits via `MessageChannel` and sets
   `--bottom-stack` itself (no frames → the ResizeObserver never fires →
-  false `covered`).
+  false `covered`). 11c added recipe routes with URL state to the matrix:
+  `/?q=bowl&tag=Mealprep&sort=kcal` and `/?q=gibtsnicht` (no hits).
 - **Design system (phase 11a):** tokens live in `app.css` as `--kf-*` (light in
   `:root`, dark in `.dark`) behind Tailwind colours `bg`, `surface`,
   `surface-2`, `border`, `outline`, `text`, `text-2`, `text-3`, `primary`,

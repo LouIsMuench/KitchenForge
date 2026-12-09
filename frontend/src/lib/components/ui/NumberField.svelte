@@ -16,6 +16,12 @@
 		placeholder?: string;
 		required?: boolean;
 		disabled?: boolean;
+		/** Grams take whole numbers (numeric keypad), the rest decimals (F1). */
+		inputmode?: 'decimal' | 'numeric';
+		/** Compact rows (11c editor): the label stays for screen readers only. */
+		hideLabel?: boolean;
+		/** Runs after each keystroke, once `value` is updated. */
+		oninput?: () => void;
 		class?: string;
 	};
 	let {
@@ -29,6 +35,9 @@
 		placeholder,
 		required = false,
 		disabled = false,
+		inputmode = 'decimal',
+		hideLabel = false,
+		oninput,
 		class: className = ''
 	}: Props = $props();
 	const id = $props.id();
@@ -57,12 +66,12 @@
 </script>
 
 <div class="flex flex-col gap-1.5 {className}">
-	<label for={id} class="type-label-m text-text-2">{label}</label>
+	<label for={id} class={hideLabel ? 'sr-only' : 'type-label-m text-text-2'}>{label}</label>
 	<div class="relative flex items-center">
 		<input
 			{id}
 			type="text"
-			inputmode="decimal"
+			{inputmode}
 			autocomplete="off"
 			{placeholder}
 			{required}
@@ -71,12 +80,13 @@
 			oninput={(e) => {
 				text = e.currentTarget.value;
 				value = parseDecimal(text);
+				oninput?.();
 			}}
 			aria-invalid={message ? true : undefined}
 			aria-describedby={message || hint ? `${id}-note` : undefined}
 			class="min-h-12 w-full min-w-0 rounded-xl border border-outline bg-surface px-4 font-num type-body-l text-text
 				placeholder:font-sans placeholder:text-text-3 aria-invalid:border-2 aria-invalid:border-danger
-				disabled:opacity-40 {unit ? 'pr-14' : ''}"
+				disabled:opacity-40 {unit ? (unit.length > 2 ? 'pr-14' : 'pr-10') : ''}"
 		/>
 		{#if unit}<span class="pointer-events-none absolute right-4 type-body-m text-text-3">{unit}</span>{/if}
 	</div>

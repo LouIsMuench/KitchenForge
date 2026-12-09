@@ -4,8 +4,9 @@
 	import RecipeImage from '$lib/components/RecipeImage.svelte';
 	import type { RecipeSummary } from '$lib/types';
 
-	// SPEC.md section 9.1: hero image 16:9, title, large kcal per portion,
-	// three coloured macro chips, tag badges and a servings indicator.
+	// Phase 11c (U2, U5): on phones a list card (72 px image left, title on
+	// up to two lines, kcal per portion in text colour, macro dots); from `sm`
+	// a grid card with the 16:9 image on top and the first tags.
 	interface Props {
 		recipe: RecipeSummary;
 	}
@@ -17,32 +18,33 @@
 
 <a
 	href="/rezepte/{recipe.id}"
-	class="group flex flex-col overflow-hidden rounded-2xl border border-zinc-200 bg-white transition hover:border-amber-400 hover:shadow-md dark:border-zinc-800 dark:bg-zinc-900 dark:hover:border-amber-500"
+	class="flex min-h-[5.5rem] items-center gap-3 rounded-xl border border-transparent bg-surface p-2 shadow-1 transition duration-120
+		ease-standard active:scale-[0.99] active:bg-surface-2 dark:border-border sm:flex-col sm:items-stretch sm:gap-0 sm:overflow-hidden
+		sm:rounded-card sm:p-0"
 >
-	<RecipeImage title={recipe.title} imageUrl={recipe.image_url} />
-	<div class="flex flex-1 flex-col gap-2 p-3">
-		<h2 class="line-clamp-2 font-semibold leading-tight group-hover:text-amber-700 dark:group-hover:text-amber-400">
-			{recipe.title}
-		</h2>
-		<p class="flex items-baseline gap-1">
-			<span class="text-2xl font-bold text-amber-700 dark:text-amber-400">{kcal}</span>
-			<span class="text-xs text-zinc-500 dark:text-zinc-400">kcal / Portion</span>
+	<div class="size-18 shrink-0 overflow-hidden rounded-lg sm:size-auto sm:rounded-none">
+		<RecipeImage title={recipe.title} imageUrl={recipe.image_url} aspect="fill" class="sm:aspect-video" />
+	</div>
+	<div class="flex min-w-0 flex-1 flex-col gap-1 sm:p-4">
+		<h2 class="line-clamp-2 type-title-s text-text">{recipe.title}</h2>
+		<p class="flex items-baseline gap-1 whitespace-nowrap">
+			<span class="font-num type-label-l text-text">{kcal}</span>
+			<span class="type-caption text-text-2">kcal/Portion</span>
 		</p>
 		<MacroChips macros={recipe.macros.per_serving} compact />
-		<div class="mt-auto flex items-center justify-between gap-2 pt-1">
-			<ul class="flex flex-wrap gap-1">
+		<div class="mt-2 hidden items-center justify-between gap-2 sm:flex">
+			<ul class="flex min-w-0 flex-wrap gap-1">
 				{#each recipe.tags.slice(0, 3) as tag (tag.id)}
-					<li class="rounded-full bg-zinc-100 px-2 py-0.5 text-[11px] font-medium text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
-						{tag.name}
-					</li>
+					<li class="rounded-lg bg-surface-2 px-2 py-0.5 type-caption text-text-2">{tag.name}</li>
 				{/each}
 				{#if recipe.tags.length > 3}
-					<li class="text-[11px] text-zinc-500">+{recipe.tags.length - 3}</li>
+					<li class="px-1 py-0.5 type-caption text-text-2">+{recipe.tags.length - 3}</li>
 				{/if}
 			</ul>
-			<span class="flex shrink-0 items-center gap-1 text-xs text-zinc-500 dark:text-zinc-400">
-				<Icon name="group" size={14} />
-				{recipe.servings}
+			<span class="flex shrink-0 items-center gap-1 type-caption text-text-2">
+				<Icon name="group" size={16} />
+				<span class="font-num">{recipe.servings}</span>
+				<span class="sr-only">Portionen</span>
 			</span>
 		</div>
 	</div>

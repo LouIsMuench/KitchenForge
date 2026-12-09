@@ -37,11 +37,12 @@
 	popover="manual"
 	role="status"
 	aria-live="polite"
-	class="fixed inset-auto bottom-[calc(var(--bottom-stack,0px)+1rem)] left-1/2 m-0 [&:popover-open]:flex w-[min(100%-2rem,36rem)]
+	class="fixed inset-auto bottom-[calc(var(--bottom-stack,0px)+1rem)] left-1/2 m-0 [&:popover-open]:flex flex-wrap w-[min(100%-2rem,36rem)]
 		-translate-x-1/2 items-center gap-2 rounded-xl bg-text py-1 pr-1 pl-4 text-bg shadow-2 md:ml-28"
 >
 	{#if icon}<Icon name={icon} size={20} class="shrink-0" />{/if}
-	<p class="min-w-0 flex-1 py-2 type-body-m">{message}</p>
+	<!-- 11c: with a long action the text keeps ≥ 10 rem and the action wraps below. -->
+	<p class="min-w-0 flex-[1_1_10rem] py-2 type-body-m">{message}</p>
 	{#if actionLabel && onaction}
 		<button
 			type="button"

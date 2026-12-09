@@ -1,14 +1,17 @@
 <script lang="ts">
 	import type { Macros } from '$lib/types';
 
-	// SPEC.md section 9.3: sticky macro bar right under the header showing
-	// kcal total | kcal per portion | P/C/F.
+	// SPEC.md section 9.3, phase 11c (E5): sticky under the app bar, one row:
+	// kcal per portion large, P/K/F compact. A tap switches to the whole
+	// recipe and back (aria-pressed), so both values from §9.3 stay reachable.
 	interface Props {
 		macros: Macros;
 		servings: number;
 	}
 
-	let { macros }: Props = $props();
+	let { macros, servings }: Props = $props();
+	let total = $state(false);
+	const shown = $derived(total ? macros.total : macros.per_serving);
 
 	function fmt(value: number): string {
 		return value.toLocaleString('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
@@ -16,28 +19,23 @@
 </script>
 
 <div
-	class="sticky top-[calc(env(safe-area-inset-top)+4rem)] z-sticky -mx-4 mb-4 border-b border-zinc-200 bg-white/95 px-4 py-2.5 backdrop-blur dark:border-zinc-800 dark:bg-zinc-950/95"
-	aria-live="polite"
+	class="sticky top-[calc(env(safe-area-inset-top)+4rem)] z-sticky -mx-4 mb-4 border-b border-border bg-bg/95 px-4 py-1 backdrop-blur"
 >
-	<div class="flex items-center justify-between gap-3">
-		<div>
-			<p class="text-xs text-zinc-500 dark:text-zinc-400">kcal gesamt</p>
-			<p class="text-lg font-bold whitespace-nowrap text-amber-700 dark:text-amber-400">{macros.total.kcal}</p>
-		</div>
-		<div>
-			<p class="text-xs text-zinc-500 dark:text-zinc-400">kcal / Portion</p>
-			<p class="text-lg font-bold whitespace-nowrap">{macros.per_serving.kcal}</p>
-		</div>
-		<ul class="flex flex-wrap gap-1.5">
-			<li class="rounded-full bg-sky-500/15 px-2 py-1 whitespace-nowrap text-xs font-medium text-sky-700 dark:text-sky-300">
-				P {fmt(macros.total.protein)} g
-			</li>
-			<li class="rounded-full bg-amber-500/15 px-2 py-1 whitespace-nowrap text-xs font-medium text-amber-700 dark:text-amber-300">
-				K {fmt(macros.total.carbs)} g
-			</li>
-			<li class="rounded-full bg-rose-400/15 px-2 py-1 whitespace-nowrap text-xs font-medium text-rose-700 dark:text-rose-300">
-				F {fmt(macros.total.fat)} g
-			</li>
-		</ul>
-	</div>
+	<button
+		type="button"
+		aria-pressed={total}
+		class="flex min-h-12 w-full items-center gap-3 rounded-xl text-left active:bg-surface-2"
+		onclick={() => (total = !total)}
+	>
+		<span class="flex shrink-0 items-baseline gap-1 whitespace-nowrap" aria-live="polite">
+			<span class="font-num type-title-m text-text">{shown.kcal.toLocaleString('de-DE')}</span>
+			<span class="type-caption text-text-2">{total ? 'kcal gesamt' : 'kcal/Portion'}</span>
+		</span>
+		<span class="flex min-w-0 flex-1 flex-wrap justify-end gap-x-2.5 type-caption text-text-2">
+			<span class="whitespace-nowrap"><span class="mr-1 inline-block size-2 rounded-full bg-protein"></span>P <span class="font-num text-text">{fmt(shown.protein)}</span></span>
+			<span class="whitespace-nowrap"><span class="mr-1 inline-block size-2 rounded-full bg-carbs"></span>K <span class="font-num text-text">{fmt(shown.carbs)}</span></span>
+			<span class="whitespace-nowrap"><span class="mr-1 inline-block size-2 rounded-full bg-fat"></span>F <span class="font-num text-text">{fmt(shown.fat)}</span></span>
+		</span>
+		<span class="sr-only">{total ? `Werte für alle ${servings} Portionen, tippen für pro Portion` : 'Werte pro Portion, tippen für gesamt'}</span>
+	</button>
 </div>

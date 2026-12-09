@@ -1,44 +1,33 @@
 <script lang="ts">
 	import type { MacroValues } from '$lib/types';
 
-	// SPEC.md section 9.0: protein sky-500, carbs amber-500, fat rose-400.
+	// Phase 11c (U5, G10): macros as dot + letter + number. The macro colour is
+	// only the dot (graphic, ≥ 3:1); letter and number stay in text colours.
 	interface Props {
 		macros: MacroValues;
-		/** Chips are smaller inside list cards. */
+		/** Inside list cards: no unit, tighter gaps. */
 		compact?: boolean;
 	}
 
 	let { macros, compact = false }: Props = $props();
 
-	function fmt(value: number, unit = 'g'): string {
-		return `${value.toLocaleString('de-DE', {
-			minimumFractionDigits: 1,
-			maximumFractionDigits: 1
-		})} ${unit}`;
+	function fmt(value: number): string {
+		return value.toLocaleString('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 	}
 
-	const chips = $derived([
-		{ label: 'P', title: 'Protein', value: fmt(macros.protein), class: 'bg-sky-500/15 text-sky-700 dark:text-sky-300' },
-		{
-			label: 'K',
-			title: 'Kohlenhydrate',
-			value: fmt(macros.carbs),
-			class: 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
-		},
-		{ label: 'F', title: 'Fett', value: fmt(macros.fat), class: 'bg-rose-400/15 text-rose-700 dark:text-rose-300' }
+	const items = $derived([
+		{ letter: 'P', title: 'Protein', value: macros.protein, dot: 'bg-protein' },
+		{ letter: 'K', title: 'Kohlenhydrate', value: macros.carbs, dot: 'bg-carbs' },
+		{ letter: 'F', title: 'Fett', value: macros.fat, dot: 'bg-fat' }
 	]);
 </script>
 
-<ul class="flex flex-wrap gap-1.5" aria-label="Makronährstoffe">
-	{#each chips as chip (chip.label)}
-		<li
-			class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-medium {chip.class} {compact
-				? 'text-[11px]'
-				: 'text-xs'}"
-			title={chip.title}
-		>
-			<span aria-hidden="true" class="font-semibold">{chip.label}</span>
-			<span>{chip.value}</span>
+<ul class="flex flex-wrap {compact ? 'gap-x-3 gap-y-0.5' : 'gap-x-4 gap-y-1'}" aria-label="Makronährstoffe">
+	{#each items as item (item.letter)}
+		<li class="inline-flex items-center gap-1.5 whitespace-nowrap {compact ? 'type-caption' : 'type-label-m'} text-text-2">
+			<span class="size-2 shrink-0 rounded-full {item.dot}" aria-hidden="true"></span>
+			<abbr title={item.title} class="no-underline">{item.letter}</abbr>
+			<span class="font-num text-text">{fmt(item.value)}{compact ? '' : ' g'}</span>
 		</li>
 	{/each}
 </ul>

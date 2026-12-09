@@ -65,20 +65,20 @@
 </script>
 
 {#if chips.length > 0}
-	<ul class="mt-2 {large ? '' : 'ml-10'} flex flex-wrap gap-1.5">
+	<ul class="mt-2 {large ? '' : 'ml-11'} flex flex-wrap gap-2">
 		{#each chips as chip (chip.key)}
 			<li>
 				<!-- SPEC.md section 9.2: recognised times are timer chips. -->
 				<button
 					type="button"
-					class="inline-flex items-center gap-1.5 rounded-full bg-amber-500/15 px-3 text-xs font-semibold text-amber-800 hover:bg-amber-500/25 dark:text-amber-300 {large
-						? 'min-h-[56px] px-4 text-sm'
-						: 'py-2'}"
+					class="inline-flex items-center gap-1.5 rounded-full bg-primary-soft px-3 text-on-primary-soft transition duration-120
+						ease-standard active:scale-[0.97] {large ? 'min-h-14 px-4 type-label-l' : 'min-h-11 type-label-m'}"
 					title="Timer für {label} starten"
+					aria-label="Timer {formatDuration(chip.seconds)} für {label} starten"
 					onclick={() => start(chip)}
 				>
-					<Icon name="timer" size={large ? 18 : 14} />
-					{formatDuration(chip.seconds)}
+					<Icon name="timer" size={large ? 20 : 18} />
+					<span class="font-num">{formatDuration(chip.seconds)}</span>
 				</button>
 			</li>
 		{/each}
