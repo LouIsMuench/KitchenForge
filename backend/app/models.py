@@ -240,3 +240,17 @@ class ImportJob(SQLModel, table=True):
     error: str | None = None
     result_json: str | None = None  # the validated ImportDraft, unmatched
     created_at: datetime
+
+
+class AppliedOp(SQLModel, table=True):
+    """A write the APK's offline outbox sent with a client op-ID (stage B).
+
+    Recorded in the same transaction as the write itself (`services/ops.py`),
+    so a retried request whose answer got lost is replayed, never applied
+    twice. Not part of the backup; rows older than 30 days are pruned on start.
+    """
+
+    op_id: str = Field(primary_key=True, max_length=64)
+    status_code: int | None = None  # None: applied, answer not stored yet
+    body: str | None = None
+    created_at: datetime

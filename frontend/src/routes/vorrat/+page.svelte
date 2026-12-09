@@ -241,7 +241,7 @@
 					text="Trag ein, was du da hast. Grundzutaten wie Salz und Öl zählen immer als vorhanden."
 				>
 					{#snippet action()}
-						<Button icon="add" write onclick={openAdd}>Zutat hinzufügen</Button>
+						<Button icon="add" write offline onclick={openAdd}>Zutat hinzufügen</Button>
 					{/snippet}
 				</EmptyState>
 			{:else}
@@ -334,7 +334,7 @@
 
 {#if !loading && !loadError && tab === 'vorrat' && $pantryItems.length > 0}
 	<PageActions>
-		<Button icon="add" full write onclick={openAdd}>Zutat hinzufügen</Button>
+		<Button icon="add" full write offline onclick={openAdd}>Zutat hinzufügen</Button>
 	</PageActions>
 {/if}
 
@@ -392,6 +392,6 @@
 	</form>
 	{#snippet actions()}
 		<Button variant="text" onclick={() => sheet?.requestClose()}>Abbrechen</Button>
-		<Button type="submit" write form="pantry-form" disabled={!picked} loading={saving}>Speichern</Button>
+		<Button type="submit" write offline form="pantry-form" disabled={!picked} loading={saving}>Speichern</Button>
 	{/snippet}
 </Sheet>

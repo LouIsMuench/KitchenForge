@@ -28,7 +28,8 @@
 	import { scanBlocker } from '$lib/barcode';
 	import { productDraft } from '$lib/foodSearch';
 	import { isNativeApp } from '$lib/server';
-	import { online, pushToast } from '$lib/stores/ui';
+	import { pushToast } from '$lib/stores/ui';
+	import { editable } from '$lib/stores/outbox';
 	import type { BarcodeProduct, Ingredient, IngredientWrite, LabelField, RecipeSummary } from '$lib/types';
 
 	let ingredients = $state<Ingredient[]>([]);
@@ -278,7 +279,7 @@
 									danger: true,
 									// A menu item cannot be disabled; offline it explains instead (as in mealprep).
 									onclick: () =>
-										$online ? (pendingDelete = ingredient) : pushToast('Offline – Löschen geht wieder mit Verbindung.', 'info')
+										$editable ? (pendingDelete = ingredient) : pushToast('Offline – Löschen geht wieder mit Verbindung.', 'info')
 								}
 							]}
 						/>
@@ -303,7 +304,7 @@
 	{/if}
 
 	<PageActions>
-		<Button icon="add" full write onclick={() => openCreate(visible.length === 0 ? query.trim() : '')}>
+		<Button icon="add" full write offline onclick={() => openCreate(visible.length === 0 ? query.trim() : '')}>
 			<span data-clamp={visible.length === 0 && query.trim() ? '' : undefined} class="min-w-0 truncate">
 				{visible.length === 0 && query.trim() ? `„${query.trim()}“ anlegen` : 'Neue Zutat'}
 			</span>

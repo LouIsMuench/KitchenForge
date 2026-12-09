@@ -39,7 +39,7 @@ from app.routers import (
     tags,
 )
 from app.seed import run_seed
-from app.services import images, video
+from app.services import images, ops, video
 
 # Bumped per release; surfaced in the settings screen (SPEC.md section 9.9).
 APP_VERSION = "0.3.0"
@@ -65,6 +65,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     with Session(engine) as session:
         run_seed(session)
         video.fail_unfinished_jobs(session)
+        ops.prune(session)
     yield
 
 
@@ -95,6 +96,9 @@ app.include_router(ai_settings.router)
 # Phase 7: AI recipe import (image/text → editor draft).
 app.include_router(recipe_import.router)
 app.include_router(label_import.router)
+# Stage B (SPEC.md section 2): replays a write the APK's outbox retries. Inside
+# the passcode check, so a replay needs the same login as the write.
+app.add_middleware(ops.OpIdMiddleware)
 # SPEC.md section 10: when KITCHENFORGE_PASSCODE is set, this guards every /api
 # route; when it is not, the middleware is a pass-through.
 app.add_middleware(auth.PasscodeMiddleware)
@@ -107,7 +111,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=[APK_ORIGIN],
     allow_methods=["*"],
-    allow_headers=["Content-Type"],
+    allow_headers=["Content-Type", "X-Op-Id"],
 )
 
 

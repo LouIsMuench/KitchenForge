@@ -3,6 +3,7 @@
 	import type { IconName } from '$lib/icons';
 	import Icon from './Icon.svelte';
 	import { online } from '$lib/stores/ui';
+	import { isNativeApp } from '$lib/server';
 
 	// Phase 11a primitive: 48 px round icon button; `label` is mandatory
 	// because the icon itself is aria-hidden.
@@ -14,6 +15,8 @@
 		filled?: boolean;
 		/** A write action (11e, like Button): disabled offline, described by the banner. */
 		write?: boolean;
+		/** With `write`: also works offline in the APK, where the outbox keeps it (stage B). */
+		offline?: boolean;
 	};
 	let {
 		icon,
@@ -22,6 +25,7 @@
 		href,
 		filled = false,
 		write = false,
+		offline = false,
 		disabled = false,
 		type = 'button',
 		class: className = '',
@@ -46,7 +50,7 @@
 		><Icon name={icon} {filled} /></a
 	>
 {:else}
-	{@const blocked = write && !$online}
+	{@const blocked = write && !$online && !(offline && isNativeApp())}
 	<button
 		{type}
 		class={cls}

@@ -58,7 +58,8 @@
 		sortInventory,
 		totalFillG
 	} from '$lib/mhd';
-	import { online, pushToast } from '$lib/stores/ui';
+	import { pushToast } from '$lib/stores/ui';
+	import { editable } from '$lib/stores/outbox';
 	import type { Batch, BatchOverview, ContainerProfile, CookSession, RecipeSummary, StorageLocation } from '$lib/types';
 
 	type Tab = 'einraeumen' | 'inventar';
@@ -470,8 +471,8 @@
 											<IconButton
 												icon="check"
 												label="„{batch.recipe_title}“ als verbraucht markieren"
-												disabled={!$online}
-												aria-describedby={$online ? undefined : 'offline-reason'}
+												disabled={!$editable}
+												aria-describedby={$editable ? undefined : 'offline-reason'}
 												onclick={() => consume(batch)}
 											/>
 											<Menu
@@ -483,7 +484,7 @@
 														danger: true,
 														// A Menu item cannot be disabled; offline it says why (SPEC 9.0).
 														onclick: () =>
-															$online
+															$editable
 																? (deleteTarget = batch)
 																: pushToast('Offline – das geht wieder mit Verbindung.', 'error')
 													}

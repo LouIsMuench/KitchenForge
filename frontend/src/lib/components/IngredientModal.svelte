@@ -233,7 +233,7 @@
 	{/if}
 	{#snippet actions()}
 		<Button variant="text" onclick={() => sheet?.requestClose()}>Abbrechen</Button>
-		<Button type="submit" write form={formId} loading={saving}>{editing ? 'Speichern' : 'Anlegen'}</Button>
+		<Button type="submit" write offline form={formId} loading={saving}>{editing ? 'Speichern' : 'Anlegen'}</Button>
 	{/snippet}
 </Sheet>
 

@@ -39,7 +39,23 @@ import type {
 	RecipeWrite,
 	Tag
 } from './types';
-import { fetchOrCached, isCacheable, writeCache } from './offlineCache';
+import { fetchOrCached, isCacheable, readCache, writeCache } from './offlineCache';
+import {
+	NOT_FOUND,
+	drain,
+	newTempId,
+	overlay,
+	pendingOps,
+	resolveIds,
+	resolvePath,
+	tempIdsIn,
+	type Op,
+	type OpMethod,
+	type SendResult
+} from './outbox';
+import { batchResult, ingredientResult, pantryResult, recipeResult } from './offlineWrites';
+import { commitOutbox, outboxState } from './stores/outbox';
+import { get } from 'svelte/store';
 import {
 	DeviceAiError,
 	deviceChat,
@@ -78,14 +94,27 @@ function resolveUrl(path: string): string {
 		// Not status 0: an unconfigured APK is not "offline" (isOffline stays false).
 		throw new ApiError(NO_SERVER, 'Kein Server eingestellt – bitte in den Einstellungen die IP angeben.');
 	}
-	return apiUrl(path);
+	// An entity created offline keeps its temp ID in pages; the Pi knows the real one.
+	return apiUrl(isNativeApp() ? resolvePath(path, outboxState.idMap) : path);
+}
+
+const NOT_FOUND_MESSAGE = 'Nicht gefunden.';
+
+/** A read as the APK shows it: server or cached body plus the pending offline writes. */
+function withOverlay<T>(path: string, body: unknown): T {
+	const shown = overlay(path, body, outboxState.ops);
+	if (shown === NOT_FOUND || shown === undefined) throw new ApiError(404, NOT_FOUND_MESSAGE);
+	return shown as T;
 }
 
 async function request<T>(path: string, init?: RequestInit, timeoutMs = TIMEOUT_MS): Promise<T> {
 	const url = resolveUrl(path);
+	const nativeRead = isNativeApp() && (init?.method ?? 'GET') === 'GET';
+	const resolved = nativeRead ? resolvePath(path, outboxState.idMap) : path;
+	// Created offline and not synced yet: only the outbox knows it.
+	if (nativeRead && tempIdsIn({ path: resolved }).length > 0) return withOverlay<T>(resolved, undefined);
 	// The APK has no service worker, so it caches data reads itself (offlineCache.ts).
-	const cacheKey =
-		isNativeApp() && (init?.method ?? 'GET') === 'GET' && isCacheable(path) ? url : null;
+	const cacheKey = nativeRead && isCacheable(path) ? url : null;
 	const result = await fetchOrCached({
 		send: (wait) => fetch(url, { ...init, signal: AbortSignal.timeout(wait) }),
 		store: localStorage,
@@ -95,7 +124,7 @@ async function request<T>(path: string, init?: RequestInit, timeoutMs = TIMEOUT_
 		setOnline: (value) => online.set(value)
 	});
 	if (result === null) throw new ApiError(0, 'Keine Verbindung zum Server.');
-	if ('cached' in result) return result.cached as T;
+	if ('cached' in result) return withOverlay<T>(resolved, result.cached);
 	const { response } = result;
 
 	if (!response.ok) {
@@ -106,7 +135,93 @@ async function request<T>(path: string, init?: RequestInit, timeoutMs = TIMEOUT_
 	}
 	const body = (await response.json()) as T;
 	if (cacheKey) writeCache(localStorage, cacheKey, body);
-	return body;
+	return nativeRead ? withOverlay<T>(resolved, body) : body;
+}
+
+/* ------------------------------------------------- offline writes (stage B) */
+
+/** The APK's view of a cacheable read, from the cache only (no network). */
+function cachedRead<T>(path: string): T | undefined {
+	const shown = overlay(path, readCache(localStorage, apiUrl(path)), outboxState.ops);
+	return shown === NOT_FOUND ? undefined : (shown as T | undefined);
+}
+
+/**
+ * A write of an offline-capable screen (SPEC.md section 2, stage B). In the
+ * browser a plain request. In the APK it goes straight to the Pi while the
+ * outbox is empty; when the Pi is not reachable (or older writes still wait)
+ * it joins the outbox and the page gets `optimistic()` as the answer.
+ */
+async function write<T>(
+	method: OpMethod,
+	rawPath: string,
+	rawBody: unknown,
+	label: string,
+	optimistic: () => { result: T; tempId?: number }
+): Promise<T> {
+	if (!isNativeApp()) return request<T>(rawPath, { method, ...(rawBody === undefined ? {} : json(rawBody)) });
+	const path = resolvePath(rawPath, outboxState.idMap);
+	const body = resolveIds(rawBody, outboxState.idMap);
+	const id = crypto.randomUUID();
+	if (pendingOps(outboxState).length === 0 && tempIdsIn({ path, body }).length === 0) {
+		const init = body === undefined ? {} : json(body);
+		try {
+			return await request<T>(path, { ...init, method, headers: { ...init.headers, 'X-Op-Id': id } });
+		} catch (error) {
+			// Same op-ID in the outbox: if the Pi did apply it, the retry is a replay.
+			if (!isOffline(error)) throw error;
+		}
+	}
+	const { result, tempId } = optimistic();
+	outboxState.ops.push({ id, method, path, body, tempId, result, label, status: 'pending' });
+	commitOutbox();
+	if (get(online)) void syncOutbox();
+	return result;
+}
+
+async function sendOp(op: Op): Promise<SendResult> {
+	let response: Response;
+	try {
+		response = await fetch(apiUrl(op.path), {
+			method: op.method,
+			headers: { 'Content-Type': 'application/json', 'X-Op-Id': op.id },
+			body: op.body === undefined ? undefined : JSON.stringify(op.body),
+			signal: AbortSignal.timeout(TIMEOUT_MS)
+		});
+	} catch {
+		online.set(false);
+		return null;
+	}
+	online.set(true);
+	if (!response.ok) return { status: response.status, body: null, detail: await readDetail(response) };
+	const body = response.status === 204 ? null : await response.json().catch(() => null);
+	return { status: response.status, body, detail: '' };
+}
+
+let syncing: Promise<{ synced: number; failed: number; done: boolean }> | null = null;
+
+/** Send the outbox to the Pi (APK only); one run at a time. */
+export function syncOutbox(): Promise<{ synced: number; failed: number; done: boolean } | null> {
+	if (!isNativeApp() || needsServerSetup() || pendingOps(outboxState).length === 0) return Promise.resolve(null);
+	syncing ??= drain(outboxState, sendOp, commitOutbox).finally(() => (syncing = null));
+	return syncing;
+}
+
+/** Put a failed change back into the queue (settings screen). */
+export function retryOp(id: string): Promise<unknown> {
+	for (const op of outboxState.ops) if (op.id === id) Object.assign(op, { status: 'pending', error: undefined });
+	commitOutbox();
+	return syncOutbox();
+}
+
+export function discardOp(id: string): void {
+	outboxState.ops = outboxState.ops.filter((op) => op.id !== id);
+	commitOutbox();
+}
+
+/** The temp ID → real ID map, for the layout's URL fix after a sync. */
+export function resolveTempPath(path: string): string {
+	return resolvePath(path, outboxState.idMap);
 }
 
 async function readDetail(response: Response): Promise<string> {
@@ -180,24 +295,33 @@ export function getIngredient(id: number): Promise<Ingredient> {
 }
 
 export function createIngredient(payload: IngredientWrite): Promise<Ingredient> {
-	return request<Ingredient>('/api/ingredients', {
-		method: 'POST',
-		...json(payload)
+	return write('POST', '/api/ingredients', payload, `Zutat „${payload.name.trim()}“ anlegen`, () => {
+		const tempId = newTempId(outboxState);
+		return { tempId, result: ingredientResult(tempId, payload) };
 	});
+}
+
+/** An ingredient as the APK currently shows it (detail or list cache). */
+function cachedIngredient(id: number): Ingredient | undefined {
+	return (
+		cachedRead<Ingredient>(`/api/ingredients/${id}`) ??
+		cachedRead<Ingredient[]>('/api/ingredients')?.find((item) => item.id === id)
+	);
 }
 
 export function updateIngredient(
 	id: number,
 	payload: Partial<IngredientWrite>
 ): Promise<Ingredient> {
-	return request<Ingredient>(`/api/ingredients/${id}`, {
-		method: 'PATCH',
-		...json(payload)
-	});
+	const previous = cachedIngredient(id);
+	return write('PATCH', `/api/ingredients/${id}`, payload, `Zutat „${payload.name ?? previous?.name ?? id}“ ändern`, () => ({
+		result: ingredientResult(id, payload, previous)
+	}));
 }
 
 export function deleteIngredient(id: number): Promise<void> {
-	return request<void>(`/api/ingredients/${id}`, { method: 'DELETE' });
+	const name = cachedIngredient(id)?.name ?? id;
+	return write('DELETE', `/api/ingredients/${id}`, undefined, `Zutat „${name}“ löschen`, () => ({ result: undefined }));
 }
 
 /* -------------------------------------------------------------------- tags */
@@ -231,16 +355,28 @@ export function getRecipe(id: number): Promise<RecipeDetail> {
 	return request<RecipeDetail>(`/api/recipes/${id}`);
 }
 
+/** A recipe as the APK shows it offline, built from the cached catalogue. */
+function offlineRecipe(id: number, payload: RecipeWrite, previous?: RecipeDetail): RecipeDetail {
+	const catalogue = cachedRead<Ingredient[]>('/api/ingredients') ?? [];
+	return recipeResult(id, payload, catalogue, cachedRead<Tag[]>('/api/tags') ?? [], new Date(), previous);
+}
+
 export function createRecipe(payload: RecipeWrite): Promise<RecipeDetail> {
-	return request<RecipeDetail>('/api/recipes', { method: 'POST', ...json(payload) });
+	return write('POST', '/api/recipes', payload, `Rezept „${payload.title.trim()}“ anlegen`, () => {
+		const tempId = newTempId(outboxState);
+		return { tempId, result: offlineRecipe(tempId, payload) };
+	});
 }
 
 export function updateRecipe(id: number, payload: RecipeWrite): Promise<RecipeDetail> {
-	return request<RecipeDetail>(`/api/recipes/${id}`, { method: 'PUT', ...json(payload) });
+	return write('PUT', `/api/recipes/${id}`, payload, `Rezept „${payload.title.trim()}“ ändern`, () => ({
+		result: offlineRecipe(id, payload, cachedRead<RecipeDetail>(`/api/recipes/${id}`))
+	}));
 }
 
 export function deleteRecipe(id: number): Promise<void> {
-	return request<void>(`/api/recipes/${id}`, { method: 'DELETE' });
+	const title = cachedRead<RecipeDetail>(`/api/recipes/${id}`)?.title ?? id;
+	return write('DELETE', `/api/recipes/${id}`, undefined, `Rezept „${title}“ löschen`, () => ({ result: undefined }));
 }
 
 export function uploadRecipeImage(id: number, file: File): Promise<ImageUploadResult> {
@@ -410,12 +546,25 @@ export function listBatches(includeConsumed = false): Promise<Batch[]> {
 	return request<Batch[]>(`/api/batches${search}`);
 }
 
+function cachedBatch(id: number): Batch | undefined {
+	const find = (path: string) => cachedRead<Batch[]>(path)?.find((batch) => batch.id === id);
+	return find('/api/batches') ?? find('/api/batches?include_consumed=true');
+}
+
 export function updateBatch(id: number, payload: BatchPatch): Promise<Batch> {
-	return request<Batch>(`/api/batches/${id}`, { method: 'PATCH', ...json(payload) });
+	const previous = cachedBatch(id);
+	const what = payload.consumed === false ? 'zurücklegen' : payload.consumed ? 'als verbraucht markieren' : 'umlagern';
+	return write('PATCH', `/api/batches/${id}`, payload, `„${previous?.recipe_title ?? id}“ ${what}`, () => {
+		// Without a cached copy the page only needs the changed fields back.
+		if (!previous) return { result: { id, ...payload } as Batch };
+		const dish = cachedRead<RecipeDetail>(`/api/recipes/${previous.recipe_id}`);
+		return { result: batchResult(previous, payload, dish ? dish.ingredients.map((line) => line.ingredient) : null) };
+	});
 }
 
 export function deleteBatch(id: number): Promise<void> {
-	return request<void>(`/api/batches/${id}`, { method: 'DELETE' });
+	const title = cachedBatch(id)?.recipe_title ?? id;
+	return write('DELETE', `/api/batches/${id}`, undefined, `„${title}“ aus dem Inventar löschen`, () => ({ result: undefined }));
 }
 
 /* ----------------------------------------------------------------- pantry */
@@ -430,11 +579,24 @@ export function listPantry(): Promise<PantryItem[]> {
  * The backend upserts on `ingredient_id`, so this serves create and edit.
  */
 export function savePantryItem(payload: PantryItemWrite): Promise<PantryItem> {
-	return request<PantryItem>('/api/pantry', { method: 'POST', ...json(payload) });
+	const existing = cachedRead<PantryItem[]>('/api/pantry')?.find((item) => item.ingredient_id === payload.ingredient_id);
+	const ingredient = cachedIngredient(payload.ingredient_id) ?? existing?.ingredient;
+	return write('POST', '/api/pantry', payload, `Vorrat „${ingredient?.name ?? payload.ingredient_id}“ speichern`, () => {
+		// The POST upserts on the ingredient: an entry already there keeps its ID.
+		const tempId = existing ? undefined : newTempId(outboxState);
+		const result = pantryResult(
+			existing?.id ?? (tempId as number),
+			payload,
+			ingredient ?? ingredientResult(payload.ingredient_id, { name: 'Zutat' }),
+			new Date()
+		);
+		return { tempId, result };
+	});
 }
 
 export function deletePantryItem(id: number): Promise<void> {
-	return request<void>(`/api/pantry/${id}`, { method: 'DELETE' });
+	const name = cachedRead<PantryItem[]>('/api/pantry')?.find((item) => item.id === id)?.ingredient.name ?? id;
+	return write('DELETE', `/api/pantry/${id}`, undefined, `Vorrat „${name}“ löschen`, () => ({ result: undefined }));
 }
 
 /** All recipes ranked by pantry coverage (SPEC.md section 6.6). */

@@ -1,18 +1,19 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { afterNavigate, goto } from '$app/navigation';
+	import { afterNavigate, goto, replaceState } from '$app/navigation';
 	import { page } from '$app/state';
 	import BottomNav from '$lib/components/BottomNav.svelte';
 	import SnackbarHost from '$lib/components/SnackbarHost.svelte';
 	import TimerBar from '$lib/components/TimerBar.svelte';
 	import BottomStack from '$lib/components/ui/BottomStack.svelte';
-	import { fetchAuthStatus, fetchHealth } from '$lib/api';
+	import { fetchAuthStatus, fetchHealth, resolveTempPath, syncOutbox } from '$lib/api';
+	import { pendingCount } from '$lib/stores/outbox';
 	import Button from '$lib/components/ui/Button.svelte';
 	import { isMainPage } from '$lib/back';
 	import { isNativeApp, needsServerSetup } from '$lib/server';
 	import { actionBar, handleNativeBack, trackNavigation } from '$lib/stores/shell';
 	import { activeTimers } from '$lib/stores/timer';
-	import { applyTheme, loadTheme, online } from '$lib/stores/ui';
+	import { applyTheme, loadTheme, online, pushToast } from '$lib/stores/ui';
 	import { initTimerStore } from '$lib/stores/timer';
 	import Icon from '$lib/components/ui/Icon.svelte';
 
@@ -70,6 +71,38 @@
 		return () => removeEventListener('kitchenforge:back', handleNativeBack);
 	});
 
+	// Stage B (SPEC.md section 2): the APK's offline changes go to the Pi when
+	// the app starts or returns to the front, when a request gets through
+	// again, and every 30 s while some are waiting (`online` only flips back on
+	// a request that reaches the Pi).
+	async function sync() {
+		const result = await syncOutbox();
+		if (!result) return;
+		// A page opened on an entity created offline moves to its real ID.
+		const path = resolveTempPath(page.url.pathname);
+		if (path !== page.url.pathname) replaceState(path + page.url.search, page.state);
+		if (result.failed > 0) {
+			pushToast(
+				result.failed === 1 ? 'Eine Änderung wurde nicht übernommen.' : `${result.failed} Änderungen wurden nicht übernommen.`,
+				'error',
+				{ actionLabel: 'Ansehen', onaction: () => void goto('/einstellungen#offline-aenderungen') }
+			);
+		}
+	}
+	onMount(() => {
+		if (!isNativeApp()) return;
+		void sync();
+		const onVisible = () => document.visibilityState === 'visible' && void sync();
+		document.addEventListener('visibilitychange', onVisible);
+		const timer = setInterval(() => $pendingCount > 0 && void sync(), 30_000);
+		const stop = online.subscribe((value) => value && void sync());
+		return () => {
+			document.removeEventListener('visibilitychange', onVisible);
+			clearInterval(timer);
+			stop();
+		};
+	});
+
 	// Decision 7: on a phone the bottom nav shows on the main pages only.
 	const showNav = $derived(isMainPage(page.url.pathname));
 	const timerLast = $derived(!showNav && !$actionBar && $activeTimers.length > 0);
@@ -86,7 +119,16 @@
 		<!-- Neutral (G1): offline is a state, not an alarm; writes are read-only. -->
 		<div class="flex items-center gap-2 bg-surface-2 py-1 pr-1 pl-4 text-text" role="status">
 			<Icon name="cloud_off" size={20} class="shrink-0" />
-			<p id="offline-reason" class="min-w-0 flex-1 type-label-m">Offline – nur Lesen. Speichern geht wieder mit Verbindung.</p>
+			<p id="offline-reason" class="min-w-0 flex-1 type-label-m">
+				{#if isNativeApp()}
+					<!-- Stage B: the APK keeps pantry, inventory, ingredient and recipe edits. -->
+					Offline – Änderungen werden im Heimnetz abgeglichen.{#if $pendingCount > 0}
+						{' '}{$pendingCount === 1 ? '1 wartet.' : `${$pendingCount} warten.`}{/if}
+					Anderes geht erst wieder mit Verbindung.
+				{:else}
+					Offline – nur Lesen. Speichern geht wieder mit Verbindung.
+				{/if}
+			</p>
 			<!-- `online` only flips back on a request that gets through. Tonal, since
 			     primary text on surface-2 stays below 4.5:1. -->
 			<Button variant="tonal" onclick={() => void fetchHealth().catch(() => undefined)}>Erneut prüfen</Button>

@@ -27,7 +27,9 @@ OUT OF SCOPE (nicht bauen):
 - Keine iOS-Unterstützung für den Barcode-Scanner (BarcodeDetector ist
   Chrome/Android-only; auf anderen Browsern den Scanner-Button deaktiviert
   lassen und den Grund als Hinweis anzeigen, CHANGES.md C2).
-- Kein Offline-Schreiben. PWA-Offline = nur lesender Cache.
+- Kein Offline-Schreiben im Browser: PWA-Offline = nur lesender Cache. Die
+  Android-APK darf offline Vorrat, Mealprep-Inventar, Zutaten und Rezepte
+  bearbeiten und gleicht im Heimnetz ab (Abschnitt 2, Ausbaustufe B).
 - Keine Mehrbenutzerverwaltung.
 - KI-Import: kein automatisches Speichern ohne Prüfung, kein Herunterladen von
   Instagram-/TikTok-Links (Nutzungsbedingungen, Login), keine vom Modell
@@ -62,10 +64,28 @@ OUT OF SCOPE (nicht bauen):
   Mealprep, Tara-Profile, Kochsessions) in localStorage und zeigt sie offline
   mit dem Banner aus 9.0; die Übersicht lädt dafür einmal jedes Rezept vor.
   Bilder sind offline nicht verfügbar (Initialen-Kachel).
-  Ausbaustufe B, Rest (geplant, noch nicht gebaut):
-  Offline-Bearbeiten für Vorrat, Mealprep-Inventar, Rezepte und Zutaten mit
-  Abgleich im Heimnetz – ersetzt dann für die APK die Regel „Kein
-  Offline-Schreiben“ aus Abschnitt 1.
+  Offline-Bearbeiten (Ausbaustufe B, gebaut): in der APK gehen Schreibvorgänge
+  für Vorrat (anlegen/ändern/löschen), Mealprep-Inventar (verbraucht/zurück,
+  löschen), Zutaten und Rezepte (anlegen/ändern/löschen, ohne Foto) in eine
+  geordnete Warteschlange in localStorage, wenn der Pi nicht erreichbar ist
+  oder ältere Änderungen noch warten. Jede Änderung trägt eine Op-ID
+  (Header `X-Op-Id`); der Pi speichert sie in derselben Transaktion wie die
+  Änderung und beantwortet eine Wiederholung mit der gespeicherten Antwort,
+  ohne sie erneut auszuführen (Tabelle `appliedop`, nicht im Backup, nach
+  30 Tagen gelöscht). Offline angelegte Einträge bekommen negative Temp-IDs,
+  die nach dem Abgleich überall durch die echte ID ersetzt werden (auch in
+  der URL). Bis dahin zeigen Listen und Details die gecachten Daten mit den
+  wartenden Änderungen darüber; Makros und MHD rechnet die App mit
+  `macros.ts`/`mhd.ts` vor, „Was kann ich kochen?“ bleibt bis zum Abgleich
+  alt. Abgleich beim Start, beim Zurückkehren in die App, sobald eine Anfrage
+  wieder durchkommt, alle 30 s solange etwas wartet und per „Jetzt
+  abgleichen“ in den Einstellungen. Konfliktregel: die letzte Änderung, die
+  den Pi erreicht, gewinnt (keine Versionen). Keine Antwort, Timeout oder 5xx
+  → Abgleich stoppt, die Reihenfolge bleibt. 4xx → diese Änderung gilt als
+  fehlgeschlagen (Einstellungen: „Erneut versuchen“ / „Verwerfen“), der Rest
+  läuft weiter; Änderungen an einem so nie angelegten Eintrag scheitern mit.
+  Ein DELETE mit 404 gilt als erledigt. Nur online: Fotos, Kochmodus,
+  Einräumen, Tara-Profile, KI, Backup, Barcode-Suche.
 - LLM-API (Ergänzung, Abschnitt 6.8): jede OpenAI-kompatible Chat-Completions-API
   (Standard: OpenRouter `https://openrouter.ai/api/v1`; ebenso OpenAI, lokale
   Server wie Ollama/LM Studio). Aufruf mit der Standardbibliothek
@@ -529,7 +549,10 @@ Pfad (Abschnitt 6.1, Backend bleibt Autorität für Makros).
 - Loading: Skeletons; leere Listen: Empty-State mit CTA.
 - Offline: neutrales Banner (`cloud_off`) „Offline – nur Lesen. Speichern geht
   wieder mit Verbindung.“ mit „Erneut prüfen“, wenn die API nicht erreichbar
-  ist; Schreib-Buttons sind dann gesperrt und verweisen auf das Banner;
+  ist; Schreib-Buttons sind dann gesperrt und verweisen auf das Banner. In der
+  APK lautet es „Offline – Änderungen werden im Heimnetz abgeglichen. n
+  warten. Anderes geht erst wieder mit Verbindung.“, und nur die Schreib-Buttons
+  außerhalb von Abschnitt 2 „Offline-Bearbeiten“ sind gesperrt;
   Service Worker cached App-Shell + GET-API (NetworkFirst) + Bilder (CacheFirst).
   Nur über HTTPS (Tailscale Serve) bzw. localhost: über `http://<IP>:8000` gibt
   es keinen Service Worker und damit offline nichts. Die APK: siehe Abschnitt 2.

@@ -30,14 +30,27 @@
 		exportUrl,
 		createContainerProfile,
 		deleteContainerProfile,
+		discardOp,
 		fetchHealth,
 		importBackup,
+		retryOp,
+		syncOutbox,
 		listContainerProfiles,
 		updateContainerProfile
 	} from '$lib/api';
 	import { applyTheme, loadTheme, pushToast, storeTheme, type ThemePreference } from '$lib/stores/ui';
+	import { failedList, pendingCount } from '$lib/stores/outbox';
 	import type { ContainerKind, ContainerProfile } from '$lib/types';
 	import { getServer, isNativeApp, needsServerSetup, normalizeServer, setServer } from '$lib/server';
+
+	// --- Offline changes (APK only, stage B) ---------------------------------
+	let syncing = $state(false);
+	async function syncNow() {
+		syncing = true;
+		const result = await syncOutbox();
+		syncing = false;
+		if (result && !result.done) pushToast('Pi nicht erreichbar – die Änderungen warten weiter.', 'info');
+	}
 
 	// --- Server address (APK only, SPEC.md section 2) ----------------------
 	const native = isNativeApp();
@@ -271,6 +284,34 @@
 			/>
 			<Button type="submit" variant="tonal" icon="home" loading={serverSaving}>Verbinden</Button>
 		</form>
+	</Card>
+
+	<!-- Stage B: what the outbox still holds; failed changes can be retried or dropped. -->
+	<Card class="mt-3 flex flex-col gap-3">
+		<h3 id="offline-aenderungen" class="type-title-s text-text">Offline-Änderungen</h3>
+		{#if $pendingCount === 0 && $failedList.length === 0}
+			<p class="type-body-m text-text-2">Alle Änderungen sind auf dem Pi.</p>
+		{/if}
+		{#if $pendingCount > 0}
+			<p class="type-body-m text-text">
+				{$pendingCount === 1 ? '1 Änderung wartet' : `${$pendingCount} Änderungen warten`} auf den Abgleich im Heimnetz.
+			</p>
+			<Button variant="tonal" icon="refresh" loading={syncing} onclick={syncNow}>Jetzt abgleichen</Button>
+		{/if}
+		{#if $failedList.length > 0}
+			<ul class="flex flex-col gap-3" aria-label="Nicht übernommene Änderungen">
+				{#each $failedList as op (op.id)}
+					<li class="flex flex-col gap-2 rounded-xl border border-border p-3">
+						<p class="type-body-l text-text">{op.label}</p>
+						<p class="type-body-m text-danger">{op.error}</p>
+						<div class="flex flex-wrap gap-2">
+							<Button variant="tonal" icon="refresh" onclick={() => void retryOp(op.id)}>Erneut versuchen</Button>
+							<Button variant="text" icon="delete" onclick={() => discardOp(op.id)}>Verwerfen</Button>
+						</div>
+					</li>
+				{/each}
+			</ul>
+		{/if}
 	</Card>
 {/if}
 

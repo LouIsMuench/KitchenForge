@@ -875,7 +875,7 @@
 					{blockReason}
 				{/if}
 			</p>
-			<Button type="submit" write form="recipe-form" disabled={!valid} loading={saving}>Speichern</Button>
+			<Button type="submit" write offline form="recipe-form" disabled={!valid} loading={saving}>Speichern</Button>
 		</PageActions>
 	</form>
 {/if}
