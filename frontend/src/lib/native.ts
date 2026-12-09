@@ -75,3 +75,17 @@ export async function exitApp(): Promise<void> {
 		// no native bridge (browser): nothing to leave
 	}
 }
+
+/** True inside the APK, where the Capacitor bridge answers native calls. */
+export function hasNativeBridge(): boolean {
+	return typeof (globalThis as { Capacitor?: Bridge }).Capacitor?.nativePromise === 'function';
+}
+
+/**
+ * Phase 11d (K5): keep the display on while cooking. The APK's WebView has no
+ * `navigator.wakeLock`, so KeepAwakePlugin in apk/ sets FLAG_KEEP_SCREEN_ON on
+ * the activity window. Rejects outside the APK.
+ */
+export function setKeepScreenOn(on: boolean): Promise<void> {
+	return call('KeepAwake', on ? 'keepOn' : 'allowSleep');
+}

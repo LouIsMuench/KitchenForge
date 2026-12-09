@@ -16,8 +16,10 @@
 		backLabel?: string;
 		actions?: Snippet;
 		subtitle?: string;
+		/** 11d (K6): a static red dot before the subtitle ("Live · 3 Portionen"). */
+		live?: boolean;
 	};
-	let { title, back, backIcon = 'arrow_back', backLabel = 'Zurück', actions, subtitle }: Props = $props();
+	let { title, back, backIcon = 'arrow_back', backLabel = 'Zurück', actions, subtitle, live = false }: Props = $props();
 
 	function onBack(event: MouseEvent) {
 		if (typeof back === 'function') return back();
@@ -40,7 +42,12 @@
 	{/if}
 	<div class="flex min-w-0 flex-1 flex-col {back ? '' : 'pl-2'}">
 		<h1 class="truncate type-title-m text-text">{title}</h1>
-		{#if subtitle}<p class="truncate type-caption text-text-2">{subtitle}</p>{/if}
+		{#if subtitle}
+			<p class="flex min-w-0 items-center gap-1.5 type-caption text-text-2">
+				{#if live}<span class="size-2 shrink-0 rounded-full bg-danger" aria-hidden="true"></span>{/if}
+				<span class="truncate">{subtitle}</span>
+			</p>
+		{/if}
 	</div>
 	{#if actions}{@render actions()}{/if}
 </header>

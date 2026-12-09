@@ -21,6 +21,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(BackupDownloadPlugin.class);
         registerPlugin(SecureKeyPlugin.class);
         registerPlugin(BackButtonPlugin.class);
+        registerPlugin(KeepAwakePlugin.class);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
         requestLocalNetworkAccess();

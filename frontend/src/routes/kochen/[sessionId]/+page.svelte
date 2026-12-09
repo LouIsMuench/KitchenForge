@@ -1,204 +1,288 @@
 <script lang="ts">
 	/**
-	 * SPEC.md section 9.4 cook mode.
+	 * SPEC.md section 9.4 cook mode, rebuilt in phase 11d.
 	 *
-	 * Live cooking run of one recipe: header with the LIVE badge and the
-	 * "Beenden" action, the ingredient card of actual amounts (overrides stay in
-	 * the session, SPEC.md section 6.4), the large step cards with the current
-	 * step highlighted, and the completion card that derives the net weight from
-	 * the cookware's tare and shows the per-100-g values plus the plate
-	 * calculator.
+	 * App bar with "Live · n Portionen" and the ⋮ menu ("Bildschirm anlassen",
+	 * "Gericht ist fertig", "Kochen abbrechen"; K1, K5, K6); progress
+	 * "Schritt n von m"; the actual amounts collapsed under "Mengen anpassen"
+	 * with autosave (K2, K3); done steps compact, the current one large with a
+	 * primary frame, every step card one tap target (K4); one primary button in
+	 * the BottomStack that follows the progress: "Schritt n abhaken" →
+	 * "Fertig – Gericht wiegen" → "Kochen abschließen" → "Als Mealprep
+	 * einräumen" (K1, K7). Weighing is a guided card: pot → gross weight → net
+	 * and per 100 g → plate calculator (SPEC.md section 6.4).
 	 */
 
-	import { onMount } from 'svelte';
+	import { onDestroy, onMount } from 'svelte';
 	import { page } from '$app/state';
-	import { goto } from '$app/navigation';
-	import Icon from '$lib/components/ui/Icon.svelte';
+	import { beforeNavigate } from '$app/navigation';
+	import Button from '$lib/components/ui/Button.svelte';
+	import Card from '$lib/components/ui/Card.svelte';
 	import ConfirmDialog from '$lib/components/ui/ConfirmDialog.svelte';
+	import EmptyState from '$lib/components/ui/EmptyState.svelte';
+	import Icon from '$lib/components/ui/Icon.svelte';
 	import IconButton from '$lib/components/ui/IconButton.svelte';
-	import { canGoBack, goBack } from '$lib/stores/shell';
-	import MacroChips from '$lib/components/MacroChips.svelte';
+	import LinearProgress from '$lib/components/ui/LinearProgress.svelte';
+	import Menu from '$lib/components/ui/Menu.svelte';
+	import NumberField from '$lib/components/ui/NumberField.svelte';
+	import Select from '$lib/components/ui/Select.svelte';
+	import Skeleton from '$lib/components/ui/Skeleton.svelte';
+	import TopAppBar from '$lib/components/ui/TopAppBar.svelte';
+	import PageActions from '$lib/components/PageActions.svelte';
 	import TimerChips from '$lib/components/TimerChips.svelte';
-	import {
-		ApiError,
-		getCookSession,
-		isOffline,
-		listContainerProfiles,
-		updateCookSession
-	} from '$lib/api';
-	import { cookedPer100g, netWeight, parseGrams, plateMacros, readCheckedSteps, writeCheckedSteps } from '$lib/cook';
-	import { scaleMacros } from '$lib/macros';
+	import UnsavedGuard from '$lib/components/UnsavedGuard.svelte';
+	import { ApiError, getCookSession, isOffline, listContainerProfiles, updateCookSession } from '$lib/api';
+	import { cookedPer100g, netWeight, plateMacros, readCheckedSteps, writeCheckedSteps } from '$lib/cook';
+	import { createKeepAwake, keepAwakeSupported, readKeepAwake, writeKeepAwake } from '$lib/keepAwake';
+	import { replaceTo } from '$lib/stores/shell';
 	import { stepTimerLabel } from '$lib/stores/timer';
 	import { online, pushToast } from '$lib/stores/ui';
+	import { findDurations } from '$lib/time';
 	import type { ContainerProfile, CookSession, MacroValues } from '$lib/types';
 
 	const sessionId = $derived(Number(page.params.sessionId));
+	const OFFLINE_WRITE = 'Offline – das geht wieder mit Verbindung.';
 
 	let session = $state<CookSession | null>(null);
 	let cookware = $state<ContainerProfile[]>([]);
 	let loading = $state(true);
 	let error = $state<string | null>(null);
 
-	/** Step positions ticked off; visual state in localStorage (SPEC.md 9.4). */
+	/** Step positions ticked off; kept in localStorage per cook (SPEC.md 9.4). */
 	let checkedSteps = $state<number[]>([]);
-	/** Draft overrides keyed by session-line id, so typing is not clobbered. */
-	let drafts = $state<Record<number, string>>({});
-	let savingLine = $state<number | null>(null);
 
-	/** Completion card state. */
-	let profileId = $state<number | null>(null);
-	let grossInput = $state('');
+	/* ------------------------------------------------ amounts + autosave */
+
+	let amountsOpen = $state(false);
+	/** What the fields show, keyed by line id; never overwritten by a save. */
+	let amounts = $state<Record<number, number | null>>({});
+	/** Lines typed into since the last successful save. */
+	const dirtyIds = new Set<number>();
+	let saveState = $state<'idle' | 'pending' | 'saving' | 'saved' | 'error'>('idle');
+	let saveError = $state('');
+	let saveTimer: ReturnType<typeof setTimeout> | undefined;
+	let inflight: Promise<void> | null = null;
+
+	/* ---------------------------------------------------------- weighing */
+
+	/**
+	 * True once "Fertig – Gericht wiegen" (or the menu's "Gericht ist fertig") was tapped.
+	 * TODO(ANNahme): the weighing card stays hidden until then (SPEC 9.4 had it
+	 * always visible but inactive), so the steps fill the screen.
+	 */
+	let weighing = $state(false);
+	let profileChoice = $state<number | ''>('');
+	let grossWeight = $state<number | null>(null);
+	let plateWeight = $state<number | null>(250);
 	let finishing = $state(false);
-	/** Plate calculator input, in grams. */
-	let plateInput = $state('250');
 	let confirmCancel = $state(false);
-	/** SPEC.md section 9.4: "Gericht ist fertig" activates the card early. */
-	let forceFinish = $state(false);
+	let cancelling = $state(false);
+	let weighCard = $state<HTMLElement>();
 
-	onMount(async () => {
+	/* ------------------------------------------------------ keep awake */
+
+	const keepAwake = createKeepAwake();
+	let keepAwakeOn = $state(readKeepAwake());
+	let canKeepAwake = $state(false);
+
+	async function load() {
+		loading = true;
+		error = null;
 		try {
-			const [loadedSession, profiles] = await Promise.all([
-				getCookSession(sessionId),
-				listContainerProfiles('cookware')
-			]);
-			apply(loadedSession);
+			const [loaded, profiles] = await Promise.all([getCookSession(sessionId), listContainerProfiles('cookware')]);
 			cookware = profiles;
+			session = loaded;
+			amounts = Object.fromEntries(loaded.ingredients.map((line) => [line.id, line.amount_g]));
+			checkedSteps = loaded.status === 'active' ? readCheckedSteps(loaded.id) : loaded.steps.map((s) => s.position);
+			// TODO(ANNahme): a pot is preselected only when there is exactly one.
+			profileChoice = loaded.cookware_profile_id ?? (profiles.length === 1 ? profiles[0].id : '');
 		} catch (caught) {
-			if (isOffline(caught)) {
-				$online = false;
-				error = 'Offline – die Kochsession ist nicht im Cache.';
-			} else if (caught instanceof ApiError) {
-				error = caught.message;
-			}
+			// request() owns the online flag (offlineCache), so only the text is set here.
+			error = isOffline(caught)
+				? 'Offline – dieser Kochvorgang ist nicht im Cache.'
+				: caught instanceof ApiError
+					? caught.message
+					: 'Der Kochvorgang konnte nicht geladen werden.';
 		} finally {
 			loading = false;
 		}
-	});
-
-	/** Store a freshly loaded session and restore its per-session UI state. */
-	function apply(next: CookSession) {
-		session = next;
-		if (next.status !== 'active') {
-			checkedSteps = next.steps.map((step) => step.position);
-		} else if (checkedSteps.length === 0) {
-			checkedSteps = readCheckedSteps(next.id);
-		}
-		if (next.cookware_profile_id) profileId = next.cookware_profile_id;
 	}
 
+	onMount(() => {
+		canKeepAwake = keepAwakeSupported();
+		void load();
+	});
+
+	// K5: hold the display on only while this cook is live; the APK window
+	// flag is cleared again when the page closes (onDestroy).
+	$effect(() => {
+		void keepAwake.set(session?.status === 'active' && keepAwakeOn && canKeepAwake);
+	});
+
+	onDestroy(() => {
+		void keepAwake.set(false);
+		clearTimeout(saveTimer);
+		void flush();
+	});
+
+	// K3: a pending amount still goes out when the cook leaves the page.
+	beforeNavigate(() => void flush());
+
+	const active = $derived(session?.status === 'active');
+	const steps = $derived(session?.steps ?? []);
+	const doneCount = $derived(steps.filter((s) => checkedSteps.includes(s.position)).length);
 	/** The step the cook is on: the first one not ticked off (SPEC.md 9.4). */
-	const currentPosition = $derived(
-		session ? (session.steps.find((step) => !checkedSteps.includes(step.position))?.position ?? null) : null
-	);
+	const current = $derived(steps.find((s) => !checkedSteps.includes(s.position)) ?? null);
+	const allDone = $derived(current === null);
 
-	const allDone = $derived(session ? session.steps.length > 0 && currentPosition === null : false);
-
-	/**
-	 * SPEC.md section 9.4: the completion card is "aktiv nach letztem Schritt
-	 * oder Button 'Gericht ist fertig'". A stepless recipe has nothing to tick
-	 * off, so its card is active from the start.
-	 */
-	const canFinish = $derived(
-		session ? allDone || forceFinish || session.steps.length === 0 : false
-	);
-
-	const selectedProfile = $derived(cookware.find((item) => item.id === profileId) ?? null);
-
-	/** Live net weight from the typed gross value and the selected tare. */
+	const selectedProfile = $derived(cookware.find((p) => p.id === profileChoice) ?? null);
 	const previewNet = $derived(
-		selectedProfile && parseGrams(grossInput) !== null
-			? netWeight(parseGrams(grossInput)!, selectedProfile.tare_weight_g)
+		selectedProfile && grossWeight != null ? netWeight(grossWeight, selectedProfile.tare_weight_g) : null
+	);
+	const grossError = $derived(
+		selectedProfile && grossWeight != null && grossWeight > 0 && previewNet === null
+			? `Muss schwerer sein als der leere Topf (${Math.round(selectedProfile.tare_weight_g)} g).`
 			: null
 	);
 
 	/** SPEC.md section 6.4: cooked values from the session's raw total. */
 	const cookedValues = $derived.by((): MacroValues | null => {
 		if (!session) return null;
-		const net = session.cooked_weight_g ?? previewNet;
-		if (!net || net <= 0) return null;
-		return cookedPer100g(session.macros.total, net);
+		const net = session.status === 'completed' ? session.cooked_weight_g : previewNet;
+		return net && net > 0 ? cookedPer100g(session.macros.total, net) : null;
 	});
-
-	const plateAmount = $derived(parseGrams(plateInput));
 	const plateValues = $derived(
-		cookedValues && plateAmount ? plateMacros(cookedValues, plateAmount) : null
+		cookedValues && plateWeight && plateWeight > 0 ? plateMacros(cookedValues, plateWeight) : null
 	);
 
-	function formatMacro(value: number): string {
-		return value.toLocaleString('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-	}
+	const changedCount = $derived(
+		session ? session.ingredients.filter((l) => l.amount_g !== l.original_amount_g).length : 0
+	);
 
-	/** CHANGES.md C5: the factor badge reads "×2" or "×1,5", never "×2,0". */
-	function formatFactor(value: number): string {
-		return value.toLocaleString('de-DE', { maximumFractionDigits: 2 });
-	}
+	const fmt0 = (v: number) => Math.round(v).toLocaleString('de-DE');
+	const fmt1 = (v: number) => v.toLocaleString('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+	const fmtFactor = (v: number) => v.toLocaleString('de-DE', { maximumFractionDigits: 2 });
 
-	function stepLabel(position: number): string {
-		return stepTimerLabel(position + 1);
-	}
+	const subtitle = $derived.by(() => {
+		if (!session) return '';
+		const servings = `${session.servings} ${session.servings === 1 ? 'Portion' : 'Portionen'}`;
+		const scaled = session.scale_factor !== 1 ? ` (×${fmtFactor(session.scale_factor)})` : '';
+		const status = { active: 'Live', completed: 'Abgeschlossen', cancelled: 'Abgebrochen' }[session.status];
+		return `${status} · ${servings}${scaled}`;
+	});
 
-	function toggleStep(position: number) {
-		if (!session) return;
-		checkedSteps = checkedSteps.includes(position)
-			? checkedSteps.filter((value) => value !== position)
-			: [...checkedSteps, position];
+	/* -------------------------------------------------------- steps */
+
+	function setStep(position: number, done: boolean) {
+		if (!session || !active) return;
+		checkedSteps = done
+			? [...new Set([...checkedSteps, position])]
+			: checkedSteps.filter((value) => value !== position);
+		// Ticking is local only (SPEC.md 9.4: localStorage), so it is instant and
+		// works offline. TODO(ANNahme): 11d item 4 "optimistisch mit Rücknahme"
+		// has nothing to roll back here, there is no endpoint behind it.
 		writeCheckedSteps(session.id, checkedSteps);
 	}
 
-	/** Push all pending overrides in one request (SPEC.md 6.4). */
-	async function saveOverrides() {
-		if (!session) return;
-		const payload = Object.entries(drafts)
-			.map(([id, value]) => ({ id: Number(id), amount_g: parseGrams(value) }))
-			.filter((entry): entry is { id: number; amount_g: number } => entry.amount_g !== null);
-		if (payload.length === 0) {
-			drafts = {};
-			return;
-		}
-		savingLine = -1;
-		try {
-			apply(await updateCookSession(session.id, { ingredients: payload }));
-			drafts = {};
-			pushToast('Ist-Mengen übernommen.', 'success');
-		} catch (caught) {
-			pushToast(caught instanceof ApiError ? caught.message : 'Speichern fehlgeschlagen.', 'error');
-		} finally {
-			savingLine = null;
+	/** Primary button: tick the current step and bring the next one into view. */
+	function tickCurrent() {
+		if (!current) return;
+		const next = steps.find((s) => s.position > current!.position && !checkedSteps.includes(s.position));
+		setStep(current.position, true);
+		if (next) {
+			requestAnimationFrame(() =>
+				document.getElementById(`step-${next.id}`)?.scrollIntoView({ block: 'center', behavior: motion() })
+			);
 		}
 	}
 
-	/** Reset one line back to the recipe's original amount. */
-	async function resetLine(lineId: number, original: number) {
-		if (!session) return;
-		savingLine = lineId;
-		try {
-			apply(await updateCookSession(session.id, { ingredients: [{ id: lineId, amount_g: original }] }));
-			delete drafts[lineId];
-			drafts = { ...drafts };
-		} catch (caught) {
-			pushToast(caught instanceof ApiError ? caught.message : 'Zurücksetzen fehlgeschlagen.', 'error');
-		} finally {
-			savingLine = null;
-		}
+	function motion(): ScrollBehavior {
+		return matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
 	}
+
+	function startWeighing() {
+		weighing = true;
+		requestAnimationFrame(() => {
+			weighCard?.scrollIntoView({ block: 'start', behavior: motion() });
+			weighCard?.querySelector<HTMLElement>('select')?.focus({ preventScroll: true });
+		});
+	}
+
+	/* ----------------------------------------------- amounts autosave */
+
+	function amountChanged(lineId: number) {
+		dirtyIds.add(lineId);
+		saveState = 'pending';
+		clearTimeout(saveTimer);
+		saveTimer = setTimeout(() => void flush(), 800);
+	}
+
+	function resetLine(lineId: number, original: number) {
+		amounts = { ...amounts, [lineId]: original };
+		dirtyIds.add(lineId);
+		void flush();
+	}
+
+	const validAmount = (v: number | null | undefined): v is number => v != null && v > 0 && v <= 100_000;
+
+	/**
+	 * Push typed amounts (K3): one request at a time, later edits wait for it
+	 * and go in the next one. Only lines typed into are sent, so an untouched
+	 * scaled amount keeps its decimal place.
+	 */
+	async function flush(): Promise<void> {
+		clearTimeout(saveTimer);
+		while (inflight) await inflight;
+		if (!session || session.status !== 'active' || dirtyIds.size === 0) return;
+		const payload = [...dirtyIds]
+			.filter((id) => validAmount(amounts[id]))
+			.map((id) => ({ id, amount_g: amounts[id] as number }));
+		if (payload.length === 0) {
+			saveState = 'pending'; // only unreadable values left; the field shows why
+			return;
+		}
+		for (const { id } of payload) dirtyIds.delete(id);
+		saveState = 'saving';
+		const id = session.id;
+		inflight = (async () => {
+			try {
+				session = await updateCookSession(id, { ingredients: payload });
+				saveState = dirtyIds.size > 0 ? 'pending' : 'saved';
+			} catch (caught) {
+				for (const line of payload) dirtyIds.add(line.id);
+				saveState = 'error';
+				saveError = isOffline(caught)
+					? 'Offline – nicht gespeichert.'
+					: caught instanceof ApiError
+						? caught.message
+						: 'Nicht gespeichert.';
+			} finally {
+				inflight = null;
+			}
+		})();
+		await inflight;
+	}
+
+	/* --------------------------------------------------- finish / cancel */
 
 	async function finish() {
-		if (!session || profileId === null) return;
-		const gross = parseGrams(grossInput);
-		if (gross === null) {
-			pushToast('Bitte das Bruttogewicht eingeben.', 'error');
-			return;
-		}
+		if (!session || selectedProfile === null || grossWeight == null || previewNet === null) return;
 		finishing = true;
 		try {
-			apply(
-				await updateCookSession(session.id, {
-					cookware_profile_id: profileId,
-					gross_weight_g: gross,
-					status: 'completed'
-				})
-			);
-			pushToast('Session abgeschlossen.', 'success');
+			await flush();
+			// Completing with unsaved amounts would lose them (K3): show them instead.
+			if (saveState === 'error' || [...dirtyIds].some((id) => validAmount(amounts[id]))) {
+				amountsOpen = true;
+				pushToast('Die angepassten Mengen sind noch nicht gespeichert.', 'error');
+				return;
+			}
+			session = await updateCookSession(session.id, {
+				cookware_profile_id: selectedProfile.id,
+				gross_weight_g: Math.round(grossWeight),
+				status: 'completed'
+			});
+			checkedSteps = session.steps.map((s) => s.position);
+			pushToast('Kochen abgeschlossen.', 'success');
 		} catch (caught) {
 			pushToast(caught instanceof ApiError ? caught.message : 'Abschließen fehlgeschlagen.', 'error');
 		} finally {
@@ -206,377 +290,421 @@
 		}
 	}
 
-	async function cancelSession() {
+	async function cancelCooking() {
 		if (!session) return;
+		cancelling = true;
 		try {
-			apply(await updateCookSession(session.id, { status: 'cancelled' }));
-			pushToast('Session abgebrochen.', 'info');
-			await goto(`/rezepte/${session.recipe_id}`);
+			clearTimeout(saveTimer);
+			dirtyIds.clear(); // the amounts of a cancelled cook are discarded anyway
+			session = await updateCookSession(session.id, { status: 'cancelled' });
+			confirmCancel = false;
+			pushToast('Kochen abgebrochen.', 'info');
+			await replaceTo(`/rezepte/${session.recipe_id}`);
 		} catch (caught) {
 			pushToast(caught instanceof ApiError ? caught.message : 'Abbrechen fehlgeschlagen.', 'error');
 			confirmCancel = false;
+		} finally {
+			cancelling = false;
 		}
 	}
+
+	const menuItems = $derived([
+		...(canKeepAwake
+			? [
+					{
+						label: 'Bildschirm anlassen',
+						icon: 'light_mode' as const,
+						checked: keepAwakeOn,
+						onclick: () => {
+							keepAwakeOn = !keepAwakeOn;
+							writeKeepAwake(keepAwakeOn);
+						}
+					}
+				]
+			: []),
+		...(weighing ? [] : [{ label: 'Gericht ist fertig', icon: 'scale' as const, onclick: startWeighing }]),
+		{
+			label: 'Kochen abbrechen',
+			icon: 'cancel' as const,
+			danger: true,
+			// A Menu item cannot be disabled; offline it says why instead (SPEC 9.0).
+			onclick: () => ($online ? (confirmCancel = true) : pushToast(OFFLINE_WRITE, 'error'))
+		}
+	]);
 </script>
 
 <svelte:head>
 	<title>{session ? `Kochen: ${session.recipe_title} · KitchenForge` : 'Kochmodus · KitchenForge'}</title>
 </svelte:head>
 
+{#snippet macroLine(values: MacroValues)}
+	<span class="inline-flex flex-wrap items-center gap-x-3 gap-y-1 type-label-m text-text">
+		<span class="inline-flex items-center gap-1"
+			><span class="size-2 rounded-full bg-protein" aria-hidden="true"></span>P
+			<span class="font-num">{fmt1(values.protein)}</span> g</span
+		>
+		<span class="inline-flex items-center gap-1"
+			><span class="size-2 rounded-full bg-carbs" aria-hidden="true"></span>K
+			<span class="font-num">{fmt1(values.carbs)}</span> g</span
+		>
+		<span class="inline-flex items-center gap-1"
+			><span class="size-2 rounded-full bg-fat" aria-hidden="true"></span>F
+			<span class="font-num">{fmt1(values.fat)}</span> g</span
+		>
+	</span>
+{/snippet}
+
 {#if loading}
-	<div class="animate-pulse space-y-4">
-		<div class="h-8 w-2/3 rounded bg-zinc-200 dark:bg-zinc-800"></div>
-		<div class="h-40 rounded-2xl bg-zinc-200 dark:bg-zinc-800"></div>
-		<div class="h-56 rounded-2xl bg-zinc-200 dark:bg-zinc-800"></div>
+	<TopAppBar title="Kochmodus" back="/" />
+	<div class="flex flex-col gap-3" aria-busy="true">
+		<Skeleton class="h-4 w-1/2" />
+		<Skeleton class="h-14 w-full rounded-xl" />
+		<Skeleton class="h-40 w-full rounded-card" />
+		<Skeleton class="h-24 w-full rounded-card" />
 	</div>
 {:else if !session}
-	<div class="rounded-xl border border-dashed border-zinc-300 px-6 py-12 text-center dark:border-zinc-700">
-		<p class="mb-4 font-medium">{error ?? 'Kochsession nicht gefunden.'}</p>
-		<a href="/" class="inline-flex min-h-[44px] items-center rounded-lg bg-amber-600 px-4 py-2.5 font-medium text-white">
-			Zur Übersicht
-		</a>
-	</div>
+	<TopAppBar title="Kochmodus" back="/" />
+	<EmptyState icon="error" title="Kochvorgang nicht verfügbar" text={error ?? 'Kochvorgang nicht gefunden.'}>
+		{#snippet action()}
+			<div class="flex flex-wrap justify-center gap-2">
+				{#if error}<Button variant="tonal" icon="refresh" onclick={load}>Erneut versuchen</Button>{/if}
+				<Button variant="text" href="/">Zur Übersicht</Button>
+			</div>
+		{/snippet}
+	</EmptyState>
 {:else}
-	<!-- Header: title, LIVE badge (or the final status) and "Beenden" (9.4). -->
-	<header class="mb-4 flex items-start gap-3">
-		<!-- D1 (11b): back through the history, else to the recipe. The full
-		     app bar of the cooking mode comes with 11d. -->
-		<IconButton
-			icon="arrow_back"
-			label="Zurück"
-			href="/rezepte/{session.recipe_id}"
-			onclick={(event) => {
-				if (!canGoBack()) return;
-				event.preventDefault();
-				goBack();
-			}}
-		/>
-		<div class="min-w-0 flex-1">
-			<h1 class="truncate text-xl font-semibold tracking-tight">{session.recipe_title}</h1>
-			<p class="mt-1 flex items-center gap-2">
-				{#if session.status === 'active'}
-					<span class="inline-flex items-center gap-1 rounded-full bg-red-500/15 px-2 py-0.5 text-xs font-bold tracking-wide text-red-600 dark:text-red-400">
-						<span class="size-2 animate-pulse rounded-full bg-red-500" aria-hidden="true"></span>
-						LIVE
+	<TopAppBar title={session.recipe_title} back="/rezepte/{session.recipe_id}" {subtitle} live={active}>
+		{#snippet actions()}
+			{#if active}<Menu items={menuItems} />{/if}
+		{/snippet}
+	</TopAppBar>
+
+	<div class="flex flex-col gap-3">
+		{#if steps.length > 0}
+			<!-- Progress "Schritt n von m" (11d item 1). -->
+			<div class="flex flex-col gap-2">
+				<p class="flex justify-between gap-3 type-label-m text-text-2">
+					<span>
+						{#if allDone}Alle Schritte erledigt{:else}Schritt
+							<span class="font-num">{steps.indexOf(current!) + 1}</span> von
+							<span class="font-num">{steps.length}</span>{/if}
 					</span>
-				{:else if session.status === 'completed'}
-					<span class="inline-flex items-center gap-1 rounded-full bg-green-500/15 px-2 py-0.5 text-xs font-semibold text-green-700 dark:text-green-400">
-						<Icon name="check" size={13} />
-						Abgeschlossen
-					</span>
-				{:else}
-					<span class="rounded-full bg-zinc-200 px-2 py-0.5 text-xs font-semibold text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
-						Abgebrochen
-					</span>
-				{/if}
-				<span class="text-xs text-text-3">
-					{session.servings} {session.servings === 1 ? 'Portion' : 'Portionen'}
-				</span>
-				{#if session.scale_factor !== 1}
-					<!-- CHANGES.md C5: the session started from a scaled detail page. -->
-					<span
-						class="inline-flex items-center rounded-full bg-amber-500/15 px-2 py-0.5 text-xs font-semibold text-amber-700 dark:text-amber-300"
-						title="Aus der Detailseite skaliert übernommen – das Basisrezept bleibt unverändert."
-					>
-						skaliert ×{formatFactor(session.scale_factor)}
-					</span>
-				{/if}
-			</p>
-		</div>
-		{#if session.status === 'active'}
-			<button
-				type="button"
-				class="flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-lg border border-zinc-300 px-3 py-2 text-sm font-medium text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
-				onclick={() => (confirmCancel = true)}
-			>
-				<!-- TODO(ANNahme): Lucide "Square" has no symbol in the plan (the button moves into the ⋮ menu in 11d); "cancel" until then. -->
-				<Icon name="cancel" size={15} />
-				Beenden
-			</button>
+					<span><span class="font-num">{doneCount}</span> erledigt</span>
+				</p>
+				<LinearProgress value={doneCount} max={steps.length} label="Fortschritt" />
+			</div>
 		{/if}
-	</header>
 
-	<!-- Card "Zutaten (Ist-Mengen)" (SPEC.md section 9.4). -->
-	<section class="mb-4 rounded-2xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900">
-		<h2 class="mb-1 flex items-center gap-2 font-semibold">
-			<Icon name="restaurant" size={18} />
-			Zutaten (Ist-Mengen)
-		</h2>
-		<p class="mb-3 text-xs text-zinc-500 dark:text-zinc-400">
-			Änderungen gelten nur für diese Session.
-		</p>
-
-		<ul class="divide-y divide-zinc-200 dark:divide-zinc-800">
-			{#each session.ingredients as line (line.id)}
-				{@const draft = drafts[line.id] ?? String(Math.round(line.amount_g))}
-				{@const changed = line.amount_g !== line.original_amount_g}
-				<li class="flex items-center gap-2 py-2">
-					<div class="min-w-0 flex-1">
-						<p class="truncate text-sm font-medium">{line.ingredient.name}</p>
-						<p class="text-xs text-zinc-500 dark:text-zinc-400">
-							{#if changed}
-								<span class="line-through">{Math.round(line.original_amount_g)} g</span>
-								<span class="mx-1">→</span>
-							{/if}
-							{Math.round(line.amount_g)} g
-						</p>
-					</div>
-					<input
-						type="number"
-						inputmode="numeric"
-						min="1"
-						step="1"
-						class="min-h-[44px] w-24 rounded-lg border border-zinc-300 bg-white px-3 py-2 text-right text-base dark:border-zinc-700 dark:bg-zinc-950"
-						aria-label="Ist-Menge {line.ingredient.name} in Gramm"
-						disabled={session.status !== 'active'}
-						value={draft}
-						oninput={(event) => (drafts = { ...drafts, [line.id]: event.currentTarget.value })}
-					/>
-					<button
-						type="button"
-						class="flex size-11 shrink-0 items-center justify-center rounded-lg border border-zinc-300 text-zinc-500 hover:bg-zinc-100 disabled:opacity-40 dark:border-zinc-700 dark:hover:bg-zinc-800"
-						aria-label="{line.ingredient.name} auf Originalmenge zurücksetzen"
-						title="Auf Originalmenge zurücksetzen"
-						disabled={session.status !== 'active' || savingLine === line.id}
-						onclick={() => resetLine(line.id, line.original_amount_g)}
-					>
-						<Icon name="restart_alt" size={16} />
-					</button>
-				</li>
-			{/each}
-		</ul>
-
-		<div class="mt-3 flex items-center justify-between gap-3 border-t border-zinc-200 pt-3 dark:border-zinc-800">
-			<p class="text-sm">
-				<span class="text-zinc-500 dark:text-zinc-400">Roh gesamt:</span>
-				<span class="font-semibold">{Math.round(session.raw_total_weight_g)} g</span>
-				{#if Math.round(session.raw_total_weight_g) !== Math.round(session.recipe_total_weight_g)}
-					<span class="ml-1 text-xs text-zinc-500 dark:text-zinc-400">
-						(Rezept: {Math.round(session.recipe_total_weight_g)} g)
-					</span>
-				{/if}
-			</p>
+		<!-- K2: actual amounts collapsed above the steps, saved automatically (K3). -->
+		<section
+			class="rounded-xl border border-border bg-surface"
+			aria-label="Mengen"
+			onfocusout={() => void flush()}
+		>
 			<button
 				type="button"
-				class="min-h-[44px] rounded-lg bg-amber-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
-				disabled={session.status !== 'active' || Object.keys(drafts).length === 0 || savingLine === -1}
-				onclick={saveOverrides}
+				class="flex min-h-15 w-full items-center gap-3 rounded-xl py-2.5 pr-3 pl-4 text-left active:bg-surface-2"
+				aria-expanded={amountsOpen}
+				aria-controls="amounts-panel"
+				onclick={() => (amountsOpen = !amountsOpen)}
 			>
-				Ist-Mengen speichern
+				<Icon name="scale" class="text-text-2" />
+				<span class="flex min-w-0 flex-1 flex-col">
+					<span class="type-label-l text-text">{active ? 'Mengen anpassen' : 'Mengen'}</span>
+					<span class="type-caption text-text-2" aria-live="polite">
+						{#if saveState === 'saving'}Speichert …
+						{:else if saveState === 'error'}<span class="text-danger">{saveError}</span>
+						{:else if saveState === 'saved'}Gespeichert · das Rezept bleibt unverändert
+						{:else if changedCount > 0}<span class="font-num">{changedCount}</span>
+							{changedCount === 1 ? 'Änderung' : 'Änderungen'} · das Rezept bleibt unverändert
+						{:else}Roh gesamt <span class="font-num">{fmt0(session.raw_total_weight_g)}</span> g{/if}
+					</span>
+				</span>
+				<Icon name={amountsOpen ? 'expand_less' : 'expand_more'} class="text-text-2" />
 			</button>
-		</div>
 
-		<p class="mt-3 text-xs text-zinc-500 dark:text-zinc-400">
-			Roh-Nährwerte dieser Session: {session.macros.total.kcal} kcal · P {formatMacro(session.macros.total.protein)} g ·
-			K {formatMacro(session.macros.total.carbs)} g · F {formatMacro(session.macros.total.fat)} g
-		</p>
-	</section>
+			{#if amountsOpen}
+				<div id="amounts-panel" class="border-t border-border px-4 pt-1 pb-4">
+					<ul class="divide-y divide-border">
+						{#each session.ingredients as line (line.id)}
+							{@const changed = line.amount_g !== line.original_amount_g}
+							<li class="flex items-center gap-2 py-2">
+								<div class="min-w-0 flex-1">
+									<p class="type-body-m text-text">{line.ingredient.name}</p>
+									<p class="type-caption text-text-2">
+										{#if changed}
+											Rezept <span class="font-num line-through">{fmt0(line.original_amount_g)}</span> g
+										{:else}
+											wie im Rezept
+										{/if}
+									</p>
+								</div>
+								<!-- TODO(ANNahme): amounts are locked offline, like every write. -->
+								<NumberField
+									class="w-28 shrink-0"
+									label="Menge {line.ingredient.name}"
+									hideLabel
+									unit="g"
+									inputmode="numeric"
+									min={1}
+									max={100000}
+									disabled={!active || !$online}
+									bind:value={() => amounts[line.id] ?? null, (v) => (amounts = { ...amounts, [line.id]: v })}
+									oninput={() => amountChanged(line.id)}
+								/>
+								<IconButton
+									icon="restart_alt"
+									label="{line.ingredient.name} auf die Rezeptmenge zurücksetzen"
+									disabled={!active || !$online || !changed}
+									aria-describedby={$online ? undefined : 'offline-reason'}
+									onclick={() => resetLine(line.id, line.original_amount_g)}
+								/>
+							</li>
+						{/each}
+					</ul>
+					{#if saveState === 'error'}
+						<Button variant="tonal" icon="refresh" class="mt-2" onclick={() => void flush()}>Erneut speichern</Button>
+					{/if}
+					<p class="mt-3 type-caption text-text-2">
+						Roh gesamt <span class="font-num">{fmt0(session.raw_total_weight_g)}</span> g
+						{#if Math.round(session.raw_total_weight_g) !== Math.round(session.recipe_total_weight_g)}
+							(Rezept <span class="font-num">{fmt0(session.recipe_total_weight_g)}</span> g)
+						{/if}
+						· <span class="font-num">{fmt0(session.macros.total.kcal)}</span> kcal roh. Änderungen gelten nur für
+						diesen Kochvorgang.
+					</p>
+				</div>
+			{/if}
+		</section>
 
-	<!-- Card "Schritte" (SPEC.md section 9.4). -->
-	{#if session.steps.length > 0}
-		<section class="mb-4">
-			<h2 class="mb-2 flex items-center gap-2 text-lg font-semibold">
-				<Icon name="skillet" size={20} />
-				Schritte
-			</h2>
-			<ol class="space-y-3">
-				{#each session.steps as step (step.id)}
+		<!-- Steps: done compact, current large with a primary frame, the rest
+		     plain. The number-and-text area is the tap target (K4); timer chips
+		     sit beside it, since a button cannot hold buttons. -->
+		{#if steps.length > 0}
+			<ol class="flex flex-col gap-3" aria-label="Schritte">
+				{#each steps as step (step.id)}
 					{@const done = checkedSteps.includes(step.position)}
-					{@const current = currentPosition === step.position}
-					<li
-						class="rounded-2xl border-2 p-4 transition {current
-							? 'border-amber-500 bg-amber-50/60 dark:bg-amber-950/20'
-							: 'border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900'} {done ? 'opacity-60' : ''}"
-					>
-						<div class="flex gap-3">
+					{@const isCurrent = current?.id === step.id}
+					{@const hasTimer = !!step.duration_seconds || findDurations(step.text).length > 0}
+					<li id="step-{step.id}" class="scroll-mt-20 scroll-mb-40">
+						{#if done}
 							<button
 								type="button"
-								class="flex size-9 shrink-0 items-center justify-center rounded-full text-sm font-semibold {done
-									? 'bg-green-500 text-white'
-									: current
-										? 'bg-amber-600 text-white'
-										: 'bg-zinc-200 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-200'}"
-								aria-pressed={done}
-								aria-label="Schritt {step.position + 1} {done ? 'wieder öffnen' : 'abhaken'}"
-								onclick={() => toggleStep(step.position)}
+								aria-pressed="true"
+								disabled={!active}
+								class="flex min-h-14 w-full items-center gap-3 rounded-xl border border-border bg-surface px-4 py-2 text-left text-text-2 active:bg-surface-2"
+								onclick={() => setStep(step.position, false)}
 							>
-								{#if done}
-									<Icon name="check" size={18} />
-								{:else}
-									{step.position + 1}
-								{/if}
+								<Icon name="check_circle" filled class="text-success" />
+								<span class="min-w-0 flex-1 truncate type-body-m">
+									<span class="sr-only">Erledigt: </span><span class="font-num">{step.position + 1}</span>. {step.text}
+								</span>
 							</button>
-							<p class="flex-1 text-base leading-relaxed {done ? 'line-through' : ''}">
-								{step.text}
-							</p>
-						</div>
-						{#if step.duration_seconds || step.text}
-							<TimerChips
-								text={step.text}
-								label={stepLabel(step.position)}
-								fallbackSeconds={step.duration_seconds}
-								large
-							/>
+						{:else if isCurrent}
+							<div class="rounded-card border-2 border-primary bg-surface shadow-1">
+								<button
+									type="button"
+									aria-pressed="false"
+									disabled={!active}
+									class="flex w-full flex-col gap-2 rounded-[18px] px-4 pt-4 pb-3 text-left text-text active:bg-surface-2"
+									onclick={() => setStep(step.position, true)}
+								>
+									<span class="flex w-full items-center justify-between">
+										<span class="inline-flex items-center gap-2 type-label-m text-primary">
+											<span
+												class="grid size-7 place-items-center rounded-full bg-primary font-num type-label-l text-on-primary"
+												>{step.position + 1}</span
+											>Jetzt
+										</span>
+										<Icon name="radio_button_unchecked" class="text-text-2" />
+									</span>
+									<span class="type-body-xl">
+										<span class="sr-only">Schritt {step.position + 1}: </span>{step.text}
+									</span>
+								</button>
+								{#if hasTimer}
+									<div class="px-4 pb-4">
+										<TimerChips
+											text={step.text}
+											label={stepTimerLabel(step.position + 1)}
+											fallbackSeconds={step.duration_seconds}
+											large
+										/>
+									</div>
+								{/if}
+							</div>
+						{:else}
+							<div class="rounded-card border border-border bg-surface">
+								<button
+									type="button"
+									aria-pressed="false"
+									disabled={!active}
+									class="flex w-full gap-3 rounded-[19px] px-4 py-3.5 text-left active:bg-surface-2"
+									onclick={() => setStep(step.position, true)}
+								>
+									<span
+										class="grid size-7 shrink-0 place-items-center rounded-full border-[1.5px] border-outline font-num type-label-l text-text-2"
+										aria-hidden="true">{step.position + 1}</span
+									>
+									<span class="min-w-0 flex-1 type-body-l text-text-2">
+										<span class="sr-only">Schritt {step.position + 1}: </span>{step.text}
+									</span>
+								</button>
+								{#if hasTimer}
+									<div class="pr-4 pb-3.5 pl-14">
+										<TimerChips
+											text={step.text}
+											label={stepTimerLabel(step.position + 1)}
+											fallbackSeconds={step.duration_seconds}
+											large
+										/>
+									</div>
+								{/if}
+							</div>
 						{/if}
 					</li>
 				{/each}
 			</ol>
-		</section>
+		{/if}
+
+		{#if active && weighing}
+			<!-- 11d item 2: guided weighing, pot → gross → net and per 100 g → plate. -->
+			<section bind:this={weighCard} class="scroll-mt-20" aria-labelledby="weigh-title">
+				<Card class="flex flex-col gap-4">
+					<h2 id="weigh-title" class="flex items-center gap-2 type-title-m text-text">
+						<Icon name="scale" class="text-text-2" />Gericht wiegen
+					</h2>
+					{#if cookware.length === 0}
+						<p class="type-body-m text-text-2">
+							Es gibt noch kein Kochgeschirr mit Leergewicht. Lege es in den
+							<a href="/einstellungen" class="font-semibold text-primary underline">Einstellungen</a> an.
+						</p>
+					{:else}
+						<Select
+							label="1. Topf oder Pfanne"
+							bind:value={profileChoice}
+							options={[
+								{ value: '', label: 'Bitte wählen …' },
+								...cookware.map((p) => ({ value: p.id, label: `${p.name} · ${fmt0(p.tare_weight_g)} g leer` }))
+							]}
+						/>
+						<NumberField
+							label="2. Gewicht mit Topf"
+							unit="g"
+							inputmode="numeric"
+							min={1}
+							disabled={!selectedProfile}
+							bind:value={grossWeight}
+							hint={selectedProfile ? `Der Topf wiegt leer ${fmt0(selectedProfile.tare_weight_g)} g.` : 'Erst den Topf wählen.'}
+							error={grossError}
+						/>
+						<div class="rounded-xl bg-surface-2 px-4 py-3" aria-live="polite">
+							<p class="type-label-m text-text-2">3. Gekochtes Gericht</p>
+							{#if previewNet !== null && cookedValues}
+								<p class="mt-1 flex flex-wrap items-baseline gap-x-2">
+									<span class="font-num type-title-l text-text">{fmt0(previewNet)} g</span>
+									<span class="type-body-m text-text-2">netto</span>
+								</p>
+								<p class="mt-2 type-body-m text-text">
+									pro 100 g: <span class="font-num font-semibold">{fmt0(cookedValues.kcal)}</span> kcal
+								</p>
+								<div class="mt-1">{@render macroLine(cookedValues)}</div>
+							{:else}
+								<p class="mt-1 type-body-m text-text-2">Erscheint nach dem Wiegen.</p>
+							{/if}
+						</div>
+						{#if cookedValues}
+							<NumberField label="4. Teller-Rechner" unit="g" inputmode="numeric" min={1} bind:value={plateWeight} />
+							{#if plateValues && plateWeight}
+								<p class="-mt-2 type-body-m text-text">
+									<span class="font-num">{fmt0(plateWeight)}</span> g:
+									<span class="font-num font-semibold">{fmt0(plateValues.kcal)}</span> kcal
+								</p>
+								<div class="-mt-3">{@render macroLine(plateValues)}</div>
+							{/if}
+						{/if}
+					{/if}
+				</Card>
+			</section>
+		{:else if session.status === 'completed'}
+			<section aria-labelledby="result-title">
+				<Card class="flex flex-col gap-4">
+					<h2 id="result-title" class="flex items-center gap-2 type-title-m text-text">
+						<Icon name="check_circle" filled class="text-success" />Fertig gekocht
+					</h2>
+					<div class="rounded-xl bg-surface-2 px-4 py-3">
+						<p class="flex flex-wrap items-baseline gap-x-2">
+							<span class="font-num type-title-l text-text">{fmt0(session.cooked_weight_g ?? 0)} g</span>
+							<span class="type-body-m text-text-2">netto</span>
+						</p>
+						{#if cookedValues}
+							<p class="mt-2 type-body-m text-text">
+								pro 100 g: <span class="font-num font-semibold">{fmt0(cookedValues.kcal)}</span> kcal
+							</p>
+							<div class="mt-1">{@render macroLine(cookedValues)}</div>
+						{/if}
+					</div>
+					{#if cookedValues}
+						<NumberField label="Teller-Rechner" unit="g" inputmode="numeric" min={1} bind:value={plateWeight} />
+						{#if plateValues && plateWeight}
+							<p class="-mt-2 type-body-m text-text">
+								<span class="font-num">{fmt0(plateWeight)}</span> g:
+								<span class="font-num font-semibold">{fmt0(plateValues.kcal)}</span> kcal
+							</p>
+							<div class="-mt-3">{@render macroLine(plateValues)}</div>
+						{/if}
+					{/if}
+				</Card>
+			</section>
+		{:else if session.status === 'cancelled'}
+			<p class="flex items-center gap-2 rounded-xl bg-surface-2 px-4 py-3 type-body-m text-text-2">
+				<Icon name="info" />Dieser Kochvorgang wurde abgebrochen. Das Rezept ist unverändert.
+			</p>
+		{/if}
+	</div>
+
+	<!-- K1: one primary action that follows the progress.
+	     TODO(ANNahme): "Kochen abschließen" lives here, not inside the card
+	     (plan 11d item 2), so there is only ever one primary button. -->
+	{#if active}
+		<PageActions>
+			{#if weighing}
+				<Button
+					full
+					write
+					icon="check"
+					class="whitespace-nowrap"
+					disabled={previewNet === null}
+					loading={finishing}
+					onclick={finish}>Kochen abschließen</Button
+				>
+			{:else if !allDone}
+				<Button full icon="check" class="whitespace-nowrap" onclick={tickCurrent}
+					>Schritt {steps.indexOf(current!) + 1} abhaken</Button
+				>
+			{:else}
+				<Button full icon="scale" class="whitespace-nowrap" onclick={startWeighing}>Fertig – Gericht wiegen</Button>
+			{/if}
+		</PageActions>
+	{:else if session.status === 'completed'}
+		<PageActions>
+			<Button full icon="takeout_dining" class="whitespace-nowrap" href="/mealprep?session={session.id}"
+				>Als Mealprep einräumen</Button
+			>
+		</PageActions>
 	{/if}
 
-	<!-- Card "Fertigstellung" (SPEC.md section 9.4). -->
-	<section
-		class="mb-4 rounded-2xl border p-4 {canFinish || session.status !== 'active'
-			? 'border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900'
-			: 'border-dashed border-zinc-300 dark:border-zinc-700'}"
-	>
-		<h2 class="mb-1 flex items-center gap-2 font-semibold">
-			<Icon name="scale" size={18} />
-			Fertigstellung
-		</h2>
-
-		{#if session.status === 'active' && !canFinish}
-			<p class="mb-3 text-xs text-text-3">
-				Aktiv nach dem letzten Schritt – oder jetzt schon starten.
-			</p>
-			<button
-				type="button"
-				class="mb-3 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-amber-600 px-4 py-2.5 font-semibold text-amber-700 dark:text-amber-400"
-				onclick={() => (forceFinish = true)}
-			>
-				<Icon name="local_fire_department" size={18} />
-				Gericht ist fertig
-			</button>
-		{/if}
-
-		<div class={session.status === 'active' && !canFinish ? 'pointer-events-none opacity-50' : ''}>
-			{#if session.status === 'active'}
-				<!-- 1. Cookware select, showing the tare weight. -->
-				<label class="mb-3 block">
-					<span class="mb-1 block text-sm font-medium">Kochgeschirr (Tara)</span>
-					<select
-						class="min-h-[44px] w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-base dark:border-zinc-700 dark:bg-zinc-950"
-						bind:value={profileId}
-					>
-						<option value={null}>Bitte wählen …</option>
-						{#each cookware as profile (profile.id)}
-							<option value={profile.id}>
-								{profile.name} · {Math.round(profile.tare_weight_g)} g
-							</option>
-						{/each}
-					</select>
-				</label>
-
-				<!-- 2. Gross weight, with the live net weight underneath. -->
-				<label class="mb-3 block">
-					<span class="mb-1 block text-sm font-medium">Bruttogewicht inkl. Topf (g)</span>
-					<input
-						type="number"
-						inputmode="numeric"
-						min="1"
-						step="1"
-						bind:value={grossInput}
-						placeholder="z. B. 1700"
-						class="min-h-[44px] w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-base dark:border-zinc-700 dark:bg-zinc-950"
-					/>
-				</label>
-				<p class="mb-4 rounded-lg bg-zinc-100 px-3 py-2 text-sm dark:bg-zinc-800">
-					Netto-Endgewicht:
-					{#if previewNet !== null}
-						<span class="font-semibold">{previewNet} g</span>
-					{:else if selectedProfile && parseGrams(grossInput) !== null}
-						<!-- Only an actual entry can be wrong; an empty form is not an error. -->
-						<span class="text-red-600 dark:text-red-400">
-							muss größer als 0 g sein (Tara {Math.round(selectedProfile.tare_weight_g)} g)
-						</span>
-					{:else}
-						<span class="text-zinc-500 dark:text-zinc-400">
-							{selectedProfile ? 'Bruttogewicht eingeben' : 'Kochgeschirr wählen'}
-						</span>
-					{/if}
-				</p>
-
-				<button
-					type="button"
-					class="mb-3 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-amber-600 px-4 py-2.5 font-semibold text-white disabled:opacity-50"
-					disabled={finishing || profileId === null || previewNet === null}
-					onclick={finish}
-				>
-					<!-- SPEC.md section 9.4 step 5 names this "Session abschließen"; the
-					     unlock button above already says "Gericht ist fertig". -->
-					<Icon name="local_fire_department" size={18} />
-					{finishing ? 'Schließt ab …' : 'Session abschließen'}
-				</button>
-			{:else}
-				<p class="mb-4 rounded-lg bg-zinc-100 px-3 py-2 text-sm dark:bg-zinc-800">
-					Netto-Endgewicht: <span class="font-semibold">{Math.round(session.cooked_weight_g ?? 0)} g</span>
-				</p>
-			{/if}
-
-			<!-- 3. Per-100-g values of the finished dish. -->
-			{#if cookedValues}
-				<div class="mb-4 rounded-xl bg-amber-500/10 p-3 dark:bg-amber-950/30">
-					<p class="mb-2 text-sm font-semibold">Pro 100 g gekocht</p>
-					<p class="mb-2 flex items-baseline gap-2">
-						<span class="text-2xl font-bold text-amber-700 dark:text-amber-400">{cookedValues.kcal}</span>
-						<span class="text-sm text-zinc-600 dark:text-zinc-300">kcal</span>
-					</p>
-					<MacroChips macros={cookedValues} />
-				</div>
-
-				<!-- 4. Plate calculator (SPEC.md section 6.4). -->
-				<label class="block">
-					<span class="mb-1 block text-sm font-medium">Teller-Rechner (g)</span>
-					<input
-						type="number"
-						inputmode="numeric"
-						min="1"
-						step="1"
-						bind:value={plateInput}
-						class="min-h-[44px] w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-base dark:border-zinc-700 dark:bg-zinc-950"
-					/>
-				</label>
-				{#if plateValues && plateAmount}
-					<p class="mt-3 rounded-lg bg-zinc-100 px-3 py-2 text-sm dark:bg-zinc-800">
-						{plateAmount} g:
-						<span class="font-semibold text-amber-700 dark:text-amber-400">{plateValues.kcal} kcal</span>
-						· P {formatMacro(plateValues.protein)} g · K {formatMacro(plateValues.carbs)} g · F {formatMacro(
-							plateValues.fat
-						)} g
-					</p>
-				{/if}
-			{:else}
-				<p class="text-sm text-text-3">
-					Die gekochten Werte erscheinen, sobald das Netto-Endgewicht bekannt ist.
-				</p>
-			{/if}
-		</div>
-
-		{#if session.status === 'completed'}
-			<!-- 5. Mealprep (SPEC.md section 9.4 step 5): the completed dish can be
-			     arranged straight into containers, pre-filled with this session. -->
-			<a
-				href="/mealprep?session={session.id}"
-				class="mt-4 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-amber-600 bg-amber-50 px-4 py-3 font-semibold text-amber-800 hover:bg-amber-100 dark:bg-amber-950/40 dark:text-amber-300 dark:hover:bg-amber-950/60"
-			>
-				<Icon name="ac_unit" size={18} />
-				Als Mealprep einräumen
-			</a>
-		{/if}
-	</section>
-
-	<!-- Original-werte hint: the session never changed the recipe (6.4). -->
-	<p class="mb-2 text-center text-xs text-text-3">
-		Das Basisrezept bleibt unverändert.
-	</p>
+	<!-- A typed gross weight is the only input autosave does not cover. -->
+	<UnsavedGuard dirty={active && weighing && grossWeight != null && !finishing} />
 {/if}
 
 <ConfirmDialog
 	open={confirmCancel}
-	title="Session beenden?"
-	message="Die Session wird abgebrochen. Die Ist-Mengen dieser Session gehen verloren, das Rezept bleibt unverändert."
-	confirmLabel="Abbrechen & beenden"
+	title="Kochen abbrechen?"
+	message="Die angepassten Mengen dieses Kochvorgangs gehen verloren. Das Rezept bleibt unverändert."
+	confirmLabel="Kochen abbrechen"
 	cancelLabel="Weiterkochen"
-	onconfirm={cancelSession}
+	busy={cancelling}
+	onconfirm={cancelCooking}
 	oncancel={() => (confirmCancel = false)}
 />

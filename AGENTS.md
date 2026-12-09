@@ -6,7 +6,7 @@ inventory, and pantry matching. Single household, single tenant.
 
 ## Project
 
-- **Status: Phase 11c (recipes) implemented; 11d (cooking & mealprep) is next**
+- **Status: Phase 11d (cooking & mealprep) implemented; 11e (pantry, ingredients, settings) is next**
   (plan: `docs/PHASE_11_UX_UI_REVAMP.md`, sub-phases 11a–11f, stop after each).
   Phase 10 (review fixes) implemented; phone check (PWA + APK) open (phase 9 UI checkup done in the browser, phone check open), plus the APK read-only
   offline cache and the OFF food search + label photo (see Architecture). Phase 1 (recipe core: data
@@ -332,6 +332,19 @@ Layout fixed by SPEC §3. What exists today:
   `full` + a `display` snippet. Amount rows are `number | null`: a chosen
   ingredient without an amount blocks saving ("Menge fehlt"), it is never
   dropped silently.
+- **Cooking & mealprep (phase 11d):** the cooking mode has one primary
+  button in `<PageActions>` that follows the stage (`Schritt n abhaken` →
+  `Fertig – Gericht wiegen` → `Kochen abschließen` → `Als Mealprep
+  einräumen`); amounts autosave via `flush()` (one PATCH in flight, only
+  typed lines sent, flushed on focusout/leave). "Bildschirm anlassen" is
+  `lib/keepAwake.ts`: in the APK `KeepAwakePlugin.java`
+  (`FLAG_KEEP_SCREEN_ON`, via `native.setKeepScreenOn`), in a browser
+  `navigator.wakeLock`; always `set(false)` when the page closes, or the APK
+  window stays awake everywhere. `Menu` items take `checked` (→
+  `menuitemcheckbox`). Mealprep groups and orders the inventory with
+  `mhd.groupInventory` / `sortInventory` (tested) and colours expiry with
+  `expiryStatus` (tokens; the old `expiryClass` is still used by `/vorrat`
+  until 11e). `TopAppBar` has `live` for the static red dot.
 - **Tailwind class overrides on primitives:** a `px-4` passed through
   `class` loses to the primitive's own `px-6` (same property, Tailwind's
   order). Use the important suffix (`px-4!`).
@@ -363,7 +376,9 @@ Layout fixed by SPEC §3. What exists today:
   pane throttles timers, so the harness waits via `MessageChannel` and sets
   `--bottom-stack` itself (no frames → the ResizeObserver never fires →
   false `covered`). 11c added recipe routes with URL state to the matrix:
-  `/?q=bowl&tag=Mealprep&sort=kcal` and `/?q=gibtsnicht` (no hits).
+  `/?q=bowl&tag=Mealprep&sort=kcal` and `/?q=gibtsnicht` (no hits). The
+  harness `ROUTES` treat `/kochen/2` as active; 11d completed that cook in
+  the scratch DB, so re-seed or start a new cook before the next matrix.
 - **Design system (phase 11a):** tokens live in `app.css` as `--kf-*` (light in
   `:root`, dark in `.dark`) behind Tailwind colours `bg`, `surface`,
   `surface-2`, `border`, `outline`, `text`, `text-2`, `text-3`, `primary`,

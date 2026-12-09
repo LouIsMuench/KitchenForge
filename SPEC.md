@@ -633,23 +633,40 @@ Pfad (Abschnitt 6.1, Backend bleibt Autorität für Makros).
   während des Jobs den Status und darf geschlossen werden (Job läuft weiter,
   beim erneuten Öffnen wird der Status abgefragt).
 
-### 9.4 Kochmodus `/kochen/[sessionId]`
+### 9.4 Kochmodus `/kochen/[sessionId]` (Phase 11d)
 
-- Header: Rezepttitel, Badge "LIVE", Button "Beenden" (Confirm → status=cancelled).
-  Bei `scale_factor != 1.0` zusätzlich das Badge "skaliert ×{f}".
-- Card "Zutaten (Ist-Mengen)": Zeilen mit Originalmenge (bei Abweichung
-  durchgestrichen) + editierbarem Ist-Wert + Reset-Icon pro Zeile. Hinweistext:
-  "Änderungen gelten nur für diese Session."
-- Card "Schritte": große nummerierte Karten, aktueller Schritt hervorgehoben,
-  Checkbox hakt ab und aktiviert nächsten; Timer-Chips 56 px hoch.
+- App-Bar: Zurück (zum Rezept), Rezepttitel, darunter „Live · 3 Portionen“ mit
+  statischem roten Punkt (abgeschlossen: „Abgeschlossen · …“); bei
+  `scale_factor != 1.0` zusätzlich „(×{f})“. ⋮-Menü: „Bildschirm anlassen“
+  (Schalter), „Gericht ist fertig“ (öffnet das Wiegen, auch wenn Schritte
+  offen sind) und „Kochen abbrechen“ (Bestätigung → status=cancelled, zurück
+  zum Rezept).
+- „Bildschirm anlassen“: während eines laufenden Kochvorgangs bleibt das
+  Display an, Standard an, Wahl in localStorage. In der APK über das eigene
+  Plugin `KeepAwakePlugin` (`FLAG_KEEP_SCREEN_ON`), im Browser über
+  `navigator.wakeLock` (nach `visibilitychange` neu angefordert). Beim
+  Verlassen der Seite und nach Abschluss/Abbruch wird es wieder freigegeben.
+- Fortschritt „Schritt n von m“ mit Balken und „x erledigt“.
+- „Mengen anpassen“ (eingeklappt, über den Schritten): Zeilen mit Ist-Menge
+  (Gramm-Feld), Rezeptmenge bei Abweichung durchgestrichen, Zurücksetzen pro
+  Zeile. Speichert automatisch (PATCH, entprellt und beim Verlassen des
+  Felds), Status „Gespeichert“ bzw. Fehler mit „Erneut speichern“. Hinweis:
+  „Änderungen gelten nur für diesen Kochvorgang.“
+- Schritte: erledigte kompakt mit Häkchen (Tippen öffnet wieder), der
+  aktuelle groß mit Rahmen in Primärfarbe und „Jetzt“, kommende schlicht;
+  die ganze Karte (ohne Timer-Chips) hakt ab. Timer-Chips 56 px hoch.
   Abhak-Status in localStorage (Key: session-id).
-- Card "Fertigstellung" (aktiv nach letztem Schritt oder Button "Gericht ist fertig"):
-  1. Select Kochgeschirr (Tara-Profil kind="cookware", zeigt Leergewicht).
-  2. Eingabe "Bruttogewicht inkl. Topf (g)" → zeigt Netto-Endgewicht live.
-  3. Anzeige "Pro 100 g gekocht:" kcal + P/C/F.
-  4. Teller-Rechner: Eingabe Gramm → sofort kcal/Makros.
-  5. Buttons: "Session abschließen" (status=completed) und
-     "Als Mealprep einräumen" → `/mealprep?session={id}`.
+- Ein Primärbutton unten in der `BottomStack`, der dem Fortschritt folgt:
+  „Schritt n abhaken“ → nach dem letzten Schritt „Fertig – Gericht wiegen“ →
+  beim Wiegen „Kochen abschließen“ (status=completed) → danach „Als Mealprep
+  einräumen“ (`/mealprep?session={id}`).
+- Karte „Gericht wiegen“ (geführt):
+  1. Topf oder Pfanne (Tara-Profil kind="cookware", zeigt Leergewicht).
+  2. „Gewicht mit Topf“ (g).
+  3. Netto-Endgewicht und „pro 100 g“ kcal + P/K/F, live.
+  4. Teller-Rechner: Gramm → kcal/Makros.
+  Nach dem Abschluss zeigt die Karte „Fertig gekocht“ Netto, pro 100 g und
+  den Teller-Rechner.
 
 ### 9.5 Timer-Leiste (global, Phase 11b)
 
@@ -663,22 +680,33 @@ Pfad (Abschnitt 6.1, Backend bleibt Autorität für Makros).
 - Implementierung strikt nach Abschnitt 6.3; die Anzeige folgt dem Tick des
   Stores, kein zweites Intervall.
 
-### 9.6 Mealprep `/mealprep` (Tabs: "Einräumen" | "Inventar")
+### 9.6 Mealprep `/mealprep` (Tabs: "Inventar" | "Einräumen", Phase 11d)
+
+Ohne `?session=`/`?recipe=` öffnet „Inventar“, mit einem der Parameter
+„Einräumen“.
 
 Tab "Einräumen" (Query-Param `?session=` bevorzugt, sonst Auswahl):
-- Quelle: abgeschlossene/aktive Session wählen → Endgewicht vorbefüllt
-  (oder manuell: Rezept + Gewicht).
-- MHD-Vorschau: "Kühlschrank haltbar bis {d}" / "TK haltbar bis {d}"
-  (schwächstes Glied), Zutatenliste mit 🟢🟡🔴-Icons.
-- Aufteilungs-Zeilen: [Dosen-Profil (kind="storage"), Bruttogewicht → Netto
-  live, Toggle Kühlschrank/TK]. "+ Dose". Footer: "Verteilt: x g von y g"
-  (rot + Speichern blockiert bei Überschreitung). 🔴-Warnung nach 6.5.
+- Quelle als Segmented „Gekocht“ | „Manuell“: einen Kochvorgang wählen →
+  Endgewicht vorbefüllt (oder manuell: Rezept + gekochtes Gewicht).
+  Vorausgewählt wird nur ein abgeschlossener Kochvorgang; ein laufender zeigt
+  „wird noch gekocht“ mit Link zum Kochmodus und kein Einräumen.
+- Haltbarkeit: „Kühlschrank bis {d}“ / „Tiefkühler bis {d}“ mit schwächstem
+  Glied, Zutatenliste mit Icon + Text je Gefrier-Eignung (`check_circle`
+  „einfrierbar“, `warning` „bedingt einfrierbar“, `block` „nicht einfrieren“,
+  `info` „keine Angabe“).
+- Aufteilungs-Zeilen: [Dosen-Profil (kind="storage"), Gewicht mit Dose → Netto
+  live, Segmented Kühlschrank/Tiefkühler]. „+ Dose“. Aktionsleiste:
+  „Verteilt x von y g“ mit Balken, Rest bzw. „zu viel“ (rot + Speichern
+  blockiert bei Überschreitung). Warnung nach 6.5 mit Schalter „Trotzdem
+  einfrieren“.
 
 Tab "Inventar":
-- Liste aller nicht-verbrauchten Dosen, Sortierung expires_at aufsteigend:
-  Rezeptname, Nettogewicht, Icon ❄️ (TK) / Kühlschrank-Icon, "Haltbar bis"
-  mit Farb-Countdown (grün > 2 Tage, amber ≤ 2 Tage, rot abgelaufen).
-- Aktionen pro Zeile: "Verbraucht" (consumed=true), Löschen (Confirm).
+- Alle nicht-verbrauchten Dosen in Gruppen „Abgelaufen“, „Bald fällig“
+  (≤ 2 Tage), „Kühlschrank“, „Tiefkühler“, je Gruppe nach expires_at
+  aufsteigend: Rezeptname, Dose und Nettogewicht, „bis {d} · noch n Tage“ mit
+  Status-Icon und Farbe (grün > 2 Tage, amber ≤ 2 Tage, rot abgelaufen).
+- Aktionen pro Zeile: Icon-Button „Verbraucht“ (consumed=true, sofort aus der
+  Liste, Snackbar mit „Rückgängig“), Löschen im ⋮-Menü (Bestätigung).
 
 ### 9.7 Vorrat `/vorrat` (Tabs: "Vorrat" | "Was kann ich kochen?")
 

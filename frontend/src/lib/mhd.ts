@@ -194,3 +194,69 @@ export function needsFreezerConfirmation(
 	if (!lines.some((line) => line.storage === 'freezer')) return false;
 	return freezerBlockers(ingredients).length > 0;
 }
+
+/* ------------------------------------------------- inventory (phase 11d) */
+
+/** Icon and token colour of an expiry level: status is icon + colour + text (G7). */
+export function expiryStatus(level: ExpiryLevel): {
+	icon: 'error' | 'warning' | 'check_circle' | 'info';
+	tone: string;
+} {
+	switch (level) {
+		case 'red':
+			return { icon: 'error', tone: 'text-danger' };
+		case 'amber':
+			return { icon: 'warning', tone: 'text-warning' };
+		case 'green':
+			return { icon: 'check_circle', tone: 'text-success' };
+		default:
+			return { icon: 'info', tone: 'text-text-2' };
+	}
+}
+
+export type InventoryGroupKey = 'expired' | 'soon' | 'fridge' | 'freezer';
+
+export const INVENTORY_GROUP_TITLES: Record<InventoryGroupKey, string> = {
+	expired: 'Abgelaufen',
+	soon: 'Bald fällig',
+	fridge: 'Kühlschrank',
+	freezer: 'Tiefkühler'
+};
+
+type InventoryItem = { id: number; storage: StorageLocation; expires_at: string | null };
+
+/**
+ * Same order as `GET /api/batches`: `expires_at` ascending, unknown dates
+ * last, then by id. Used to put a row back after "Rückgängig".
+ */
+export function sortInventory<T extends InventoryItem>(items: T[]): T[] {
+	return [...items].sort((a, b) => {
+		if (a.expires_at !== b.expires_at) {
+			if (a.expires_at === null) return 1;
+			if (b.expires_at === null) return -1;
+			return a.expires_at < b.expires_at ? -1 : 1;
+		}
+		return a.id - b.id;
+	});
+}
+
+/**
+ * M5: the inventory in the groups "Abgelaufen", "Bald fällig" (within
+ * `AMBER_THRESHOLD_DAYS`), "Kühlschrank" and "Tiefkühler", empty groups left
+ * out. Every row lands in exactly one group, in the incoming order.
+ */
+export function groupInventory<T extends InventoryItem>(
+	items: T[],
+	today: Date = new Date()
+): { key: InventoryGroupKey; title: string; items: T[] }[] {
+	const groups: Record<InventoryGroupKey, T[]> = { expired: [], soon: [], fridge: [], freezer: [] };
+	for (const item of items) {
+		const level = expiryLevel(parseIsoDate(item.expires_at), today);
+		const key: InventoryGroupKey =
+			level === 'red' ? 'expired' : level === 'amber' ? 'soon' : item.storage === 'freezer' ? 'freezer' : 'fridge';
+		groups[key].push(item);
+	}
+	return (Object.keys(groups) as InventoryGroupKey[])
+		.filter((key) => groups[key].length > 0)
+		.map((key) => ({ key, title: INVENTORY_GROUP_TITLES[key], items: groups[key] }));
+}

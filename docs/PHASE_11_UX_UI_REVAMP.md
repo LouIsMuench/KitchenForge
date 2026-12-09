@@ -1,6 +1,6 @@
 # Phase 11 – UX/UI-Review & Design-Revamp / UX/UI review & design revamp
 
-Status: geplant am 08.12.2026; am selben Tag mit den empfohlenen Entscheidungen 1–9 freigegeben („starte mit Phase 11a“); 11a–11c umgesetzt. / Planned 2026-12-08, approved the same day with the recommended decisions 1–9; 11a–11c implemented.
+Status: geplant am 08.12.2026; am selben Tag mit den empfohlenen Entscheidungen 1–9 freigegeben („starte mit Phase 11a“); 11a–11d umgesetzt. / Planned 2026-12-08, approved the same day with the recommended decisions 1–9; 11a–11d implemented.
 Verbindlich ist der Eintrag in SPEC.md §12; diese Datei ist der Arbeitsplan.
 SPEC.md §12 is binding; this file is the working plan.
 Quelle: UX/UI-Review vom 08.12.2026 über `a3f6d7b`: Code aller 10 Routen und
@@ -706,6 +706,72 @@ DoD: kompletter Durchlauf Kochen → Wiegen → Einräumen → Verbraucht →
 Rückgängig, hell und dunkel; „Bildschirm anlassen“ im APK-Ablauf
 (Plugin-Aufruf) und in Chrome geprüft, auf dem Handy offen.
 
+**Ergebnis 11d (09.12.2026):**
+- **Kochmodus** (`kochen/[sessionId]`): App-Bar mit Zurück, Titel und
+  „Live · n Portionen (×f)“ mit statischem Punkt (`TopAppBar live`);
+  ⋮-Menü mit „Bildschirm anlassen“ (Häkchen, `Menu` kann jetzt `checked`),
+  „Gericht ist fertig“ und „Kochen abbrechen“ (Bestätigung, danach
+  `replaceTo` zum Rezept). Fortschritt „Schritt n von m“ mit Balken.
+  „Mengen anpassen“ eingeklappt über den Schritten; Mengen speichern
+  automatisch (entprellt 0,8 s und beim Verlassen des Felds, nur geänderte
+  Zeilen, ein PATCH zur Zeit), Status „Gespeichert“ bzw. Fehler mit „Erneut
+  speichern“. Schritte wie im Mockup: erledigt kompakt mit Häkchen, aktuell
+  groß mit Rahmen in Primär und „Jetzt“, kommend schlicht; Nummer und Text
+  sind ein Button, die Timer-Chips daneben. Ein Primärbutton folgt dem
+  Fortschritt: „Schritt n abhaken“ → „Fertig – Gericht wiegen“ → „Kochen
+  abschließen“ → „Als Mealprep einräumen“.
+- **Wiegen** als geführte Karte: 1. Topf, 2. Gewicht mit Topf, 3. netto und
+  pro 100 g, 4. Teller-Rechner. Abgeschlossen: Karte „Fertig gekocht“,
+  abgebrochen: Hinweis. Kein „Session“ mehr im UI.
+- **Bildschirm anlassen:** `lib/keepAwake.ts` (Test) und
+  `KeepAwakePlugin.java` (`FLAG_KEEP_SCREEN_ON` im UI-Thread), registriert in
+  `MainActivity`. Im Browser `navigator.wakeLock` mit Neuanforderung nach
+  `visibilitychange`. Standard an (`TODO(ANNahme)`), gilt nur, solange der
+  Kochvorgang läuft, und wird beim Verlassen der Seite freigegeben.
+- **Mealprep:** Tabs-Primitive, „Inventar“ ist Standard ohne Parameter (M1).
+  Gruppen „Abgelaufen“, „Bald fällig“, „Kühlschrank“, „Tiefkühler“
+  (`mhd.groupInventory`, `sortInventory`, `expiryStatus`, Test). Zeile:
+  Rezept, Lagerort-Icon, Dose und Gewicht, „bis … · noch n Tage“ mit
+  Status-Icon; „Verbraucht“ als Icon-Button, optimistisch, mit Rückgängig;
+  Löschen im ⋮-Menü. Einräumen: `Segmented` „Gekocht“ | „Manuell“ (M3), nur
+  abgeschlossene Kochvorgänge vorausgewählt, ein laufender zeigt „wird noch
+  gekocht“ mit Link (M2); Manuell ohne Vorauswahl (`TODO(ANNahme)`).
+  Haltbarkeit mit Icon + Text je Zutat (M4), kompakte Dosen-Karten,
+  „Verteilt x von y g“ mit Balken in der Aktionsleiste, Warnung mit
+  Schalter „Trotzdem einfrieren“, Änderungsschutz für die Aufteilung.
+  Fehler am Ort mit „Erneut versuchen“ (lädt nur die Daten).
+- **Gate:** `pytest` (255 bestanden, 2 übersprungen), `npm run check`,
+  `npm test` (110), `npm run build`, `npm run build:native`: grün.
+  `npm run apk` lief bis Gradle, Docker Desktop war aus: **`KeepAwakePlugin`
+  ist nicht kompiliert.**
+- **Matrix:** 10 Zustände (Kochmodus aktiv, Mengen offen, Wiegen mit Werten,
+  abgeschlossen, abgebrochen; Mealprep Inventar, `?session=` fertig,
+  `?session=` läuft, `?recipe=`, Manuell ohne Rezept) × 360/375/412 ×
+  hell/dunkel × 100/130 % mit 1 Timer = 120 Läufe. Einziger Befund: das
+  Datum im Inventar bei 360 px / 130 % auf 53 px gequetscht (`spill`);
+  behoben, die fünf Mealprep-Zustände danach neu geprüft (60 Läufe, 0
+  Befunde). **0 Kontrastbefunde**
+  auf diesen Routen.
+- **Zustände per gestubbtem `fetch`:** leeres Inventar, Gruppe
+  „Abgelaufen“ und offline ohne Cache (beide Routen: Fehler am Ort mit
+  „Erneut versuchen“, Offline-Banner) je 360 px × hell/dunkel × 100/130 %:
+  0 Befunde. Verbraucht-Rollback bei fehlschlagendem PATCH, Autosave-Fehler
+  mit „Erneut speichern“ und blockiertes Abschließen bei ungespeicherten
+  Mengen geprüft. Offline nach dem Laden: Verbraucht und Einräumen gesperrt
+  (`aria-describedby` auf den Banner), Löschen zeigt einen Hinweis.
+- **APK-Stub (`window.Capacitor`):** aktiver Kochvorgang ruft
+  `KeepAwake.keepOn`, der Menüschalter `allowSleep`/`keepOn`, Verlassen
+  `allowSleep`; das Back-Event schließt Menü und Bestätigungsdialog, danach
+  zurück zu `/`. „Back nach einem aus dem Menü geöffneten Dialog“ ließ im
+  verborgenen Browser-Pane ein Overlay stehen – dort feuern weder
+  `requestAnimationFrame` noch das `close`-Event eines `<dialog>` (auch auf
+  `/rezepte/1`); auf dem Gerät **nicht geprüft**.
+- **Ablauf** (Schritte → wiegen → abschließen → zwei Dosen einräumen →
+  verbraucht → rückgängig) nur in dunkel bei 360 px durchgespielt.
+- **Offen:** Wake Lock im Browser wurde im verborgenen Pane abgelehnt
+  (`NotAllowedError`, still behandelt) – in Chrome am Handy prüfen;
+  `KeepAwakePlugin` kompilieren und auf dem Gerät prüfen.
+
 **11e – Vorrat, Zutaten, Einstellungen, Login, Fehler**
 
 1. Vorrat: Zeilen mit MHD-Status, Hinzufügen-Sheet mit „Neue Zutat“ direkt
@@ -907,6 +973,11 @@ written in the sub-phase that implements them.
   cancel in the menu, guided completion; inventory as the
   default tab, grouped rows with undo, segmented source, correct
   preselection; optimistic updates.
+  *Done 2026-12-09* (details in the German "Ergebnis 11d"):
+  gate green; 120-run matrix over ten cooking/mealprep states, 0 contrast
+  findings, one spill fixed; full flow cook → weigh → store → consumed →
+  undo checked; keep-screen-on via `lib/keepAwake.ts` and
+  `KeepAwakePlugin.java`, the plugin not compiled (Docker was off).
 - **11e Pantry, ingredients, settings, login, error:** inline ingredient
   creation, coverage badges, delete dialog with recipe links, sectioned
   ingredient form, grouped settings.

@@ -1,23 +1,38 @@
 <script lang="ts">
 	/**
-	 * SPEC.md section 9.6 mealprep screen with the tabs "Einräumen" | "Inventar".
+	 * SPEC.md section 9.6 mealprep with the tabs "Einräumen" | "Inventar",
+	 * rebuilt in phase 11d.
 	 *
-	 * Einräumen: pick a source (a cook session via `?session=`, preferred, or a
-	 * recipe with a typed weight), see the MHD preview computed from the weakest
-	 * ingredient, then split the dish across storage containers with a live
-	 * remaining-weight footer. The MHD itself is only ever computed by the
-	 * backend; `$lib/mhd.ts` mirrors it for the live preview.
+	 * Inventar is the default (M1) unless a `?session=` or `?recipe=` link asks
+	 * for "Einräumen". Rows are grouped "Abgelaufen", "Bald fällig",
+	 * "Kühlschrank", "Tiefkühler"; "Verbraucht" is one icon button with an
+	 * optimistic update and "Rückgängig", deleting sits in the row menu (M5).
 	 *
-	 * Inventar: every unconsumed container sorted by `expires_at` ascending with
-	 * a colour countdown, plus the "Verbraucht" and "Löschen" row actions.
+	 * Einräumen: the source is a `Segmented` choice (M3); only a finished cook
+	 * is preselected, a running one says "Erst Kochen abschließen" (M2); the MHD
+	 * preview shows icon + text per ingredient (M4); compact container rows and
+	 * "Verteilt x von y g" as a bar in the action bar. The MHD itself is only
+	 * ever computed by the backend; `$lib/mhd.ts` mirrors it for the preview.
 	 */
 
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
-	import Icon from '$lib/components/ui/Icon.svelte';
-	import ConfirmDialog from '$lib/components/ui/ConfirmDialog.svelte';
 	import Button from '$lib/components/ui/Button.svelte';
+	import Card from '$lib/components/ui/Card.svelte';
+	import ConfirmDialog from '$lib/components/ui/ConfirmDialog.svelte';
+	import EmptyState from '$lib/components/ui/EmptyState.svelte';
+	import Icon from '$lib/components/ui/Icon.svelte';
+	import IconButton from '$lib/components/ui/IconButton.svelte';
+	import LinearProgress from '$lib/components/ui/LinearProgress.svelte';
+	import Menu from '$lib/components/ui/Menu.svelte';
+	import NumberField from '$lib/components/ui/NumberField.svelte';
+	import Segmented from '$lib/components/ui/Segmented.svelte';
+	import Select from '$lib/components/ui/Select.svelte';
+	import Skeleton from '$lib/components/ui/Skeleton.svelte';
+	import Switch from '$lib/components/ui/Switch.svelte';
+	import Tabs from '$lib/components/ui/Tabs.svelte';
 	import PageActions from '$lib/components/PageActions.svelte';
+	import UnsavedGuard from '$lib/components/UnsavedGuard.svelte';
 	import {
 		ApiError,
 		deleteBatch,
@@ -32,24 +47,18 @@
 		updateBatch
 	} from '$lib/api';
 	import {
-		expiryClass,
 		expiryLevel,
+		expiryStatus,
 		formatCountdown,
 		formatDate,
-		needsFreezerConfirmation,
+		groupInventory,
 		parseIsoDate,
 		remainingGrams,
+		sortInventory,
 		totalFillG
 	} from '$lib/mhd';
 	import { online, pushToast } from '$lib/stores/ui';
-	import type {
-		Batch,
-		BatchOverview,
-		ContainerProfile,
-		CookSession,
-		RecipeSummary,
-		StorageLocation
-	} from '$lib/types';
+	import type { Batch, BatchOverview, ContainerProfile, CookSession, RecipeSummary, StorageLocation } from '$lib/types';
 
 	type Tab = 'einraeumen' | 'inventar';
 	type Source = 'session' | 'recipe';
@@ -57,42 +66,51 @@
 	/** One split row: a storage container, its gross weight and its storage. */
 	interface SplitLine {
 		key: number;
-		container_profile_id: number | null;
-		gross_weight_g: string;
+		container_profile_id: number | '';
+		gross_weight_g: number | null;
 		storage: StorageLocation;
+		/** Pre-filled with the whole dish and not typed into yet. */
+		auto: boolean;
 	}
 
-	let tab = $state<Tab>('einraeumen');
+	const sessionParam = Number(page.url.searchParams.get('session')) || 0;
+	const recipeParam = Number(page.url.searchParams.get('recipe')) || 0;
+
+	// M1: the inventory is the default; a link from cooking or a recipe asks for "Einräumen".
+	// TODO(ANNahme): the tabs read "Inventar" | "Einräumen" (default first).
+	let tab = $state<Tab>(sessionParam || recipeParam ? 'einraeumen' : 'inventar');
 	let loading = $state(true);
-	let failed = $state(false);
+	let loadError = $state<string | null>(null);
 
 	// --- Einräumen: source -------------------------------------------------
 	let source = $state<Source>('session');
 	let sessions = $state<CookSession[]>([]);
 	let recipes = $state<RecipeSummary[]>([]);
-	let selectedSessionId = $state<number | null>(null);
-	let selectedRecipeId = $state<number | null>(null);
-	/** The manually typed finished weight (recipe source, SPEC.md 9.6). */
-	let manualWeight = $state('');
+	let selectedSessionId = $state<number | ''>('');
+	let selectedRecipeId = $state<number | ''>('');
+	/** The typed finished weight (manual source, SPEC.md 9.6). */
+	let manualWeight = $state<number | null>(null);
 
 	// --- Einräumen: preview + split ---------------------------------------
 	let overview = $state<BatchOverview | null>(null);
+	let overviewLoading = $state(false);
 	let storageProfiles = $state<ContainerProfile[]>([]);
 	let lines = $state<SplitLine[]>([]);
 	let confirmedFreezer = $state(false);
 	let saving = $state(false);
+	/** True once the split was edited by hand; guards against losing it. */
+	let touched = $state(false);
 	let lineKey = 0;
+	let overviewRequest = 0;
 
 	// --- Inventar ----------------------------------------------------------
 	let inventory = $state<Batch[]>([]);
 	let deleteTarget = $state<Batch | null>(null);
 	let deleting = $state(false);
-	let busyBatchId = $state<number | null>(null);
 
-	const sessionParam = $derived(Number(page.url.searchParams.get('session')) || 0);
-	const recipeParam = $derived(Number(page.url.searchParams.get('recipe')) || 0);
-
-	onMount(async () => {
+	async function load() {
+		loading = true;
+		loadError = null;
 		try {
 			const [sessionList, recipeList, profiles, batches] = await Promise.all([
 				listCookSessions(),
@@ -106,61 +124,75 @@
 			inventory = batches;
 			await initialiseSource();
 		} catch (error) {
-			failed = true;
-			if (isOffline(error)) {
-				$online = false;
-			} else if (error instanceof ApiError) {
-				pushToast(error.message, 'error');
-			}
+			// request() owns the online flag (offlineCache), so only the text is set here.
+			loadError = isOffline(error)
+				? 'Offline – Mealprep ist nicht im Cache.'
+				: error instanceof ApiError
+					? error.message
+					: 'Mealprep konnte nicht geladen werden.';
 		} finally {
 			loading = false;
 		}
-	});
+	}
 
-	/** Apply `?session=` (preferred) or `?recipe=` (SPEC.md 9.6). */
+	onMount(load);
+
+	/**
+	 * `?session=` (preferred) or `?recipe=` (SPEC.md 9.6). Without them only a
+	 * finished cook is preselected (M2): a running one has no weight yet.
+	 * TODO(ANNahme): with no finished cook the manual source opens with no
+	 * recipe chosen, instead of silently picking the first recipe.
+	 */
 	async function initialiseSource() {
+		const completed = sessions.filter((item) => item.status === 'completed');
 		if (sessionParam && sessions.some((item) => item.id === sessionParam)) {
 			source = 'session';
 			selectedSessionId = sessionParam;
 		} else if (recipeParam && recipes.some((item) => item.id === recipeParam)) {
 			source = 'recipe';
 			selectedRecipeId = recipeParam;
+		} else if (completed[0]) {
+			source = 'session';
+			selectedSessionId = completed[0].id;
 		} else {
-			const first = sessions[0];
-			if (first) {
-				selectedSessionId = first.id;
-			} else if (recipes[0]) {
-				source = 'recipe';
-				selectedRecipeId = recipes[0].id;
-			}
+			source = 'recipe';
 		}
 		await loadOverview();
 	}
 
-	/** Fetch the MHD preview for the current source. */
+	const selectedSession = $derived(sessions.find((item) => item.id === selectedSessionId) ?? null);
+	/** M2: a running cook has no end weight yet; it is finished first. */
+	const stillCooking = $derived(source === 'session' && selectedSession?.status === 'active');
+
+	/** Fetch the MHD preview for the current source; the newest request wins. */
 	async function loadOverview() {
+		const request = ++overviewRequest;
 		overview = null;
-		if (source === 'session') {
-			if (selectedSessionId === null) return;
-			try {
-				overview = await getBatchOverview({ sessionId: selectedSessionId });
-				manualWeight = overview.cooked_weight_g ? String(Math.round(overview.cooked_weight_g)) : '';
-			} catch (error) {
-				reportError(error);
-			}
-		} else {
-			if (selectedRecipeId === null) return;
-			try {
-				overview = await getBatchOverview({
-					recipeId: selectedRecipeId,
-					cookedWeightG: manualWeight ? Number(manualWeight) : undefined
-				});
-			} catch (error) {
-				reportError(error);
-			}
+		const params =
+			source === 'session'
+				? selectedSessionId === ''
+					? null
+					: { sessionId: selectedSessionId }
+				: selectedRecipeId === ''
+					? null
+					: { recipeId: selectedRecipeId };
+		if (!params) {
+			lines = [];
+			return;
 		}
-		confirmedFreezer = false;
-		seedLines();
+		overviewLoading = true;
+		try {
+			const loaded = await getBatchOverview(params);
+			if (request !== overviewRequest) return;
+			overview = loaded;
+			confirmedFreezer = false;
+			touched = false;
+			seedLines();
+		} catch (error) {
+			if (request === overviewRequest) reportError(error);
+		} finally {
+			if (request === overviewRequest) overviewLoading = false;
+		}
 	}
 
 	/**
@@ -172,92 +204,106 @@
 			lines = [];
 			return;
 		}
-		const stored = overview.batches;
-		if (stored.length > 0) {
-			lines = stored.map((batch) => ({
+		if (overview.batches.length > 0) {
+			lines = overview.batches.map((batch) => ({
 				key: ++lineKey,
 				container_profile_id: batch.container_profile_id,
-				gross_weight_g: String(
-					Math.round(batch.fill_weight_g + tareOf(batch.container_profile_id))
-				),
-				storage: batch.storage
+				gross_weight_g: Math.round(batch.fill_weight_g + tareOf(batch.container_profile_id)),
+				storage: batch.storage,
+				auto: false
 			}));
 			return;
 		}
-		const first = storageProfiles[0]?.id ?? null;
+		const first = storageProfiles[0]?.id ?? '';
 		const total = cookedWeight();
 		lines = [
 			{
 				key: ++lineKey,
 				container_profile_id: first,
-				gross_weight_g: total !== null ? String(Math.round(total + tareOf(first))) : '',
-				storage: 'fridge'
+				gross_weight_g: total !== null ? Math.round(total + tareOf(first)) : null,
+				storage: 'fridge',
+				auto: true
 			}
 		];
 	}
 
-	function tareOf(profileId: number | null): number {
-		if (profileId === null) return 0;
+	function tareOf(profileId: number | ''): number {
+		if (profileId === '') return 0;
 		return storageProfiles.find((profile) => profile.id === profileId)?.tare_weight_g ?? 0;
 	}
 
-	/** The dish's finished weight: the session's end weight or the typed one. */
+	/** The dish's finished weight: the cook's end weight or the typed one. */
 	function cookedWeight(): number | null {
 		if (source === 'session') return overview?.cooked_weight_g ?? null;
-		const typed = Number(manualWeight);
-		return manualWeight && Number.isFinite(typed) && typed > 0 ? typed : null;
+		return manualWeight != null && manualWeight > 0 ? manualWeight : null;
 	}
 
 	/** Net weight of a row: gross minus the container's tare (SPEC.md 6.4). */
 	function netOf(line: SplitLine): number {
-		const gross = Number(line.gross_weight_g);
-		if (!line.gross_weight_g || !Number.isFinite(gross)) return 0;
-		return Math.max(0, Math.round(gross - tareOf(line.container_profile_id)));
+		if (line.gross_weight_g == null) return 0;
+		return Math.max(0, Math.round(line.gross_weight_g - tareOf(line.container_profile_id)));
 	}
 
+	const cooked = $derived(source === 'session' ? (overview?.cooked_weight_g ?? null) : cookedWeight());
 	const total = $derived(totalFillG(lines.map((line) => ({ fill_weight_g: netOf(line) }))));
-	const remaining = $derived(remainingGrams(total, cookedWeight()));
-	const overrun = $derived(remaining !== null && total > (cookedWeight() ?? 0));
+	const remaining = $derived(remainingGrams(total, cooked));
+	const overrun = $derived(cooked !== null && total > cooked);
 	const blockerNames = $derived(overview ? overview.freezer_blockers : []);
 	const freezingSelected = $derived(lines.some((line) => line.storage === 'freezer'));
-	const freezerWarning = $derived(
-		blockerNames.length > 0 && freezingSelected && !confirmedFreezer
-	);
+	const showFreezerWarning = $derived(blockerNames.length > 0 && freezingSelected);
 	const canSave = $derived(
-		lines.length > 0 &&
+		!!overview &&
+			!stillCooking &&
+			lines.length > 0 &&
 			!overrun &&
-			lines.every((line) => line.container_profile_id !== null && netOf(line) > 0) &&
-			!freezerWarning &&
+			lines.every((line) => line.container_profile_id !== '' && netOf(line) > 0) &&
+			(!showFreezerWarning || confirmedFreezer) &&
 			!saving
 	);
 
+	function updateLine(key: number, patch: Partial<SplitLine>) {
+		touched = true;
+		lines = lines.map((line) => (line.key === key ? { ...line, ...patch } : line));
+	}
+
 	function addLine() {
+		touched = true;
 		lines = [
 			...lines,
 			{
 				key: ++lineKey,
-				container_profile_id: storageProfiles[0]?.id ?? null,
-				gross_weight_g: '',
-				storage: 'fridge'
+				container_profile_id: storageProfiles[0]?.id ?? '',
+				gross_weight_g: null,
+				storage: 'fridge',
+				auto: false
 			}
 		];
 	}
 
 	function removeLine(key: number) {
+		touched = true;
 		lines = lines.filter((line) => line.key !== key);
 	}
 
-	function setStorage(key: number, storage: StorageLocation) {
-		lines = lines.map((line) => (line.key === key ? { ...line, storage } : line));
+	/** A typed weight refills the one untouched pre-filled row. */
+	function manualWeightChanged() {
+		if (lines.length !== 1 || !lines[0].auto) return;
+		const total = cookedWeight();
+		const line = lines[0];
+		lines = [
+			{ ...line, gross_weight_g: total !== null ? Math.round(total + tareOf(line.container_profile_id)) : null }
+		];
 	}
 
 	function reportError(error: unknown) {
-		if (isOffline(error)) {
-			$online = false;
-			pushToast('Offline – bitte später erneut versuchen.', 'error');
-		} else if (error instanceof ApiError) {
-			pushToast(error.message, 'error');
-		}
+		pushToast(
+			isOffline(error)
+				? 'Offline – bitte später erneut versuchen.'
+				: error instanceof ApiError
+					? error.message
+					: 'Das hat nicht geklappt.',
+			'error'
+		);
 	}
 
 	async function save() {
@@ -269,11 +315,8 @@
 			storage: line.storage
 		}));
 		try {
-			if (source === 'session' && selectedSessionId !== null) {
-				await saveSessionBatches(selectedSessionId, {
-					batches,
-					confirmed_freezer_warnings: confirmedFreezer
-				});
+			if (source === 'session' && selectedSessionId !== '') {
+				await saveSessionBatches(selectedSessionId, { batches, confirmed_freezer_warnings: confirmedFreezer });
 			} else {
 				await saveManualBatches({
 					recipe_id: overview.recipe_id,
@@ -282,9 +325,11 @@
 					confirmed_freezer_warnings: confirmedFreezer
 				});
 			}
+			touched = false;
 			inventory = await listBatches();
-			pushToast(`${batches.length} Dose(n) eingeräumt.`, 'success');
+			pushToast(batches.length === 1 ? '1 Dose eingeräumt.' : `${batches.length} Dosen eingeräumt.`, 'success');
 			tab = 'inventar';
+			scrollTo({ top: 0 });
 		} catch (error) {
 			reportError(error);
 		} finally {
@@ -292,38 +337,41 @@
 		}
 	}
 
+	/* ------------------------------------------------------- inventory */
+
+	/** 11d item 4: the row leaves at once and comes back if the PATCH fails. */
 	async function consume(batch: Batch) {
-		busyBatchId = batch.id;
+		inventory = inventory.filter((item) => item.id !== batch.id);
 		try {
 			await updateBatch(batch.id, { consumed: true });
-			inventory = await listBatches();
 			// G9 (11b): PATCH consumed=false really reverses it, so undo.
 			pushToast('Als verbraucht markiert.', 'success', {
 				actionLabel: 'Rückgängig',
 				onaction: () => void unconsume(batch)
 			});
 		} catch (error) {
+			inventory = sortInventory([...inventory, batch]);
 			reportError(error);
-		} finally {
-			busyBatchId = null;
 		}
 	}
 
 	async function unconsume(batch: Batch) {
+		inventory = sortInventory([...inventory.filter((item) => item.id !== batch.id), batch]);
 		try {
 			await updateBatch(batch.id, { consumed: false });
-			inventory = await listBatches();
 		} catch (error) {
+			inventory = inventory.filter((item) => item.id !== batch.id);
 			reportError(error);
 		}
 	}
 
 	async function confirmDelete() {
 		if (!deleteTarget) return;
+		const target = deleteTarget;
 		deleting = true;
 		try {
-			await deleteBatch(deleteTarget.id);
-			inventory = await listBatches();
+			await deleteBatch(target.id);
+			inventory = inventory.filter((item) => item.id !== target.id);
 			pushToast('Dose gelöscht.', 'success');
 			deleteTarget = null;
 		} catch (error) {
@@ -333,8 +381,27 @@
 		}
 	}
 
-	function expiryOf(value: string | null): Date | null {
-		return parseIsoDate(value);
+	const groups = $derived(groupInventory(inventory));
+	const fmt0 = (v: number) => Math.round(v).toLocaleString('de-DE');
+
+	const suitability = {
+		green: { icon: 'check_circle', tone: 'text-success', label: 'einfrierbar' },
+		yellow: { icon: 'warning', tone: 'text-warning', label: 'bedingt einfrierbar' },
+		red: { icon: 'block', tone: 'text-danger', label: 'nicht einfrieren' }
+	} as const;
+	const noSuitability = { icon: 'info', tone: 'text-text-2', label: 'keine Angabe' } as const;
+
+	/** "einfrierbar · Kühlschrank 2 Tage · TK 9 Monate" (M4: words, no emoji). */
+	function shelfText(
+		label: string,
+		item: { shelf_life_fridge_days: number | null; shelf_life_freezer_months: number | null }
+	): string {
+		const parts = [label];
+		const days = item.shelf_life_fridge_days;
+		const months = item.shelf_life_freezer_months;
+		if (days !== null) parts.push(`Kühlschrank ${days} ${days === 1 ? 'Tag' : 'Tage'}`);
+		if (months !== null) parts.push(`TK ${months} ${months === 1 ? 'Monat' : 'Monate'}`);
+		return parts.join(' · ');
 	}
 </script>
 
@@ -343,438 +410,334 @@
 	<meta name="description" content="Gerichte auf Dosen aufteilen und das MHD verfolgen." />
 </svelte:head>
 
-<h1 class="mb-4 text-2xl font-semibold tracking-tight">Mealprep</h1>
+<h1 class="mb-2 type-title-l text-text">Mealprep</h1>
 
-<!-- SPEC.md section 9.6: the two tabs. -->
-<div class="mb-4 grid grid-cols-2 gap-2" role="tablist" aria-label="Mealprep">
-	<button
-		type="button"
-		role="tab"
-		aria-selected={tab === 'einraeumen'}
-		class="min-h-[44px] rounded-lg border px-3 py-2.5 text-sm font-medium {tab === 'einraeumen'
-			? 'border-amber-600 bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300'
-			: 'border-zinc-300 hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800'}"
-		onclick={() => (tab = 'einraeumen')}
-	>
-		Einräumen
-	</button>
-	<button
-		type="button"
-		role="tab"
-		aria-selected={tab === 'inventar'}
-		class="min-h-[44px] rounded-lg border px-3 py-2.5 text-sm font-medium {tab === 'inventar'
-			? 'border-amber-600 bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300'
-			: 'border-zinc-300 hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800'}"
-		onclick={() => (tab = 'inventar')}
-	>
-		Inventar
-		{#if inventory.length > 0}
-			<span class="ml-1 text-xs text-text-3">({inventory.length})</span>
-		{/if}
-	</button>
-</div>
-
-{#if loading}
-	<div class="space-y-3">
-		{#each { length: 3 } as _, index (index)}
-			<div class="h-24 animate-pulse rounded-2xl bg-zinc-200 dark:bg-zinc-800"></div>
-		{/each}
-	</div>
-{:else if failed}
-	<div class="rounded-xl border border-dashed border-zinc-300 px-6 py-12 text-center dark:border-zinc-700">
-		<p class="mb-1 font-medium">Mealprep konnte nicht geladen werden</p>
-		<p class="mb-4 text-sm text-zinc-500 dark:text-zinc-400">
-			Prüfe die Verbindung und lade die Seite neu.
-		</p>
-		<button
-			type="button"
-			class="rounded-lg bg-amber-600 px-4 py-2.5 font-medium text-white"
-			onclick={() => location.reload()}
-		>
-			Neu laden
-		</button>
-	</div>
-{:else if tab === 'einraeumen'}
-	{#if sessions.length === 0 && recipes.length === 0}
-		<div
-			class="flex flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-zinc-300 px-6 py-16 text-center dark:border-zinc-700"
-		>
-			<Icon name="inventory_2" class="text-zinc-400" size={40} />
-			<p class="text-lg font-medium">Noch nichts einzuräumen</p>
-			<p class="text-sm text-zinc-500 dark:text-zinc-400">
-				Lege zuerst ein Rezept an oder schließe eine Kochsession ab.
-			</p>
-			<a
-				href="/rezepte/neu"
-				class="flex min-h-[44px] items-center gap-2 rounded-lg bg-amber-600 px-4 py-2.5 font-medium text-white"
-			>
-				<Icon name="add" size={18} />
-				Rezept anlegen
-			</a>
-		</div>
-	{:else}
-		<!-- 1. Source: a session (preferred) or a recipe + weight (SPEC.md 9.6). -->
-		<section class="mb-4 rounded-2xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900">
-			<h2 class="mb-3 font-semibold">Quelle</h2>
-			<div class="mb-3 grid grid-cols-2 gap-2" role="radiogroup" aria-label="Quelle">
-				<button
-					type="button"
-					role="radio"
-					aria-checked={source === 'session'}
-					disabled={sessions.length === 0}
-					class="min-h-[44px] rounded-lg border px-3 py-2 text-sm font-medium disabled:opacity-40 {source ===
-					'session'
-						? 'border-amber-600 bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300'
-						: 'border-zinc-300 hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800'}"
-					onclick={async () => {
-						source = 'session';
-						await loadOverview();
-					}}
-				>
-					Kochsession
-				</button>
-				<button
-					type="button"
-					role="radio"
-					aria-checked={source === 'recipe'}
-					class="min-h-[44px] rounded-lg border px-3 py-2 text-sm font-medium {source === 'recipe'
-						? 'border-amber-600 bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300'
-						: 'border-zinc-300 hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800'}"
-					onclick={async () => {
-						source = 'recipe';
-						await loadOverview();
-					}}
-				>
-					Manuell
-				</button>
+<Tabs
+	label="Mealprep"
+	bind:value={tab}
+	tabs={[
+		{ value: 'inventar', label: 'Inventar', count: loading || loadError ? undefined : inventory.length },
+		{ value: 'einraeumen', label: 'Einräumen' }
+	]}
+>
+	<div class="pt-4">
+		{#if loading}
+			<div class="flex flex-col gap-3" aria-busy="true">
+				<Skeleton class="h-5 w-1/3" />
+				<Skeleton class="h-20 w-full rounded-card" />
+				<Skeleton class="h-20 w-full rounded-card" />
 			</div>
-
-			{#if source === 'session'}
-				<label class="block">
-					<span class="mb-1 block text-sm font-medium">Session</span>
-					<select
-						bind:value={selectedSessionId}
-						onchange={loadOverview}
-						class="min-h-[44px] w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-zinc-700 dark:bg-zinc-900"
-					>
-						{#each sessions as item (item.id)}
-							<option value={item.id}>
-								{item.recipe_title} · {item.status === 'completed' ? 'fertig' : 'läuft'} · {new Date(
-									item.started_at
-								).toLocaleDateString('de-DE')}
-							</option>
-						{/each}
-					</select>
-				</label>
+		{:else if loadError}
+			<EmptyState icon="error" title="Mealprep nicht verfügbar" text={loadError}>
+				{#snippet action()}
+					<Button variant="tonal" icon="refresh" onclick={load}>Erneut versuchen</Button>
+				{/snippet}
+			</EmptyState>
+		{:else if tab === 'inventar'}
+			{#if inventory.length === 0}
+				<EmptyState icon="inventory_2" title="Noch keine Dosen" text="Teile ein gekochtes Gericht auf Dosen auf, dann steht es hier.">
+					{#snippet action()}
+						<Button variant="tonal" icon="takeout_dining" onclick={() => (tab = 'einraeumen')}>Gericht einräumen</Button>
+					{/snippet}
+				</EmptyState>
 			{:else}
-				<div class="grid gap-3 sm:grid-cols-2">
-					<label class="block">
-						<span class="mb-1 block text-sm font-medium">Rezept</span>
-						<select
-							bind:value={selectedRecipeId}
-							onchange={loadOverview}
-							class="min-h-[44px] w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-zinc-700 dark:bg-zinc-900"
-						>
-							{#each recipes as item (item.id)}
-								<option value={item.id}>{item.title}</option>
-							{/each}
-						</select>
-					</label>
-					<label class="block">
-						<span class="mb-1 block text-sm font-medium">Gekochtes Gewicht (g)</span>
-						<input
-							type="number"
+				<div class="flex flex-col gap-5">
+					{#each groups as group (group.key)}
+						<section aria-labelledby="group-{group.key}">
+							<h2 id="group-{group.key}" class="mb-2 type-title-s text-text">
+								{group.title} <span class="font-num type-label-m text-text-2">({group.items.length})</span>
+							</h2>
+							<Card class="px-2 py-1">
+								<ul class="divide-y divide-border">
+									{#each group.items as batch (batch.id)}
+										{@const expiry = parseIsoDate(batch.expires_at)}
+										{@const status = expiryStatus(expiryLevel(expiry))}
+										<li class="flex items-center gap-1 py-2 pl-2">
+											<div class="min-w-0 flex-1">
+												<p class="line-clamp-2 type-body-l text-text">{batch.recipe_title}</p>
+												<p class="flex items-center gap-1 type-body-m text-text-2">
+													<Icon name={batch.storage === 'freezer' ? 'ac_unit' : 'kitchen'} size={16} class="shrink-0" />
+													<span class="min-w-0">
+														<span class="sr-only">{batch.storage === 'freezer' ? 'Tiefkühler' : 'Kühlschrank'}, </span>{batch.container_name}
+														· <span class="font-num whitespace-nowrap">{fmt0(batch.fill_weight_g)} g</span>
+													</span>
+												</p>
+												<p class="flex items-center gap-1 type-caption {status.tone}">
+													<Icon name={status.icon} size={16} filled class="shrink-0" />
+													<span class="min-w-0">
+														{#if expiry}
+															bis <span class="font-num whitespace-nowrap">{formatDate(expiry)}</span> · {formatCountdown(expiry)}
+														{:else}
+															Haltbarkeit unbekannt
+														{/if}
+													</span>
+												</p>
+											</div>
+											<IconButton
+												icon="check"
+												label="„{batch.recipe_title}“ als verbraucht markieren"
+												disabled={!$online}
+												aria-describedby={$online ? undefined : 'offline-reason'}
+												onclick={() => consume(batch)}
+											/>
+											<Menu
+												label="Weitere Aktionen für „{batch.recipe_title}“"
+												items={[
+													{
+														label: 'Löschen',
+														icon: 'delete',
+														danger: true,
+														// A Menu item cannot be disabled; offline it says why (SPEC 9.0).
+														onclick: () =>
+															$online
+																? (deleteTarget = batch)
+																: pushToast('Offline – das geht wieder mit Verbindung.', 'error')
+													}
+												]}
+											/>
+										</li>
+									{/each}
+								</ul>
+							</Card>
+						</section>
+					{/each}
+				</div>
+			{/if}
+		{:else if sessions.length === 0 && recipes.length === 0}
+			<EmptyState icon="takeout_dining" title="Noch nichts einzuräumen" text="Lege zuerst ein Rezept an und koche es.">
+				{#snippet action()}
+					<Button variant="tonal" icon="add" href="/rezepte/neu">Rezept anlegen</Button>
+				{/snippet}
+			</EmptyState>
+		{:else}
+			<div class="flex flex-col gap-4">
+				<!-- 1. Source (M3: a Segmented choice, not a second tab row). -->
+				<Card class="flex flex-col gap-4">
+					<Segmented
+						label="Quelle"
+						bind:value={
+							() => source,
+							(v) => {
+								source = v;
+								void loadOverview();
+							}
+						}
+						options={[
+							// TODO(ANNahme): "Gekocht" instead of "Kochsession" (no jargon, K1 rubric).
+							{ value: 'session', label: 'Gekocht', icon: 'skillet' },
+							{ value: 'recipe', label: 'Manuell', icon: 'edit' }
+						]}
+					/>
+					{#if source === 'session'}
+						{#if sessions.length === 0}
+							<p class="type-body-m text-text-2">
+								Noch kein Gericht fertig gekocht. Starte den Kochmodus in einem Rezept oder wähle „Manuell“.
+							</p>
+						{:else}
+							<Select
+								label="Gericht"
+								bind:value={
+									() => selectedSessionId,
+									(v) => {
+										selectedSessionId = v === '' ? '' : Number(v);
+										void loadOverview();
+									}
+								}
+								options={[
+									...(selectedSessionId === '' ? [{ value: '', label: 'Bitte wählen …' }] : []),
+									...sessions.map((item) => ({
+										value: item.id,
+										label: `${item.recipe_title} · ${
+											item.status === 'active'
+												? 'wird gekocht'
+												: new Date(item.finished_at ?? item.started_at).toLocaleDateString('de-DE', { day: 'numeric', month: 'numeric' })
+										}`
+									}))
+								]}
+							/>
+						{/if}
+					{:else}
+						<Select
+							label="Rezept"
+							bind:value={
+								() => selectedRecipeId,
+								(v) => {
+									selectedRecipeId = v === '' ? '' : Number(v);
+									void loadOverview();
+								}
+							}
+							options={[
+								...(selectedRecipeId === '' ? [{ value: '', label: 'Bitte wählen …' }] : []),
+								...recipes.map((item) => ({ value: item.id, label: item.title }))
+							]}
+						/>
+						<NumberField
+							label="Gekochtes Gewicht"
+							unit="g"
 							inputmode="numeric"
-							min="1"
-							step="1"
+							min={1}
 							bind:value={manualWeight}
-							onchange={loadOverview}
-							class="min-h-[44px] w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-base dark:border-zinc-700 dark:bg-zinc-950"
+							oninput={manualWeightChanged}
+							hint="Ohne Gewicht wird nur die Summe der Dosen gezählt."
 						/>
-					</label>
-				</div>
-			{/if}
-		</section>
+					{/if}
+				</Card>
 
-		{#if overview}
-			<!-- 2. MHD preview: both storages plus the ingredient 🟢🟡🔴 list. -->
-			<section class="mb-4 rounded-2xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900">
-				<h2 class="mb-3 font-semibold">MHD-Vorschau</h2>
-				<div class="grid gap-2 sm:grid-cols-2">
-					<div class="rounded-lg bg-zinc-100 px-3 py-2 dark:bg-zinc-800">
-						<p class="flex items-center gap-1.5 text-xs text-zinc-500 dark:text-zinc-400">
-							<Icon name="kitchen" size={14} />
-							Kühlschrank haltbar bis
+				{#if stillCooking && selectedSession}
+					<!-- M2: a running cook has no end weight yet. -->
+					<Card class="flex flex-col items-start gap-3">
+						<p class="flex items-start gap-2 type-body-l text-text">
+							<Icon name="skillet" class="mt-0.5 shrink-0 text-text-2" />
+							<span>„{selectedSession.recipe_title}“ wird noch gekocht. Erst Kochen abschließen und wiegen, dann einräumen.</span>
 						</p>
-						<p class="font-semibold">
-							{overview.fridge_expires_at ? formatDate(expiryOf(overview.fridge_expires_at)) : 'unbekannt'}
-						</p>
-						{#if overview.fridge_limiting_ingredient}
-							<p class="text-xs text-zinc-500 dark:text-zinc-400">
-								schwächstes Glied: {overview.fridge_limiting_ingredient}
-							</p>
-						{/if}
-					</div>
-					<div class="rounded-lg bg-zinc-100 px-3 py-2 dark:bg-zinc-800">
-						<p class="flex items-center gap-1.5 text-xs text-zinc-500 dark:text-zinc-400">
-							<Icon name="ac_unit" size={14} />
-							TK haltbar bis
-						</p>
-						<p class="font-semibold">
-							{overview.freezer_expires_at ? formatDate(expiryOf(overview.freezer_expires_at)) : 'unbekannt'}
-						</p>
-						{#if overview.freezer_limiting_ingredient}
-							<p class="text-xs text-zinc-500 dark:text-zinc-400">
-								schwächstes Glied: {overview.freezer_limiting_ingredient}
-							</p>
-						{/if}
-					</div>
-				</div>
-
-				{#if overview.ingredients.length > 0}
-					<ul class="mt-3 space-y-1 text-sm">
-						{#each overview.ingredients as ingredient (ingredient.id)}
-							<li class="flex items-center gap-2">
-								<span aria-hidden="true">
-									{#if ingredient.freezer_suitability === 'green'}🟢
-									{:else if ingredient.freezer_suitability === 'yellow'}🟡
-									{:else if ingredient.freezer_suitability === 'red'}🔴
-									{:else}⚪{/if}
-								</span>
-								<span class="flex-1">{ingredient.name}</span>
-								<span class="text-xs text-zinc-500 dark:text-zinc-400">
-									{#if ingredient.shelf_life_fridge_days !== null}
-										KS {ingredient.shelf_life_fridge_days} T
-									{/if}
-									{#if ingredient.shelf_life_freezer_months !== null}
-										· TK {ingredient.shelf_life_freezer_months} Mon.
-									{/if}
-								</span>
-							</li>
-						{/each}
-					</ul>
-				{/if}
-			</section>
-
-			<!-- 3. Split rows (SPEC.md 9.6). -->
-			<section class="mb-4 rounded-2xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900">
-				<h2 class="mb-3 font-semibold">Aufteilung</h2>
-
-				{#if storageProfiles.length === 0}
-					<p class="text-sm text-zinc-500 dark:text-zinc-400">
-						Es gibt noch keine Vorratsdosen-Profile. Lege sie in den
-						<a href="/einstellungen" class="font-medium text-amber-700 underline dark:text-amber-400">Einstellungen</a>
-						an.
-					</p>
-				{:else}
-					<ul class="space-y-3">
-						{#each lines as line (line.key)}
-							<li class="rounded-xl border border-zinc-200 p-3 dark:border-zinc-800">
-								<div class="mb-2 flex items-center gap-2">
-									<label class="flex-1">
-										<span class="sr-only">Dosen-Profil</span>
-										<select
-											bind:value={line.container_profile_id}
-											class="min-h-[44px] w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-zinc-700 dark:bg-zinc-900"
-										>
-											{#each storageProfiles as profile (profile.id)}
-												<option value={profile.id}>
-													{profile.name} ({profile.tare_weight_g} g Tara)
-												</option>
-											{/each}
-										</select>
-									</label>
-									<button
-										type="button"
-										class="flex size-11 items-center justify-center rounded-lg text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40"
-										aria-label="Dose entfernen"
-										onclick={() => removeLine(line.key)}
-									>
-										<Icon name="delete" size={18} />
-									</button>
-								</div>
-
-								<div class="mb-2 grid grid-cols-2 gap-2">
-									<label class="block">
-										<span class="mb-1 block text-xs font-medium text-zinc-500 dark:text-zinc-400">
-											Bruttogewicht (g)
-										</span>
-										<input
-											type="number"
-											inputmode="numeric"
-											min="0"
-											step="1"
-											bind:value={line.gross_weight_g}
-											class="min-h-[44px] w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-base dark:border-zinc-700 dark:bg-zinc-950"
-										/>
-									</label>
-									<div>
-										<span class="mb-1 block text-xs font-medium text-zinc-500 dark:text-zinc-400">
-											Netto
-										</span>
-										<p class="flex min-h-[44px] items-center font-semibold">
-											{netOf(line)} g
+						<Button variant="tonal" icon="skillet" href="/kochen/{selectedSession.id}">Zum Kochmodus</Button>
+					</Card>
+				{:else if overviewLoading && !overview}
+					<Skeleton class="h-32 w-full rounded-card" />
+				{:else if overview}
+					<!-- 2. MHD preview: both storages plus every ingredient's freezer score (M4). -->
+					<section aria-labelledby="mhd-title">
+						<h2 id="mhd-title" class="mb-2 type-title-s text-text">Haltbarkeit</h2>
+						<Card class="flex flex-col gap-3">
+							<div class="grid gap-2 min-[22rem]:grid-cols-2">
+								{#each [{ icon: 'kitchen', title: 'Kühlschrank', date: overview.fridge_expires_at, limit: overview.fridge_limiting_ingredient }, { icon: 'ac_unit', title: 'Tiefkühler', date: overview.freezer_expires_at, limit: overview.freezer_limiting_ingredient }] as tile (tile.title)}
+									<div class="rounded-xl bg-surface-2 px-3 py-2">
+										<p class="flex items-center gap-1.5 type-label-m text-text-2">
+											<Icon name={tile.icon as 'kitchen' | 'ac_unit'} size={18} />{tile.title}
 										</p>
+										<p class="type-body-l font-semibold text-text">
+											{#if tile.date}bis <span class="font-num">{formatDate(parseIsoDate(tile.date))}</span>{:else}unbekannt{/if}
+										</p>
+										{#if tile.limit}<p class="type-caption text-text-2">schwächstes Glied: {tile.limit}</p>{/if}
 									</div>
-								</div>
+								{/each}
+							</div>
+							{#if overview.ingredients.length > 0}
+								<ul class="flex flex-col">
+									{#each overview.ingredients as ingredient (ingredient.id)}
+										{@const score = ingredient.freezer_suitability ? suitability[ingredient.freezer_suitability] : noSuitability}
+										<li class="flex items-start gap-2 py-1">
+											<Icon name={score.icon} size={18} filled class="mt-0.5 shrink-0 {score.tone}" />
+											<span class="min-w-0 flex-1">
+												<span class="type-body-m text-text">{ingredient.name}</span>
+												<span class="block type-caption text-text-2">{shelfText(score.label, ingredient)}</span>
+											</span>
+										</li>
+									{/each}
+								</ul>
+							{/if}
+						</Card>
+					</section>
 
-								<!-- Storage toggle: fridge / freezer (SPEC.md 9.6). -->
-								<div class="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Lagerung">
-									<button
-										type="button"
-										role="radio"
-										aria-checked={line.storage === 'fridge'}
-										class="flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border px-3 py-2 text-sm font-medium {line.storage ===
-										'fridge'
-											? 'border-amber-600 bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300'
-											: 'border-zinc-300 hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800'}"
-										onclick={() => setStorage(line.key, 'fridge')}
-									>
-										<Icon name="kitchen" size={16} />
-										Kühlschrank
-									</button>
-									<button
-										type="button"
-										role="radio"
-										aria-checked={line.storage === 'freezer'}
-										class="flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border px-3 py-2 text-sm font-medium {line.storage ===
-										'freezer'
-											? 'border-amber-600 bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300'
-											: 'border-zinc-300 hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800'}"
-										onclick={() => setStorage(line.key, 'freezer')}
-									>
-										<Icon name="ac_unit" size={16} />
-										TK
-									</button>
-								</div>
-							</li>
-						{/each}
-					</ul>
+					<!-- 3. Split rows (SPEC.md 9.6), compact. -->
+					<section aria-labelledby="split-title">
+						<h2 id="split-title" class="mb-2 type-title-s text-text">Aufteilen</h2>
+						{#if storageProfiles.length === 0}
+							<Card>
+								<p class="type-body-m text-text-2">
+									Es gibt noch keine Dosen mit Leergewicht. Lege sie in den
+									<a href="/einstellungen" class="font-semibold text-primary underline">Einstellungen</a> an.
+								</p>
+							</Card>
+						{:else}
+							<ul class="flex flex-col gap-3">
+								{#each lines as line, index (line.key)}
+									<li>
+										<Card class="flex flex-col gap-3">
+											<div class="flex items-end gap-1">
+												<Select
+													class="min-w-0 flex-1"
+													label="Dose {index + 1}"
+													bind:value={
+														() => line.container_profile_id,
+														(v) => updateLine(line.key, { container_profile_id: v === '' ? '' : Number(v) })
+													}
+													options={storageProfiles.map((profile) => ({
+														value: profile.id,
+														label: `${profile.name} · ${fmt0(profile.tare_weight_g)} g leer`
+													}))}
+												/>
+												<IconButton icon="delete" label="Dose {index + 1} entfernen" onclick={() => removeLine(line.key)} />
+											</div>
+											<div class="flex items-end gap-3">
+												<NumberField
+													class="min-w-0 flex-1"
+													label="Gewicht mit Dose {index + 1}"
+													unit="g"
+													inputmode="numeric"
+													min={1}
+													bind:value={
+														() => line.gross_weight_g,
+														(v) => updateLine(line.key, { gross_weight_g: v, auto: false })
+													}
+												/>
+												<p class="flex min-h-12 shrink-0 flex-col justify-center text-right">
+													<span class="type-caption text-text-2">netto</span>
+													<span class="font-num type-label-l whitespace-nowrap text-text">{fmt0(netOf(line))} g</span>
+												</p>
+											</div>
+											<Segmented
+												label="Lagerung Dose {index + 1}"
+												bind:value={() => line.storage, (v) => updateLine(line.key, { storage: v })}
+												options={[
+													{ value: 'fridge', label: 'Kühlschrank', icon: 'kitchen' },
+													{ value: 'freezer', label: 'Tiefkühler', icon: 'ac_unit' }
+												]}
+											/>
+										</Card>
+									</li>
+								{/each}
+							</ul>
+							<Button variant="outlined" icon="add" class="mt-3" onclick={addLine}>Dose</Button>
+						{/if}
+					</section>
 
-					<button
-						type="button"
-						class="mt-3 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-zinc-300 px-3 py-2.5 text-sm font-medium hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800"
-						onclick={addLine}
-					>
-						<Icon name="add" size={16} />
-						Dose
-					</button>
-				{/if}
-			</section>
-
-			<!-- 🔴 warning (SPEC.md 6.5): the save stays blocked until confirmed. -->
-			{#if freezerWarning}
-				<div
-					class="mb-4 rounded-2xl border border-red-300 bg-red-50 p-4 dark:border-red-900 dark:bg-red-950/40"
-					role="alert"
-				>
-					<p class="mb-2 flex items-start gap-2 font-medium text-red-800 dark:text-red-300">
-						<Icon name="warning" size={18} class="mt-0.5 shrink-0" />
-						<span>
-							⚠️ {blockerNames.join(', ')} {blockerNames.length === 1 ? 'ist' : 'sind'} nicht zum
-							Einfrieren geeignet
-						</span>
-					</p>
-					<label class="flex min-h-[44px] items-center gap-2 text-sm font-medium text-red-800 dark:text-red-300">
-						<input
-							type="checkbox"
-							bind:checked={confirmedFreezer}
-							class="size-5 accent-red-600"
-						/>
-						Trotzdem einfrieren
-					</label>
-				</div>
-			{/if}
-		{/if}
-	{/if}
-{:else}
-	<!-- Inventar (SPEC.md 9.6). -->
-	{#if inventory.length === 0}
-		<div
-			class="flex flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-zinc-300 px-6 py-16 text-center dark:border-zinc-700"
-		>
-			<Icon name="inventory_2" class="text-zinc-400" size={40} />
-			<p class="text-lg font-medium">Inventar ist leer</p>
-			<p class="text-sm text-zinc-500 dark:text-zinc-400">
-				Räume im Tab „Einräumen" ein Gericht auf Dosen auf.
-			</p>
-		</div>
-	{:else}
-		<p class="mb-2 text-xs text-zinc-500 dark:text-zinc-400">
-			{inventory.length} Dose(n) · sortiert nach Haltbarkeit
-		</p>
-		<ul class="space-y-2">
-			{#each inventory as batch (batch.id)}
-				{@const level = expiryLevel(expiryOf(batch.expires_at))}
-				<li class="rounded-2xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900">
-					<div class="mb-2 flex items-start justify-between gap-2">
-						<div class="min-w-0">
-							<p class="flex items-center gap-1.5 font-medium">
-								{#if batch.storage === 'freezer'}
-									<span aria-label="Tiefkühl">❄️</span>
-								{:else}
-									<Icon name="kitchen" size={16} class="text-sky-600 dark:text-sky-400" />
-								{/if}
-								<span class="truncate">{batch.recipe_title}</span>
+					<!-- SPEC.md 6.5: freezing a red ingredient needs an explicit yes. -->
+					{#if showFreezerWarning}
+						<div class="rounded-card border-2 border-danger bg-surface p-4" role="alert">
+							<p class="mb-2 flex items-start gap-2 type-body-l text-text">
+								<Icon name="block" class="mt-0.5 shrink-0 text-danger" />
+								<span>
+									{blockerNames.join(', ')}
+									{blockerNames.length === 1 ? 'ist' : 'sind'} nicht zum Einfrieren geeignet.
+								</span>
 							</p>
-							<p class="text-sm text-zinc-500 dark:text-zinc-400">
-								{batch.container_name} · {Math.round(batch.fill_weight_g)} g
-							</p>
+							<Switch label="Trotzdem einfrieren" bind:checked={confirmedFreezer} />
 						</div>
-						<p class="shrink-0 text-right text-sm {expiryClass(level)}">
-							<span class="block text-xs text-zinc-500 dark:text-zinc-400">Haltbar bis</span>
-							<span class="font-semibold">
-								{batch.expires_at ? formatDate(expiryOf(batch.expires_at)) : 'unbekannt'}
-							</span>
-							<span class="block text-xs">{formatCountdown(expiryOf(batch.expires_at))}</span>
-						</p>
-					</div>
-					<div class="flex gap-2">
-						<button
-							type="button"
-							class="flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-lg bg-amber-600 px-3 py-2 text-sm font-medium text-white disabled:opacity-50"
-							disabled={busyBatchId === batch.id}
-							onclick={() => consume(batch)}
-						>
-							<Icon name="check" size={16} />
-							Verbraucht
-						</button>
-						<button
-							type="button"
-							class="flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-zinc-300 px-3 py-2 text-sm font-medium text-red-600 hover:bg-red-50 dark:border-zinc-700 dark:hover:bg-red-950/40"
-							onclick={() => (deleteTarget = batch)}
-						>
-							<Icon name="delete" size={16} />
-							Löschen
-						</button>
-					</div>
-				</li>
-			{/each}
-		</ul>
-	{/if}
-{/if}
-
-<!-- Save bar for the split (SPEC.md 9.6 footer), in the BottomStack (G3). -->
-{#if !loading && !failed && tab === 'einraeumen' && overview && storageProfiles.length > 0}
-	<PageActions>
-		<div class="min-w-0 flex-1">
-			<p class="mb-2 type-label-m {overrun ? 'text-danger' : 'text-text'}">
-				{#if remaining === null}
-					Verteilt: {total} g
-				{:else}
-					Verteilt: {total} g von {Math.round(cookedWeight() ?? 0)} g
-					{#if remaining > 0}· Rest {remaining} g{:else}· vollständig{/if}
+					{/if}
 				{/if}
-			</p>
-			{#if overrun}
-				<p class="mb-2 type-caption text-danger">
-					Die Aufteilung übersteigt das gekochte Gewicht – Speichern ist blockiert.
+			</div>
+		{/if}
+	</div>
+</Tabs>
+
+<!-- Save bar with "Verteilt x von y g" (SPEC.md 9.6 footer), in the BottomStack. -->
+{#if !loading && !loadError && tab === 'einraeumen' && overview && !stillCooking && storageProfiles.length > 0}
+	<PageActions>
+		<div class="flex w-full flex-col gap-2">
+			<div class="flex flex-col gap-1.5" aria-live="polite">
+				<p class="flex justify-between gap-2 type-label-m {overrun ? 'text-danger' : 'text-text-2'}">
+					<span>
+						Verteilt <span class="font-num">{fmt0(total)}</span>
+						{#if cooked !== null}von <span class="font-num">{fmt0(cooked)}</span>{/if} g
+					</span>
+					{#if cooked !== null}
+						<span>
+							{#if overrun}<span class="font-num">{fmt0(total - cooked)}</span> g zu viel{:else if remaining}Rest
+								<span class="font-num">{fmt0(remaining)}</span> g{:else}vollständig{/if}
+						</span>
+					{/if}
 				</p>
-			{/if}
-			<Button full write icon="restaurant" disabled={!canSave} loading={saving} onclick={save}>Einräumen</Button>
+				{#if cooked !== null}
+					<LinearProgress value={Math.min(total, cooked)} max={cooked} label="Verteilt" />
+				{/if}
+			</div>
+			<Button full write icon="takeout_dining" disabled={!canSave} loading={saving} onclick={save}>Einräumen</Button>
 		</div>
 	</PageActions>
 {/if}
+
+<UnsavedGuard dirty={touched && !saving} />
 
 <ConfirmDialog
 	open={deleteTarget !== null}

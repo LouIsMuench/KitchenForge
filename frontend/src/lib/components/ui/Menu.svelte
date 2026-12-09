@@ -6,10 +6,12 @@
 
 	// Phase 11a primitive (fixes D2): the Popover API gives the top layer, Esc
 	// and light dismiss; only the position next to the button is set here.
-	type Item = { label: string; icon?: IconName; danger?: boolean; onclick: () => void };
+	// `checked` (11d) makes the item a menuitemcheckbox with a trailing tick.
+	type Item = { label: string; icon?: IconName; danger?: boolean; checked?: boolean; onclick: () => void };
 	type Props = { label?: string; items: Item[]; icon?: IconName; variant?: 'standard' | 'scrim' };
 	let { label = 'Weitere Aktionen', items, icon = 'more_vert', variant = 'standard' }: Props = $props();
 	const id = $props.id();
+	const ITEMS = '[role=menuitem], [role=menuitemcheckbox]';
 	let anchor = $state<HTMLElement>();
 	let menu: HTMLElement;
 
@@ -24,11 +26,11 @@
 		const r = anchor.querySelector('button')!.getBoundingClientRect(); // the span is display: contents
 		menu.style.top = `${Math.min(r.bottom + 4, innerHeight - menu.offsetHeight - 8)}px`;
 		menu.style.right = `${Math.max(8, innerWidth - r.right)}px`;
-		queueMicrotask(() => menu.querySelector<HTMLElement>('[role=menuitem]')?.focus());
+		queueMicrotask(() => menu.querySelector<HTMLElement>(ITEMS)?.focus());
 	}
 
 	function onkeydown(event: KeyboardEvent) {
-		const all = [...menu.querySelectorAll<HTMLElement>('[role=menuitem]')];
+		const all = [...menu.querySelectorAll<HTMLElement>(ITEMS)];
 		const i = all.indexOf(document.activeElement as HTMLElement);
 		const next = { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: all.length - 1 }[event.key];
 		if (next === undefined) return;
@@ -53,7 +55,8 @@
 	{#each items as item (item.label)}
 		<button
 			type="button"
-			role="menuitem"
+			role={item.checked === undefined ? 'menuitem' : 'menuitemcheckbox'}
+			aria-checked={item.checked}
 			class="flex min-h-12 w-full items-center gap-3 px-4 text-left type-body-l active:bg-surface-2 focus-visible:bg-surface-2
 				{item.danger ? 'text-danger' : ''}"
 			onclick={() => {
@@ -62,7 +65,8 @@
 			}}
 		>
 			{#if item.icon}<Icon name={item.icon} class={item.danger ? '' : 'text-text-2'} />{/if}
-			{item.label}
+			<span class="min-w-0 flex-1">{item.label}</span>
+			{#if item.checked}<Icon name="check" class="text-primary" />{/if}
 		</button>
 	{/each}
 </div>
