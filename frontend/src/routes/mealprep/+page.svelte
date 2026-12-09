@@ -674,8 +674,8 @@
 												label="Lagerung Dose {index + 1}"
 												bind:value={() => line.storage, (v) => updateLine(line.key, { storage: v })}
 												options={[
-													{ value: 'fridge', label: 'Kühl­schrank', icon: 'kitchen' },
-													{ value: 'freezer', label: 'Tief­kühler', icon: 'ac_unit' }
+													{ value: 'fridge', label: 'Kühl\u00adschrank', icon: 'kitchen' },
+													{ value: 'freezer', label: 'Tief\u00adkühler', icon: 'ac_unit' }
 												]}
 											/>
 										</Card>

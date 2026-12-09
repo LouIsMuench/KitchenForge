@@ -15,16 +15,19 @@
 	<div class="flex rounded-full border border-outline p-0.5">
 		{#each options as option (option.value)}
 			<label
-				class="flex min-h-11 min-w-0 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-full px-3
+				class="@container flex min-h-11 min-w-0 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-full px-3
 					type-label-m text-text-2 transition-colors duration-120 ease-standard has-checked:bg-primary-soft
 					has-checked:text-on-primary-soft has-focus-visible:outline-2 has-focus-visible:outline-primary"
 			>
 				<input type="radio" class="sr-only" {name} value={option.value} bind:group={value} />
-				{#if value === option.value}<Icon name="check" size={18} />{:else if option.icon}<Icon
-						name={option.icon}
-						size={18}
-					/>{/if}
-				<!-- Wraps rather than truncates (360 px at 130 %); put &shy; into long words. -->
+				<!-- A narrow pill (three options at 360 px / 130 %) gives the text the icon's room. -->
+				<span class="contents @max-[5rem]:hidden">
+					{#if value === option.value}<Icon name="check" size={18} />{:else if option.icon}<Icon
+							name={option.icon}
+							size={18}
+						/>{/if}
+				</span>
+				<!-- Wraps rather than truncates; put &shy; (or a zero-width space) into long words. -->
 				<span class="text-center [overflow-wrap:normal]">{option.label}</span>
 			</label>
 		{/each}

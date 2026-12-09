@@ -21,7 +21,7 @@ export interface RecipeFilters {
 export const SORTS: { value: RecipeSort; label: string }[] = [
 	{ value: 'newest', label: 'Neueste' },
 	{ value: 'name', label: 'Name' },
-	{ value: 'kcal', label: 'kcal/Portion' }
+	{ value: 'kcal', label: 'kcal/\u200bPortion' }
 ];
 
 export const NO_FILTERS: RecipeFilters = { q: '', tags: [], protein: '', carb: '', sort: 'newest' };

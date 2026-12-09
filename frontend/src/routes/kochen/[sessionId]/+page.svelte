@@ -373,7 +373,7 @@
 		{/snippet}
 	</EmptyState>
 {:else}
-	<TopAppBar title={session.recipe_title} back="/rezepte/{session.recipe_id}" {subtitle} live={active}>
+	<TopAppBar title={session.recipe_title} clampTitle back="/rezepte/{session.recipe_id}" {subtitle} live={active}>
 		{#snippet actions()}
 			{#if active}<Menu items={menuItems} />{/if}
 		{/snippet}

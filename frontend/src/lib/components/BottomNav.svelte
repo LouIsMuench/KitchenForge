@@ -19,6 +19,7 @@
 		{ href: '/vorrat', label: 'Vorrat', icon: 'grocery' }
 	];
 	const trailing: NavItem[] = [
+		// TODO(ANNahme): "Prep" as the narrow form of "Mealprep" (360 px at 130 %).
 		{ href: '/mealprep', label: 'Mealprep', tight: 'Prep', icon: 'takeout_dining' },
 		{ href: '/einstellungen', label: 'Einstellungen', short: 'Mehr', icon: 'more_horiz' }
 	];
