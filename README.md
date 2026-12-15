@@ -175,4 +175,4 @@ I built KitchenForge **spec-first with AI coding agents**, in strictly sequentia
 
 ---
 
-<sub>Built by Louis Münch · Personal project</sub>
+<sub>Built by Louis Münch · [MIT License](LICENSE)</sub>
