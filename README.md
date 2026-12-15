@@ -1,142 +1,156 @@
+<div align="center">
+
+<img src="docs/screenshots/hero.png" alt="KitchenForge – precise recipe nutrition, cook mode and meal-prep inventory" width="100%">
+
 # KitchenForge
 
-Self-hosted, mobile-first PWA für präzise Rezept-Nährwertberechnung, Live-
-Skalierung, Kochmodus mit Roh-vs-Gekocht-Kalkulation, Mealprep-/Tiefkühl-
-Inventar und Pantry-Matching.
+**A self-hosted kitchen companion that tracks what's really on your plate: exact recipe nutrition, a cook mode that accounts for water loss, and a freezer inventory that knows when things expire.**
 
-Die verbindliche Spezifikation steht in [`SPEC.md`](./SPEC.md) — sie ist die
-einzige Quelle der Wahrheit für Scope, Datenmodell, Formeln und UI.
+FastAPI · SQLite · SvelteKit · PWA + Android app · runs on a Raspberry Pi
 
-Zielhardware ist ein Raspberry Pi 4 (ARM64) mit Docker Compose und HTTPS über
-Tailscale Serve. Endgeräte sind ausschließlich Android-Smartphones (Chrome);
-Desktop funktioniert, ist aber zweitrangig. UI-Sprache ist Deutsch, Code und
-Kommentare sind Englisch.
+![Python](https://img.shields.io/badge/FastAPI-009688?style=flat-square&logo=fastapi&logoColor=white)
+![SQLite](https://img.shields.io/badge/SQLite_WAL-003b57?style=flat-square&logo=sqlite&logoColor=white)
+![Svelte](https://img.shields.io/badge/SvelteKit_+_Svelte_5-ff3e00?style=flat-square&logo=svelte&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker_Compose-2496ed?style=flat-square&logo=docker&logoColor=white)
+![Raspberry Pi](https://img.shields.io/badge/Raspberry_Pi_4-a22846?style=flat-square&logo=raspberrypi&logoColor=white)
+![Tests](https://img.shields.io/badge/tests-390_passing-f5a623?style=flat-square)
 
-## Aktueller Stand
+</div>
 
-**Phase 0 (Scaffold), Phase 1 (Rezept-Kern), Phase 2 (Timer), Phase 3
-(Kochmodus), Phase 4 (Mealprep) und Phase 5 (Vorrat & Barcode) umgesetzt.**
-Enthalten: FastAPI-Grundgerüst mit `/api/health`, SQLite mit WAL-Modus,
-SvelteKit + Tailwind + PWA-Setup, Multi-Stage-Dockerfile und Compose-Datei,
-Rezept-Datenmodell mit Seed, Zutatenverwaltung, kompletter Rezept-Editor,
-Übersicht/Detail mit Live-Skalierung und Auto-Taxonomie, der globale
-Timer-Dock (Zeit-Erkennung per Regex, Sleep-Resilience, Ton + Vibration), der
-Kochmodus (Sessions als Snapshot des Rezepts, Ist-Mengen-Overrides,
-Fertigstellung mit Tara und Schrumpfung, Nährwerte pro 100 g gekocht und
-Teller-Rechner), das Mealprep (Tara-Profil-CRUD in den Einstellungen,
-MHD-Berechnung nach dem schwächsten Glied, Aufteilung eines Gerichts auf
-Vorratsdosen mit 🔴-Einfrier-Warnung, Inventar mit Farb-Countdown) sowie der
-Vorrat: Pantry-CRUD mit Coverage-Matcher (🟢/🟡/⚪, SPEC.md Abschnitt 6.6),
-Open-Food-Facts-Lookup mit 90-Tage-SQLite-Cache, nativer Barcode-Scanner
-(`BarcodeDetector`, ohne ZXing), JSON-Backup mit Export→Import-Roundtrip und
-der optionale Passcode-Login (SPEC.md Abschnitt 10).
+---
 
-## Starten mit Docker (empfohlen)
+## Why
 
-```bash
-docker compose up --build
+Nutrition apps count the *raw* ingredients, but you eat the *cooked* dish. A chili that started at 1.8 kg and simmered down to 1.3 kg has very different macros per 100 g. KitchenForge closes that gap. You weigh the pot after cooking, it subtracts the pot's tare weight and calculates exact values per 100 g cooked. From there it tracks every portion through the fridge and freezer.
+
+## Features
+
+<table>
+<tr>
+<td width="25%"><img src="docs/screenshots/rezept.png" alt="Recipe"></td>
+<td width="25%"><img src="docs/screenshots/kochmodus.png" alt="Cook mode"></td>
+<td width="25%"><img src="docs/screenshots/vorrat.png" alt="Pantry"></td>
+<td width="25%"><img src="docs/screenshots/kochen-match.png" alt="What can I cook"></td>
+</tr>
+<tr>
+<td align="center"><sub><b>Recipe</b>: live scaling and macros</sub></td>
+<td align="center"><sub><b>Cook mode</b>: steps with timers</sub></td>
+<td align="center"><sub><b>Pantry</b>: best-before countdown</sub></td>
+<td align="center"><sub><b>What can I cook?</b></sub></td>
+</tr>
+</table>
+
+**🧮 Precise recipe nutrition**
+- Ingredient database (BLS/USDA-oriented values per 100 g) with piece weights, fridge and freezer shelf life and freezer suitability.
+- **Live scaling** (0.5× to 10×) with macros per portion and in total. The backend recalculates authoritatively on save.
+- **Auto-taxonomy:** recipes are tagged on save (protein source, carb base, "high protein", "freezer-friendly"…).
+
+**🍳 Cook mode: raw vs. cooked**
+- Each cooking session works on a *snapshot* of the recipe. Adjusting quantities never changes the base recipe.
+- Step-by-step view with **timers detected automatically from the text** ("simmer for 45 minutes" → ⏱ 45 min). There is a global timer dock with sound and vibration that stays reliable when the phone goes to sleep.
+- Finish by weighing the pot: **cooked weight = gross − tare of the cookware profile** → nutrition per 100 g cooked, plus a **plate calculator** (enter grams, get kcal and macros).
+
+**🧊 Meal prep & freezer inventory**
+- Split a cooked dish into containers with known tare weights. The UI shows the remaining amount live and won't let you over-portion.
+- **Best-before by the weakest link:** expiry is the shortest shelf life of any ingredient in the dish (fridge days or freezer months).
+- A warning before freezing anything that contains an ingredient unsuitable for the freezer. The inventory has a colour-coded countdown.
+
+**🥫 Pantry matching: "What can I cook?"**
+- Coverage = matched ingredients ÷ relevant ingredients. Staples (salt, oil…) and optional ingredients never block a recipe.
+- 🟢 everything there · 🟡 1–2 missing · ⚪ ≥ 60 %. Recipes that **use up what expires first** rank higher ("uses broccoli").
+
+**📷 Barcodes & AI import (optional)**
+- Barcode scanner (native `BarcodeDetector`) with an **Open Food Facts** lookup and a 90-day SQLite cache.
+- **AI recipe import** from text, screenshots or cooking videos (frames via `ffmpeg` plus a Whisper-style transcript), and **nutrition-label import** from a photo. Works with any OpenAI-compatible provider, including local models on the home network. The result is always just a *draft* in the editor, and nothing is saved without your review.
+
+**📱 Android app with offline editing**
+- Capacitor shell with the UI built in. It connects to the Pi over the home network and keeps working offline with a read cache plus an **outbox for offline edits** (operation IDs for deduplication, temporary IDs, undo).
+
+<table>
+<tr>
+<td width="25%"><img src="docs/screenshots/home.png" alt="Recipes"></td>
+<td width="25%"><img src="docs/screenshots/kochmodus2.png" alt="Steps"></td>
+<td width="25%"><img src="docs/screenshots/zutaten.png" alt="Ingredients"></td>
+<td width="25%"><img src="docs/screenshots/einstellungen.png" alt="Settings"></td>
+</tr>
+</table>
+
+<sub>Screenshots use the built-in seed data. The UI is in German.</sub>
+
+## Architecture
+
+```
+ Android phones (PWA or APK)          Raspberry Pi 4 · Docker Compose
+ ┌─────────────────────────┐   HTTPS  ┌──────────────────────────────────────┐
+ │ SvelteKit UI (Svelte 5) │ ───────▶ │ FastAPI + SQLModel                   │
+ │ Service worker / outbox │ Tailscale│  ├─ macros, taxonomy, shelf life,    │
+ └─────────────────────────┘  or LAN  │  │  pantry coverage (pure, tested)   │
+                                      │  ├─ SQLite (WAL) on a Docker volume  │
+                                      │  └─ Open Food Facts · optional LLM   │
+                                      └──────────────────────────────────────┘
 ```
 
-Danach ist die App unter <http://localhost:8000> erreichbar, der Health-Check
-unter <http://localhost:8000/api/health>. Die SQLite-Datenbank liegt im
-Volume `kitchenforge-data` auf `/app/data` und überlebt Rebuilds.
+- **Single source of truth:** one SQLite database for the whole household. All business logic lives in pure, testable backend services.
+- **Security:** an optional passcode login. The LLM API key is kept in a `0600` file outside the database, so it never appears in a backup export, is never returned to a client and is never logged. Changing the provider URL requires re-entering the key, so a stored key can't be sent to a new server.
+- **No Google at runtime:** fonts and icons are self-hosted.
 
-Optionales Single-User-Passwort (SPEC.md Abschnitt 10): nur wenn gesetzt, wird
-ein Login verlangt. In eine lokale `.env` legen, niemals committen:
-
-```bash
-KITCHENFORGE_PASSCODE=dein-passcode
-```
-
-## Android-App (APK)
-
-`apk/` ist eine Capacitor-Hülle mit eingebauter Oberfläche. Beim ersten Start
-fragt die App in den Einstellungen nach der IP des Pi im Heimnetz (z. B.
-`192.168.1.20`, ohne Port gilt 8000) und prüft, ob dort wirklich KitchenForge
-antwortet. Alle Handys arbeiten auf derselben Datenbank auf dem Pi. Offline
-gibt es bisher nur die eingebaute Oberfläche ohne Daten; Offline-Cache und
-Offline-Bearbeiten folgen als nächste Ausbaustufe.
-
-Auf dem PC wird nur Node (>= 24) und Docker Desktop gebraucht, kein Android
-Studio. Die Oberfläche steckt in der APK: Nach Frontend-Änderungen muss die
-APK neu gebaut und installiert werden.
-
-Einmalig den Release-Schlüssel anlegen (liegt danach in
-`~/.kitchenforge-signing`, **doppelt sichern**: ohne ihn installiert Android
-kein Update mehr, nur Deinstallieren hilft):
+## Getting started
 
 ```bash
-cd apk
-npm install
-npm run apk:keystore
+docker compose up --build        # → http://localhost:8000
 ```
 
-Bauen (baut auch `frontend/build-native`, dafür muss `frontend/` installiert
-sein):
+Optional single-user passcode (put it in a local `.env`, never commit it):
 
 ```bash
-cd apk
-npm run apk
+KITCHENFORGE_PASSCODE=your-passcode
 ```
 
-Das Ergebnis liegt in `apk/dist/`. Ohne Keystore entsteht eine Debug-APK zum
-Testen. Installieren per `adb install -r apk/dist/<datei>.apk` oder Datei aufs
-Handy kopieren. Vorher committen, denn der `versionCode` ist die Anzahl der
-Git-Commits und muss bei Updates steigen.
-
-## Entwicklung ohne Docker
-
-Backend (venv auf Python 3.11+; die Entwicklungsmaschine nutzt 3.14, das
-Container-Image pinnt 3.12):
+<details>
+<summary><b>Development without Docker</b></summary>
 
 ```bash
-python -m venv .venv
-.venv/Scripts/python -m pip install -r backend/requirements.txt   # Windows
-cd backend && ../.venv/Scripts/python -m uvicorn app.main:app --reload
+# Backend (Python 3.11+)
+python -m venv .venv && .venv/bin/pip install -r backend/requirements.txt
+cd backend && KITCHENFORGE_STATIC_DIR=../frontend/build ../.venv/bin/uvicorn app.main:app --reload
+
+# Frontend
+cd frontend && npm install && npm run build   # or: npm run dev
+
+# Tests
+cd backend && python -m pytest                # 265 tests
+cd frontend && npm test && npm run check      # 125 tests + svelte-check
 ```
 
-Frontend (Node >= 18.13):
-
-```bash
-cd frontend
-npm install
-npm run dev
-```
-
-Der Dev-Server liefert nur das Frontend; für das Zusammenspiel muss das
-Backend den gebauten Bundle ausliefern (`KITCHENFORGE_STATIC_DIR`).
-
-## Prüfen
-
-```bash
-cd backend && python -m pytest        # Backend-Smoke-Tests
-cd frontend && npm run check          # svelte-check (0 errors erwartet)
-cd frontend && npm run build          # Produktions-Build inkl. Service Worker
-cd frontend && npm test               # Timer-Logik-Tests (Node-Test-Runner)
-```
-
-## Nützliche Umgebungsvariablen
-
-| Variable | Standard | Zweck |
+| Variable | Default | Purpose |
 |---|---|---|
-| `KITCHENFORGE_DB_PATH` | `/app/data/kitchenforge.db` | Pfad der SQLite-Datei |
-| `KITCHENFORGE_STATIC_DIR` | `/app/static` | Verzeichnis des Frontend-Builds |
-| `KITCHENFORGE_PASSCODE` | nicht gesetzt | Aktiviert den Login |
+| `KITCHENFORGE_DB_PATH` | `/app/data/kitchenforge.db` | SQLite file |
+| `KITCHENFORGE_STATIC_DIR` | `/app/static` | Frontend build directory |
+| `KITCHENFORGE_PASSCODE` | unset | Enables the login |
 
-## Projektstruktur
+</details>
 
+<details>
+<summary><b>Android app (APK)</b></summary>
+
+`apk/` is a Capacitor shell with the UI built in. On first start it asks for the Pi's IP on the home network and checks `/api/health`. You only need Node and Docker on the PC, not Android Studio.
+
+```bash
+cd apk && npm install
+npm run apk:keystore   # once; back up ~/.kitchenforge-signing!
+npm run apk            # → apk/dist/
 ```
-kitchenforge/
-├── SPEC.md               # verbindliche Spezifikation
-├── Dockerfile            # Multi-Stage: Frontend-Build -> Backend serviert Static
-├── docker-compose.yml
-├── backend/
-│   ├── app/              # main.py, db.py (+ models/schemas/routers/services ab Phase 1)
-│   ├── tests/
-│   └── requirements.txt
-└── frontend/
-    ├── src/routes/       # UI (SPEC.md Abschnitt 9)
-    ├── src/lib/          # components, stores
-    ├── tests/            # Timer-Logik-Tests (npm test)
-    └── static/icons/     # PWA-Icons
-```
+
+</details>
+
+## How it was built
+
+I built KitchenForge **spec-first with AI coding agents**, in strictly sequential phases. Each phase ends with a stop, a report and a review before the next one starts.
+
+- [`SPEC.md`](SPEC.md): the binding specification (data model, formulas, edge cases, UI, phase plan)
+- [`AGENTS.md`](AGENTS.md): architecture notes and conventions for the agent
+- [`REVIEW.md`](REVIEW.md) · [`CHANGES.md`](CHANGES.md) · [`docs/`](docs): code reviews, change log and UX/UI revamp notes
+
+---
+
+<sub>Built by Louis Münch · Personal project</sub>
