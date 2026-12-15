@@ -4,7 +4,7 @@
 
 # KitchenForge
 
-**A self-hosted kitchen companion that tracks what's really on your plate: exact recipe nutrition, a cook mode that accounts for water loss, and a freezer inventory that knows when things expire.**
+**A self-hosted kitchen companion that tracks what's really on your plate: exact recipe nutrition, a cook mode that accounts for water loss, a freezer inventory that knows when things expire, and AI import that turns a screenshot or cooking video into a calculated recipe, with the cloud model or local LLM of your choice.**
 
 FastAPI · SQLite · SvelteKit · PWA + Android app · runs on a Raspberry Pi
 
@@ -59,9 +59,30 @@ Nutrition apps count the *raw* ingredients, but you eat the *cooked* dish. A chi
 - Coverage = matched ingredients ÷ relevant ingredients. Staples (salt, oil…) and optional ingredients never block a recipe.
 - 🟢 everything there · 🟡 1–2 missing · ⚪ ≥ 60 %. Recipes that **use up what expires first** rank higher ("uses broccoli").
 
-**📷 Barcodes & AI import (optional)**
+**📷 Barcodes**
 - Barcode scanner (native `BarcodeDetector`) with an **Open Food Facts** lookup and a 90-day SQLite cache.
-- **AI recipe import** from text, screenshots or cooking videos (frames via `ffmpeg` plus a Whisper-style transcript), and **nutrition-label import** from a photo. Works with any OpenAI-compatible provider, including local models on the home network. The result is always just a *draft* in the editor, and nothing is saved without your review.
+
+### 🤖 AI import: from screenshot or video to a calculated recipe
+
+Found a recipe on Instagram, in a cookbook or in a TikTok? Give it to KitchenForge and it becomes a fully calculated recipe:
+
+| Input | What happens |
+|---|---|
+| **Screenshots / photos** of a recipe | A vision model reads ingredients, amounts, servings and steps |
+| **Pasted text** | Same, from text |
+| **Screen recording / cooking video** (≤ 3 min) | `ffmpeg` extracts the audio track and up to 8 key frames (scene detection). The speech is transcribed, then one model call combines transcript, frames, caption and screenshots. Text shown on screen wins over what is said, and conflicts are flagged. |
+| **Photo of a nutrition label** | Values per 100 g are read into a new ingredient |
+
+**How the pipeline keeps the AI honest**
+- **Structured output:** the model has to answer with a JSON schema (`ImportDraft`), and the reply is always validated with Pydantic. If a provider rejects `json_schema`, there is exactly one retry without it.
+- **Deterministic post-processing:** ingredient names are matched to the database (exact match, then fuzzy match marked as *uncertain*), and units are converted to grams using piece weights. Macros are calculated by the backend, never by the model.
+- **Human in the loop:** the result is always a *draft* in the recipe editor. Anything the model was unsure about (*"amount of oil unreadable"*) appears as a note, and nothing is saved before you review it.
+- Videos run as background jobs (one at a time on the Pi), and temporary files are deleted afterwards, also when a job fails.
+
+**Bring your own model: cloud or fully local**
+- Works with **any OpenAI-compatible API**: OpenRouter, OpenAI, or a **local model on your home network** via Ollama or LM Studio (`http://192.168.x.x:11434/v1`). With a local model your recipes and photos never leave your home.
+- Model search through the provider's `/models` endpoint, with vision-capable models listed first. You can also type any model ID, and there is a one-click connection test. Transcription can use a separate provider.
+- AI stays **off until you add a key**. The key lives in a `0600` file on the server (or encrypted in the Android Keystore when the phone makes the call). It is never returned to a client, never logged and never part of a backup. Changing the provider URL requires the key again, so a stored key can't be sent to a new server.
 
 **📱 Android app with offline editing**
 - Capacitor shell with the UI built in. It connects to the Pi over the home network and keeps working offline with a read cache plus an **outbox for offline edits** (operation IDs for deduplication, temporary IDs, undo).
@@ -86,12 +107,13 @@ Nutrition apps count the *raw* ingredients, but you eat the *cooked* dish. A chi
  │ Service worker / outbox │ Tailscale│  ├─ macros, taxonomy, shelf life,    │
  └─────────────────────────┘  or LAN  │  │  pantry coverage (pure, tested)   │
                                       │  ├─ SQLite (WAL) on a Docker volume  │
-                                      │  └─ Open Food Facts · optional LLM   │
+                                      │  └─ Open Food Facts · any OpenAI-    │
+                                      │     compatible LLM (cloud/Ollama)    │
                                       └──────────────────────────────────────┘
 ```
 
 - **Single source of truth:** one SQLite database for the whole household. All business logic lives in pure, testable backend services.
-- **Security:** an optional passcode login. The LLM API key is kept in a `0600` file outside the database, so it never appears in a backup export, is never returned to a client and is never logged. Changing the provider URL requires re-entering the key, so a stored key can't be sent to a new server.
+- **Security:** an optional passcode login, and the API key is handled as described above.
 - **No Google at runtime:** fonts and icons are self-hosted.
 
 ## Getting started
