@@ -43,17 +43,21 @@
 	{#if icon}<Icon name={icon} size={20} class="shrink-0" />{/if}
 	<!-- 11c: with a long action the text keeps ≥ 10 rem and the action wraps below. -->
 	<p class="min-w-0 flex-[1_1_10rem] py-2 type-body-m">{message}</p>
-	{#if actionLabel && onaction}
-		<button
-			type="button"
-			class="min-h-11 shrink-0 rounded-full px-3 type-label-l text-primary-soft"
-			onclick={() => {
-				onaction();
-				close();
-			}}>{actionLabel}</button
-		>
-	{/if}
-	<button type="button" class="grid size-11 shrink-0 place-items-center rounded-full" aria-label="Meldung schließen" onclick={close}>
-		<Icon name="close" size={20} />
-	</button>
+	<!-- The action and × stay one group, so a narrow phone wraps them together
+	     to a right-aligned second row instead of dropping × alone to the left. -->
+	<div class="ml-auto flex shrink-0 items-center gap-2">
+		{#if actionLabel && onaction}
+			<button
+				type="button"
+				class="min-h-11 shrink-0 rounded-full px-3 type-label-l text-primary-soft"
+				onclick={() => {
+					onaction();
+					close();
+				}}>{actionLabel}</button
+			>
+		{/if}
+		<button type="button" class="grid size-11 shrink-0 place-items-center rounded-full" aria-label="Meldung schließen" onclick={close}>
+			<Icon name="close" size={20} />
+		</button>
+	</div>
 </div>
