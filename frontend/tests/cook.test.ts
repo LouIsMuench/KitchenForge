@@ -10,6 +10,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+	clearCheckedSteps,
 	cookedPer100g,
 	netWeight,
 	parseGrams,
@@ -110,6 +111,24 @@ test('step tick-off state round-trips through localStorage', () => {
 	// Corrupt data must not throw.
 	store.set(stepCheckKey(7), '{"nope":true}');
 	assert.deepEqual(readCheckedSteps(7), []);
+
+	// Session ids are reused after a backup import: the leftover entry of the
+	// old session must not pre-tick a cook that merely got the same id.
+	writeCheckedSteps(9, [0, 1, 2, 3, 4], '2026-12-01T10:00:00Z');
+	assert.deepEqual(readCheckedSteps(9, '2026-12-01T10:00:00Z'), [0, 1, 2, 3, 4]);
+	assert.deepEqual(readCheckedSteps(9, '2026-12-24T08:00:00Z'), []);
+	// Positions the session does not have are dropped either way.
+	assert.deepEqual(readCheckedSteps(9, '2026-12-01T10:00:00Z', 3), [0, 1, 2]);
+
+	// An entry of the old plain-array format carries no stamp, so a session
+	// that asks for one does not get it (the id may have been reused).
+	store.set(stepCheckKey(9), '[0, 2]');
+	assert.deepEqual(readCheckedSteps(9, '2026-12-24T08:00:00Z'), []);
+	assert.deepEqual(readCheckedSteps(9), [0, 2]);
+
+	// A finished session forgets its ticks.
+	clearCheckedSteps(9);
+	assert.deepEqual(readCheckedSteps(9, '2026-12-01T10:00:00Z', 3), []);
 
 	delete (globalThis as { localStorage?: unknown }).localStorage;
 });

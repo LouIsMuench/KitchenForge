@@ -32,7 +32,7 @@
 	import TimerChips from '$lib/components/TimerChips.svelte';
 	import UnsavedGuard from '$lib/components/UnsavedGuard.svelte';
 	import { ApiError, getCookSession, isOffline, listContainerProfiles, updateCookSession } from '$lib/api';
-	import { cookedPer100g, netWeight, plateMacros, readCheckedSteps, writeCheckedSteps } from '$lib/cook';
+	import { clearCheckedSteps, cookedPer100g, netWeight, plateMacros, readCheckedSteps, writeCheckedSteps } from '$lib/cook';
 	import { createKeepAwake, keepAwakeSupported, readKeepAwake, writeKeepAwake } from '$lib/keepAwake';
 	import { replaceTo } from '$lib/stores/shell';
 	import { stepTimerLabel } from '$lib/stores/timer';
@@ -93,7 +93,14 @@
 			cookware = profiles;
 			session = loaded;
 			amounts = Object.fromEntries(loaded.ingredients.map((line) => [line.id, line.amount_g]));
-			checkedSteps = loaded.status === 'active' ? readCheckedSteps(loaded.id) : loaded.steps.map((s) => s.position);
+			if (loaded.status === 'active') {
+				checkedSteps = readCheckedSteps(loaded.id, loaded.started_at, loaded.steps.length);
+			} else {
+				// Done or cancelled: show everything ticked and drop the stored entry,
+				// so a later session that reuses this id starts clean.
+				checkedSteps = loaded.steps.map((s) => s.position);
+				clearCheckedSteps(loaded.id);
+			}
 			// TODO(ANNahme): a pot is preselected only when there is exactly one.
 			profileChoice = loaded.cookware_profile_id ?? (profiles.length === 1 ? profiles[0].id : '');
 		} catch (caught) {
@@ -181,7 +188,7 @@
 		// Ticking is local only (SPEC.md 9.4: localStorage), so it is instant and
 		// works offline. TODO(ANNahme): 11d item 4 "optimistisch mit Rücknahme"
 		// has nothing to roll back here, there is no endpoint behind it.
-		writeCheckedSteps(session.id, checkedSteps);
+		writeCheckedSteps(session.id, checkedSteps, session.started_at);
 	}
 
 	/** Primary button: tick the current step and bring the next one into view. */

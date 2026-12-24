@@ -86,20 +86,46 @@ export function stepCheckKey(sessionId: number): string {
 	return `kitchenforge.cook.${sessionId}.steps`;
 }
 
-export function readCheckedSteps(sessionId: number): number[] {
+/**
+ * Ticked step positions of a session.
+ *
+ * `startedAt` and `stepCount` bind the entry to this very session: ids are
+ * reused after a backup import or a database reset, and the leftover entry of
+ * the old session must not pre-tick a fresh cook — a skipped step is worse
+ * than a re-tick.
+ *
+ * TODO(ANNahme): SPEC.md section 9.4 only says "Abhak-Status in localStorage
+ * (Key: session-id)". The stored value carries the session's `started_at`
+ * next to the positions, so an entry of an earlier session with the same id
+ * is recognised; an entry of the old plain-array format is dropped for the
+ * same reason, which re-ticks a cook that is running during an app update.
+ */
+export function readCheckedSteps(sessionId: number, startedAt?: string, stepCount?: number): number[] {
 	if (typeof localStorage === 'undefined') return [];
 	const stored = localStorage.getItem(stepCheckKey(sessionId));
 	if (!stored) return [];
 	try {
 		const parsed = JSON.parse(stored) as unknown;
-		if (!Array.isArray(parsed)) return [];
-		return parsed.filter((value): value is number => Number.isInteger(value));
+		const entry =
+			Array.isArray(parsed) ? { at: undefined, positions: parsed } : (parsed as { at?: unknown; positions?: unknown });
+		if (!Array.isArray(entry?.positions)) return [];
+		if (startedAt !== undefined && entry.at !== startedAt) return [];
+		return entry.positions.filter(
+			(value): value is number =>
+				Number.isInteger(value) && (stepCount === undefined || (value >= 0 && value < stepCount))
+		);
 	} catch {
 		return [];
 	}
 }
 
-export function writeCheckedSteps(sessionId: number, positions: number[]): void {
+/** Forget a session's ticks once it is finished or cancelled. */
+export function clearCheckedSteps(sessionId: number): void {
 	if (typeof localStorage === 'undefined') return;
-	localStorage.setItem(stepCheckKey(sessionId), JSON.stringify(positions));
+	localStorage.removeItem(stepCheckKey(sessionId));
+}
+
+export function writeCheckedSteps(sessionId: number, positions: number[], startedAt?: string): void {
+	if (typeof localStorage === 'undefined') return;
+	localStorage.setItem(stepCheckKey(sessionId), JSON.stringify({ at: startedAt, positions }));
 }
