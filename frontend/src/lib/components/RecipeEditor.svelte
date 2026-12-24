@@ -739,7 +739,8 @@
 						{#if row.mark === 'unknown'}
 							<div class="flex flex-wrap items-center gap-2 px-2">
 								<StatusBadge status="bad" label="Unbekannt" />
-								<span class="min-w-0 flex-1 type-body-m text-text">„{row.importName}“</span>
+								<span class="min-w-0 flex-[1_1_8rem] type-body-m text-text">„{row.importName}“</span>
+								<Button variant="tonal" icon="search" onclick={() => (pickerRowKey = row.key)}>Zutat suchen</Button>
 								<Button
 									variant="outlined"
 									icon="add"
@@ -884,6 +885,7 @@
 	open={pickerRowKey !== null}
 	ingredients={catalog}
 	selected={rows.find((row) => row.key === pickerRowKey)?.ingredient ?? null}
+	initialQuery={rows.find((row) => row.key === pickerRowKey)?.importName ?? ''}
 	onselect={(ingredient) => {
 		if (pickerRowKey !== null) selectIngredient(pickerRowKey, ingredient);
 		pickerRowKey = null;

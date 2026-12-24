@@ -8,6 +8,7 @@
 	 * one component with the same focus trap, Esc and APK back handling.
 	 * Since 11e also the pantry's "Zutat hinzufügen" (the old inline picker is gone).
 	 */
+	import { untrack } from 'svelte';
 	import Dialog from '$lib/components/ui/Dialog.svelte';
 	import Icon from '$lib/components/ui/Icon.svelte';
 	import OffSearchResults from '$lib/components/OffSearchResults.svelte';
@@ -18,6 +19,9 @@
 		ingredients: Ingredient[];
 		selected?: Ingredient | null;
 		onselect: (ingredient: Ingredient) => void;
+		/** Prefills the search field on opening (the import row's name), so the
+		 * Open Food Facts block is one tap away instead of a retype. */
+		initialQuery?: string;
 		/** "Neue Zutat anlegen" with the text typed so far. */
 		oncreate?: (typed: string) => void;
 		/** An Open Food Facts hit that is not in the catalogue yet. */
@@ -26,16 +30,33 @@
 		onclose?: () => void;
 	}
 
-	let { open = $bindable(false), ingredients, selected = null, onselect, oncreate, onproduct, onclose }: Props = $props();
+	let {
+		open = $bindable(false),
+		ingredients,
+		selected = null,
+		initialQuery = '',
+		onselect,
+		oncreate,
+		onproduct,
+		onclose
+	}: Props = $props();
 
 	let query = $state('');
 	let field = $state<HTMLInputElement>();
+	/** Opened with a prefill and not typed in since: search Open Food Facts at once. */
+	let prefilled = $state(false);
 
-	// Each opening starts with an empty search and the cursor in the field.
+	// Each opening starts with the prefill (usually empty) and the cursor in the field.
 	$effect(() => {
 		if (!open) return;
-		query = '';
-		queueMicrotask(() => field?.focus());
+		const seed = untrack(() => initialQuery);
+		query = seed;
+		prefilled = seed.trim().length >= 2;
+		// select(), so typing replaces the prefill instead of backspacing it.
+		queueMicrotask(() => {
+			field?.focus();
+			if (seed) field?.select();
+		});
 	});
 
 	const matches = $derived.by(() => {
@@ -72,6 +93,7 @@
 				type="search"
 				bind:value={query}
 				{onkeydown}
+				oninput={() => (prefilled = false)}
 				placeholder="Zutat suchen"
 				aria-label="Zutat suchen"
 				enterkeyhint="search"
@@ -124,6 +146,7 @@
 		<OffSearchResults
 			{query}
 			{ingredients}
+			auto={prefilled}
 			onpick={(product) => {
 				open = false;
 				onproduct(product);

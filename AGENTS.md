@@ -327,7 +327,12 @@ Layout fixed by SPEC §3. What exists today:
   remount the editor and drop the picked photo); a failed photo step stays in
   the editor with an in-place "Erneut versuchen". Ingredient choice in the
   editor is `IngredientPickerScreen` (full-screen Dialog; the old
-  `IngredientPicker` is only left in `/vorrat` until 11e). `NumberField` has
+  `IngredientPicker` is only left in `/vorrat` until 11e); its `initialQuery`
+  prefills (and selects) the search with the AI import's original name and
+  hands `OffSearchResults` `auto`, which then runs exactly one Open Food Facts
+  search without a tap — an `unknown` row ("Zutat suchen", next to the §9.3
+  "Neue Zutat anlegen") or a wrong match shows real products at once. Typing
+  clears `auto`, so the ~10 searches/minute limit still only sees explicit taps. `NumberField` has
   `hideLabel`, `inputmode` (`numeric` for grams) and `oninput`; `Stepper` has
   `full` + a `display` snippet. Amount rows are `number | null`: a chosen
   ingredient without an amount blocks saving ("Menge fehlt"), it is never

@@ -15,11 +15,13 @@
 		query: string;
 		/** The local catalog, to spot products that are already there. */
 		ingredients: Ingredient[];
+		/** Search once without a tap (the picker opened with an AI import name). */
+		auto?: boolean;
 		onpick: (product: BarcodeProduct) => void;
 		onexisting: (ingredient: Ingredient) => void;
 	}
 
-	let { query, ingredients, onpick, onexisting }: Props = $props();
+	let { query, ingredients, auto = false, onpick, onexisting }: Props = $props();
 
 	type State =
 		| { phase: 'idle' }
@@ -44,6 +46,11 @@
 			moreFailed = false;
 			loadingMore = false;
 		}
+	});
+
+	// The picker prefilled the field: search straight away, one request, no tap.
+	$effect(() => {
+		if (auto && term.length >= 2 && view.phase === 'idle' && searchedFor !== term) void search();
 	});
 
 	const busy = (error: unknown) => error instanceof OffBusyError;
