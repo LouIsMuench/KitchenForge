@@ -54,15 +54,21 @@ OUT OF SCOPE (nicht bauen):
 - Android-APK (Ergänzung, vom Nutzer beschlossen): Capacitor-Hülle unter
   `apk/` mit eingebautem Frontend (`npm run build:native`, ohne Service
   Worker), läuft unter `http://localhost`. Den Pi erreicht sie über die
-  Heimnetz-IP, die in den Einstellungen eingetragen wird (Standard-Port 8000,
-  Prüfung über `/api/health` → `"app": "kitchenforge"`). Das Backend erlaubt
+  Heimnetz-IP oder eine zweite Adresse (Tailscale-IP), beide in den
+  Einstellungen eingetragen (Standard-Port 8000, Prüfung über `/api/health` →
+  `"app": "kitchenforge"`). Gewechselt wird von Hand: in den Einstellungen
+  („Verbinden über“) oder direkt im Offline-Banner. Das Backend erlaubt
   per CORS genau den Origin `http://localhost`; Klartext-HTTP ist in der APK
   erlaubt. Alle Geräte teilen weiterhin die eine SQLite-DB auf dem Pi.
   Build per Gradle in Docker, appId `app.kitchenforge` (nie ändern).
   Lesender Offline-Cache (Teil von Ausbaustufe B, gebaut): ohne Service Worker
   speichert die APK jede Daten-Leseanfrage (Rezepte, Zutaten, Tags, Vorrat,
-  Mealprep, Tara-Profile, Kochsessions) in localStorage und zeigt sie offline
-  mit dem Banner aus 9.0; die Übersicht lädt dafür einmal jedes Rezept vor.
+  Mealprep, Tara-Profile, Kochsessions) in localStorage. Gespeicherte Daten
+  erscheinen immer sofort, erst dahinter wird der Pi gefragt; hat er Neueres,
+  lädt die Seite still nach (nie über Getipptes). Antwortet er nicht, erscheint
+  das Banner aus 9.0. Nur nach einem eigenen Schreibvorgang fragt das nächste
+  Lesen zuerst den Pi. Beide Adressen teilen sich den Cache; die Übersicht lädt
+  jedes Rezept und die Listen der anderen Seiten vor.
   Bilder sind offline nicht verfügbar (Initialen-Kachel).
   Offline-Bearbeiten (Ausbaustufe B, gebaut): in der APK gehen Schreibvorgänge
   für Vorrat (anlegen/ändern/löschen), Mealprep-Inventar (verbraucht/zurück,
@@ -550,8 +556,8 @@ Pfad (Abschnitt 6.1, Backend bleibt Autorität für Makros).
 - Offline: neutrales Banner (`cloud_off`) „Offline – nur Lesen. Speichern geht
   wieder mit Verbindung.“ mit „Erneut prüfen“, wenn die API nicht erreichbar
   ist; Schreib-Buttons sind dann gesperrt und verweisen auf das Banner. In der
-  APK lautet es „Offline – Änderungen werden im Heimnetz abgeglichen. n
-  warten. Anderes geht erst wieder mit Verbindung.“, und nur die Schreib-Buttons
+  APK lautet es „Offline – Änderungen werden abgeglichen, sobald der Pi
+  erreichbar ist. n warten. Anderes geht erst wieder mit Verbindung.“, und nur die Schreib-Buttons
   außerhalb von Abschnitt 2 „Offline-Bearbeiten“ sind gesperrt;
   Service Worker cached App-Shell + GET-API (NetworkFirst) + Bilder (CacheFirst).
   Nur über HTTPS (Tailscale Serve) bzw. localhost: über `http://<IP>:8000` gibt

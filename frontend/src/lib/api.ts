@@ -39,7 +39,7 @@ import type {
 	RecipeWrite,
 	Tag
 } from './types';
-import { fetchOrCached, isCacheable, readCache, writeCache } from './offlineCache';
+import { cachedFirst, dropCache, fetchOrCached, isCacheable, readCache, writeCache } from './offlineCache';
 import {
 	NOT_FOUND,
 	drain,
@@ -62,8 +62,8 @@ import {
 	getDeviceAiSettings,
 	toJpegDataUrl
 } from './deviceAi';
-import { apiUrl, isNativeApp, needsServerSetup } from './server';
-import { online } from './stores/ui';
+import { apiUrl, getAddress, getServer, isNativeApp, needsServerSetup, setActiveSlot, type ServerSlot } from './server';
+import { activeServer, online } from './stores/ui';
 
 export class ApiError extends Error {
 	readonly status: number;
@@ -107,34 +107,84 @@ function withOverlay<T>(path: string, body: unknown): T {
 	return shown as T;
 }
 
-async function request<T>(path: string, init?: RequestInit, timeoutMs = TIMEOUT_MS): Promise<T> {
+/** Both addresses lead to the same Pi, so the cache key never names the active one. */
+const cacheUrl = (path: string) => apiUrl(path, getAddress('home'));
+
+/** Reads answered since the last write; null before the first write. */
+let confirmed: Set<string> | null = null;
+
+/** After a write every cached copy may be outdated: the next read asks the Pi first. */
+function invalidateReads(): void {
+	confirmed = new Set();
+}
+
+/** Late answers of the address used before a switch must not set the banner. */
+function onlineSetter(): (value: boolean) => void {
+	const server = getServer();
+	return (value) => {
+		if (server === getServer()) online.set(value);
+	};
+}
+
+const freshListeners = new Set<() => void>();
+let freshTimer: ReturnType<typeof setTimeout> | undefined;
+
+/** Run `reload` when the Pi had newer data than the cache showed; returns the unsubscribe. */
+export function onFreshData(reload: () => void): () => void {
+	freshListeners.add(reload);
+	return () => freshListeners.delete(reload);
+}
+
+function announceFresh(): void {
+	clearTimeout(freshTimer); // a page reads several lists: one reload for all
+	freshTimer = setTimeout(() => freshListeners.forEach((reload) => reload()), 100);
+}
+
+async function request<T>(
+	path: string,
+	init?: RequestInit,
+	timeoutMs = TIMEOUT_MS,
+	networkFirst = false
+): Promise<T> {
 	const url = resolveUrl(path);
 	const nativeRead = isNativeApp() && (init?.method ?? 'GET') === 'GET';
 	const resolved = nativeRead ? resolvePath(path, outboxState.idMap) : path;
 	// Created offline and not synced yet: only the outbox knows it.
 	if (nativeRead && tempIdsIn({ path: resolved }).length > 0) return withOverlay<T>(resolved, undefined);
 	// The APK has no service worker, so it caches data reads itself (offlineCache.ts).
-	const cacheKey = nativeRead && isCacheable(path) ? url : null;
+	const cacheKey = nativeRead && isCacheable(path) ? cacheUrl(resolved) : null;
+	// Local copy first, then the Pi (SPEC.md section 2).
+	if (cacheKey && !networkFirst && (!confirmed || confirmed.has(cacheKey) || !get(online))) {
+		const cached = cachedFirst(localStorage, cacheKey, () => request(path, init, timeoutMs, true), announceFresh);
+		if (cached !== undefined) return withOverlay<T>(resolved, cached);
+	}
+	const readsBefore = confirmed;
 	const result = await fetchOrCached({
 		send: (wait) => fetch(url, { ...init, signal: AbortSignal.timeout(wait) }),
 		store: localStorage,
 		cacheKey,
 		timeoutMs,
 		cachedTimeoutMs: CACHED_TIMEOUT_MS,
-		setOnline: (value) => online.set(value)
+		setOnline: onlineSetter()
 	});
+	if ((init?.method ?? 'GET') !== 'GET') invalidateReads();
 	if (result === null) throw new ApiError(0, 'Keine Verbindung zum Server.');
 	if ('cached' in result) return withOverlay<T>(resolved, result.cached);
 	const { response } = result;
 
 	if (!response.ok) {
+		if (cacheKey && response.status === 404) dropCache(localStorage, cacheKey);
 		throw new ApiError(response.status, await readDetail(response));
 	}
 	if (response.status === 204) {
 		return undefined as T;
 	}
 	const body = (await response.json()) as T;
-	if (cacheKey) writeCache(localStorage, cacheKey, body);
+	// A write finished meanwhile: this answer may predate it.
+	if (cacheKey && readsBefore === confirmed) {
+		writeCache(localStorage, cacheKey, body);
+		confirmed?.add(cacheKey);
+	}
 	return nativeRead ? withOverlay<T>(resolved, body) : body;
 }
 
@@ -143,14 +193,14 @@ async function request<T>(path: string, init?: RequestInit, timeoutMs = TIMEOUT_
 /** The APK's view of a cacheable read, from the cache only (no network). */
 function cachedRead<T>(path: string): T | undefined {
 	const resolved = resolvePath(path, outboxState.idMap);
-	const shown = overlay(resolved, readCache(localStorage, apiUrl(resolved)), outboxState.ops);
+	const shown = overlay(resolved, readCache(localStorage, cacheUrl(resolved)), outboxState.ops);
 	return shown === NOT_FOUND ? undefined : (shown as T | undefined);
 }
 
 /**
  * A write of an offline-capable screen (SPEC.md section 2, stage B). In the
- * browser a plain request. In the APK it goes straight to the Pi while the
- * outbox is empty; when the Pi is not reachable (or older writes still wait)
+ * browser a plain request. In the APK it goes straight to the Pi while online
+ * with an empty outbox; when the Pi is not reachable (or older writes still wait)
  * it joins the outbox and the page gets `optimistic()` as the answer.
  */
 async function write<T>(
@@ -164,10 +214,14 @@ async function write<T>(
 	const path = resolvePath(rawPath, outboxState.idMap);
 	const body = resolveIds(rawBody, outboxState.idMap);
 	const id = crypto.randomUUID();
-	if (pendingOps(outboxState).length === 0 && tempIdsIn({ path, body }).length === 0) {
+	if (get(online) && pendingOps(outboxState).length === 0 && tempIdsIn({ path, body }).length === 0) {
 		const init = body === undefined ? {} : json(body);
 		try {
-			return await request<T>(path, { ...init, method, headers: { ...init.headers, 'X-Op-Id': id } });
+			return await request<T>(
+				path,
+				{ ...init, method, headers: { ...init.headers, 'X-Op-Id': id } },
+				CACHED_TIMEOUT_MS
+			);
 		} catch (error) {
 			// Same op-ID in the outbox: if the Pi did apply it, the retry is a replay.
 			if (!isOffline(error)) throw error;
@@ -176,24 +230,31 @@ async function write<T>(
 	const { result, tempId } = optimistic();
 	outboxState.ops.push({ id, method, path, body, tempId, result, label, status: 'pending' });
 	commitOutbox();
-	if (get(online)) void syncOutbox();
+	void syncOutbox(); // also while offline: the Pi may be back
 	return result;
 }
 
+/** Aborted on an address switch: a sync still waiting for the old address would block the new one. */
+let syncAbort = new AbortController();
+
 async function sendOp(op: Op): Promise<SendResult> {
+	const setOnline = onlineSetter();
 	let response: Response;
 	try {
 		response = await fetch(apiUrl(op.path), {
 			method: op.method,
 			headers: { 'Content-Type': 'application/json', 'X-Op-Id': op.id },
 			body: op.body === undefined ? undefined : JSON.stringify(op.body),
-			signal: AbortSignal.timeout(TIMEOUT_MS)
+			// Safe to cut off: the Pi knows the op-ID when it comes again.
+			signal: AbortSignal.any([AbortSignal.timeout(TIMEOUT_MS), syncAbort.signal])
 		});
 	} catch {
-		online.set(false);
+		setOnline(false);
 		return null;
+	} finally {
+		invalidateReads();
 	}
-	online.set(true);
+	setOnline(true);
 	if (!response.ok) return { status: response.status, body: null, detail: await readDetail(response) };
 	const body = response.status === 204 ? null : await response.json().catch(() => null);
 	return { status: response.status, body, detail: '' };
@@ -204,7 +265,12 @@ let syncing: Promise<{ synced: number; failed: number; done: boolean }> | null =
 /** Send the outbox to the Pi (APK only); one run at a time. */
 export function syncOutbox(): Promise<{ synced: number; failed: number; done: boolean } | null> {
 	if (!isNativeApp() || needsServerSetup() || pendingOps(outboxState).length === 0) return Promise.resolve(null);
-	syncing ??= drain(outboxState, sendOp, commitOutbox).finally(() => (syncing = null));
+	syncing ??= drain(outboxState, sendOp, commitOutbox)
+		.then((result) => {
+			if (result.synced > 0) announceFresh();
+			return result;
+		})
+		.finally(() => (syncing = null));
 	return syncing;
 }
 
@@ -273,7 +339,7 @@ export async function checkServer(origin: string): Promise<string | null> {
 	try {
 		response = await fetch(`${origin}/api/health`, { signal: AbortSignal.timeout(5_000) });
 	} catch {
-		return 'Keine Antwort. Stimmt die IP, und ist das Handy im Heimnetz?';
+		return 'Keine Antwort. Stimmt die IP, und ist das Handy im Heimnetz bzw. Tailscale an?';
 	}
 	try {
 		const payload = (await response.json()) as Partial<HealthStatus>;
@@ -282,6 +348,22 @@ export async function checkServer(origin: string): Promise<string | null> {
 		// Not JSON: some other device answered.
 	}
 	return 'Unter dieser Adresse antwortet kein KitchenForge-Server.';
+}
+
+/**
+ * Use the other address (APK). It stays chosen even when nothing answers; the
+ * page keeps showing the shared cache. Resolves to an error message or null.
+ */
+export async function switchServer(slot: ServerSlot): Promise<string | null> {
+	setActiveSlot(slot);
+	activeServer.set(slot);
+	syncAbort.abort();
+	syncAbort = new AbortController();
+	const setOnline = onlineSetter();
+	const problem = await checkServer(getServer() ?? '');
+	setOnline(problem === null);
+	if (problem === null) announceFresh();
+	return problem;
 }
 
 /* ------------------------------------------------------------- ingredients */
@@ -356,6 +438,11 @@ export function getRecipe(id: number): Promise<RecipeDetail> {
 	return request<RecipeDetail>(`/api/recipes/${id}`);
 }
 
+/** Refresh the APK's copy of a recipe: asks the Pi and waits for it. */
+export function refreshRecipe(id: number): Promise<RecipeDetail> {
+	return request<RecipeDetail>(`/api/recipes/${id}`, undefined, TIMEOUT_MS, true);
+}
+
 /** A recipe as the APK shows it offline, built from the cached catalogue. */
 function offlineRecipe(id: number, payload: RecipeWrite, previous?: RecipeDetail): RecipeDetail {
 	const catalogue = cachedRead<Ingredient[]>('/api/ingredients') ?? [];
@@ -421,6 +508,7 @@ export function uploadRecipeImageWithProgress(
 			}
 		};
 		xhr.onload = () => {
+			invalidateReads();
 			const payload = (xhr.response ?? null) as ImageUploadResult | { detail?: unknown } | null;
 			if (xhr.status >= 200 && xhr.status < 300 && payload) {
 				onProgress(100);
@@ -557,7 +645,7 @@ function cachedBatch(id: number): Batch | undefined {
 	const pending = outboxState.ops.findLast(
 		(op) => op.status === 'pending' && op.path === `/api/batches/${id}` && op.result
 	)?.result as Batch | undefined;
-	const server = (readCache(localStorage, apiUrl('/api/batches')) as Batch[] | undefined)?.find((batch) => batch.id === id);
+	const server = (readCache(localStorage, cacheUrl('/api/batches')) as Batch[] | undefined)?.find((batch) => batch.id === id);
 	return find('/api/batches') ?? find('/api/batches?include_consumed=true') ?? pending ?? server;
 }
 

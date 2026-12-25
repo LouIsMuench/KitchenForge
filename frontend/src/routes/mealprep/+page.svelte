@@ -42,6 +42,7 @@
 		listContainerProfiles,
 		listCookSessions,
 		listRecipes,
+		onFreshData,
 		saveManualBatches,
 		saveSessionBatches,
 		updateBatch
@@ -110,8 +111,10 @@
 	let deleteTarget = $state<Batch | null>(null);
 	let deleting = $state(false);
 
+	let loaded = false;
+
 	async function load() {
-		loading = true;
+		loading = !loaded; // a refresh keeps the page on screen
 		loadError = null;
 		try {
 			const [sessionList, recipeList, profiles, batches] = await Promise.all([
@@ -124,7 +127,10 @@
 			recipes = recipeList;
 			storageProfiles = profiles;
 			inventory = batches;
-			await initialiseSource();
+			// Not awaited: the inventory must not wait for the MHD preview.
+			if (!loaded || (selectedSessionId === '' && selectedRecipeId === '')) void initialiseSource();
+			else if (!touched && manualWeight === null) void loadOverview();
+			loaded = true;
 		} catch (error) {
 			// request() owns the online flag (offlineCache), so only the text is set here.
 			loadError = isOffline(error)
@@ -137,7 +143,12 @@
 		}
 	}
 
-	onMount(load);
+	onMount(() => {
+		void load();
+		return onFreshData(() => {
+			if (!saving) void load();
+		});
+	});
 
 	/**
 	 * `?session=` (preferred) or `?recipe=` (SPEC.md 9.6). Without them only a
@@ -346,6 +357,7 @@
 		inventory = inventory.filter((item) => item.id !== batch.id);
 		try {
 			await updateBatch(batch.id, { consumed: true });
+			inventory = inventory.filter((item) => item.id !== batch.id); // a refresh may have brought it back
 			// G9 (11b): PATCH consumed=false really reverses it, so undo.
 			pushToast('Als verbraucht markiert.', 'success', {
 				actionLabel: 'Rückgängig',

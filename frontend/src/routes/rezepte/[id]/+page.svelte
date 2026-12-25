@@ -27,7 +27,7 @@
 	import RecipeImage from '$lib/components/RecipeImage.svelte';
 	import TimerChips from '$lib/components/TimerChips.svelte';
 	import { canGoBack, goBack, replaceTo } from '$lib/stores/shell';
-	import { ApiError, deleteRecipe, getRecipe, isOffline, startCookSession } from '$lib/api';
+	import { ApiError, deleteRecipe, getRecipe, isOffline, onFreshData, startCookSession } from '$lib/api';
 	import { MAX_SCALE, MIN_SCALE, scaleMacros } from '$lib/macros';
 	import { stepTimerLabel } from '$lib/stores/timer';
 	import { findDurations } from '$lib/time';
@@ -53,12 +53,13 @@
 
 	/** U4-style retry: reloads the data only, not the page. */
 	async function load() {
-		loading = true;
+		loading = recipe === null; // a refresh keeps the recipe on screen
 		error = null;
 		try {
 			const loaded = await getRecipe(recipeId);
+			// Servings the user already changed survive a refresh.
+			if (!recipe || shownServings === recipe.servings) shownServings = loaded.servings;
 			recipe = loaded;
-			shownServings = loaded.servings;
 			try {
 				const stored = JSON.parse(localStorage.getItem(`${STORAGE_PREFIX}${recipeId}`) ?? '[]');
 				checked = Array.isArray(stored) ? stored.filter((v): v is number => typeof v === 'number') : [];
@@ -66,6 +67,7 @@
 				checked = [];
 			}
 		} catch (caught) {
+			if (caught instanceof ApiError && caught.status === 404) recipe = null; // deleted elsewhere
 			// request() owns the online flag (offlineCache), so only the text is set here.
 			error = isOffline(caught)
 				? 'Offline – dieses Rezept ist nicht im Cache.'
@@ -77,7 +79,12 @@
 		}
 	}
 
-	onMount(load);
+	onMount(() => {
+		void load();
+		return onFreshData(() => {
+			if (!deleting) void load();
+		});
+	});
 
 	/** SPEC.md section 4: the factor stays within 0.5x-10x. */
 	const minServings = $derived(recipe ? Math.max(1, Math.ceil(recipe.servings * MIN_SCALE)) : 1);

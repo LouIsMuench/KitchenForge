@@ -28,7 +28,7 @@
 	import RecipeImage from '$lib/components/RecipeImage.svelte';
 	import IngredientModal from '$lib/components/IngredientModal.svelte';
 	import IngredientPickerScreen from '$lib/components/IngredientPickerScreen.svelte';
-	import { ApiError, createIngredient, listIngredients } from '$lib/api';
+	import { ApiError, createIngredient, listIngredients, onFreshData } from '$lib/api';
 	import { coverageLook } from '$lib/catalogView';
 	import { productDraft } from '$lib/foodSearch';
 	import { expiryLevel, expiryStatus, formatCountdown, formatDate, parseIsoDate } from '$lib/mhd';
@@ -60,11 +60,16 @@
 	let sheet = $state<Sheet>();
 
 	onMount(() => {
+		void loadAll();
+		return onFreshData(() => void loadAll());
+	});
+
+	function loadAll() {
 		void listIngredients()
 			.then((list) => (ingredients = list))
 			.catch(() => undefined); // the pantry load below reports the problem
-		void load();
-	});
+		return load();
+	}
 
 	async function load() {
 		loading = !$pantryLoaded;
@@ -275,7 +280,7 @@
 								<IconButton
 									icon="delete"
 									label="{item.ingredient.name} aus dem Vorrat entfernen"
-									write
+									write offline
 									onclick={() => remove(item)}
 								/>
 							</li>

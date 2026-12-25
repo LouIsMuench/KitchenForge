@@ -31,7 +31,7 @@
 	import PageActions from '$lib/components/PageActions.svelte';
 	import TimerChips from '$lib/components/TimerChips.svelte';
 	import UnsavedGuard from '$lib/components/UnsavedGuard.svelte';
-	import { ApiError, getCookSession, isOffline, listContainerProfiles, updateCookSession } from '$lib/api';
+	import { ApiError, getCookSession, isOffline, listContainerProfiles, onFreshData, updateCookSession } from '$lib/api';
 	import { clearCheckedSteps, cookedPer100g, netWeight, plateMacros, readCheckedSteps, writeCheckedSteps } from '$lib/cook';
 	import { createKeepAwake, keepAwakeSupported, readKeepAwake, writeKeepAwake } from '$lib/keepAwake';
 	import { replaceTo } from '$lib/stores/shell';
@@ -86,7 +86,7 @@
 	let canKeepAwake = $state(false);
 
 	async function load() {
-		loading = true;
+		loading = session === null; // a refresh keeps the cook on screen
 		error = null;
 		try {
 			const [loaded, profiles] = await Promise.all([getCookSession(sessionId), listContainerProfiles('cookware')]);
@@ -118,6 +118,10 @@
 	onMount(() => {
 		canKeepAwake = keepAwakeSupported();
 		void load();
+		return onFreshData(() => {
+			// Never over typed amounts, a running save or the weighing form.
+			if (dirtyIds.size === 0 && !inflight && !weighing && !cancelling) void load();
+		});
 	});
 
 	// K5: hold the display on only while this cook is live; the APK window

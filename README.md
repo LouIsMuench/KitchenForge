@@ -155,7 +155,7 @@ cd frontend && npm test && npm run check      # 125 tests + svelte-check
 <details>
 <summary><b>Android app (APK)</b></summary>
 
-`apk/` is a Capacitor shell with the UI built in. On first start it asks for the Pi's IP on the home network and checks `/api/health`. You only need Node and Docker on the PC, not Android Studio.
+`apk/` is a Capacitor shell with the UI built in. On first start it asks for the Pi's IP on the home network and checks `/api/health`. A second address (the Pi's Tailscale IP) can be added in the settings; switch there or in the offline banner. You only need Node and Docker on the PC, not Android Studio.
 
 ```bash
 cd apk && npm install

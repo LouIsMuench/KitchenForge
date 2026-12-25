@@ -20,7 +20,19 @@
 	import Sheet from '$lib/components/ui/Sheet.svelte';
 	import Skeleton from '$lib/components/ui/Skeleton.svelte';
 	import RecipeCard from '$lib/components/RecipeCard.svelte';
-	import { ApiError, getRecipe, isOffline, listRecipes } from '$lib/api';
+	import {
+		ApiError,
+		isOffline,
+		listBatches,
+		listContainerProfiles,
+		listCookSessions,
+		listIngredients,
+		listPantry,
+		listRecipes,
+		matchRecipes,
+		onFreshData,
+		refreshRecipe
+	} from '$lib/api';
 	import {
 		activeFilterCount,
 		applyFilters,
@@ -57,23 +69,37 @@
 	}
 
 	// The APK caches only what it has read (offlineCache.ts), so fetch every
-	// recipe once while the Pi is reachable: each stays readable offline.
+	// recipe and the other pages' lists while the Pi is reachable.
 	// shortcut: one request per recipe on every overview load; send a
 	// last-modified marker if that ever weighs on the Pi.
+	let warmRun = 0;
 	async function warmRecipeCache(list: RecipeSummary[]) {
+		const run = ++warmRun; // a newer list takes over
 		for (const recipe of list) {
+			if (run !== warmRun) return;
 			try {
-				await getRecipe(recipe.id);
+				await refreshRecipe(recipe.id);
 				if (!$online) return; // answered from the cache: the Pi is gone
 			} catch {
 				return; // offline again or gone: the next visit retries
 			}
 		}
+		if (run !== warmRun) return;
+		void Promise.allSettled([
+			listPantry(),
+			matchRecipes(),
+			listIngredients(),
+			listBatches(),
+			listCookSessions(),
+			listContainerProfiles(),
+			listContainerProfiles('storage'),
+			listContainerProfiles('cookware')
+		]);
 	}
 
 	/** U4: "Erneut versuchen" reloads the data, not the page. */
 	async function load() {
-		loading = true;
+		loading = recipes.length === 0; // a refresh keeps the list on screen
 		failure = null;
 		try {
 			recipes = await listRecipes();
@@ -92,7 +118,10 @@
 
 	onMount(() => {
 		void load();
+		const stop = onFreshData(() => void load());
 		return () => {
+			stop();
+			warmRun++;
 			if (searchTimer) clearTimeout(searchTimer);
 		};
 	});

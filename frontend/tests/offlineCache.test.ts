@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { fetchOrCached, isCacheable, readCache, writeCache } from '../src/lib/offlineCache.ts';
+import { cachedFirst, dropCache, fetchOrCached, isCacheable, readCache, writeCache } from '../src/lib/offlineCache.ts';
 
 function memoryStore(limit = Infinity) {
 	const data = new Map<string, string>();
@@ -15,7 +15,8 @@ function memoryStore(limit = Infinity) {
 		setItem: (key: string, value: string) => {
 			if (value.length > limit) throw new Error('QuotaExceededError');
 			data.set(key, value);
-		}
+		},
+		removeItem: (key: string) => void data.delete(key)
 	};
 }
 
@@ -88,4 +89,36 @@ test('offline without a copy, or for an uncached request, is null', async () => 
 	assert.equal(await result, null);
 	assert.deepEqual(online, [false]);
 	assert.deepEqual(waits, [10_000]);
+});
+
+test('cachedFirst answers before the Pi does and reports only a changed copy', async () => {
+	const store = memoryStore();
+	let changes = 0;
+	const read = (refresh: () => Promise<unknown>) => cachedFirst(store, URL_, refresh, () => changes++);
+	const settle = () => new Promise((resolve) => setTimeout(resolve));
+
+	assert.equal(read(() => assert.fail('nothing cached: the caller asks the Pi itself')), undefined);
+
+	writeCache(store, URL_, [1]);
+	assert.deepEqual(read(() => new Promise(() => {})), [1]); // a Pi that never answers
+	read(down);
+	read(async () => writeCache(store, URL_, [1]));
+	await settle();
+	assert.equal(changes, 0);
+
+	assert.deepEqual(read(async () => writeCache(store, URL_, [2])), [1]);
+	await settle();
+	assert.equal(changes, 1);
+	assert.deepEqual(readCache(store, URL_), [2]);
+
+	read(async () => dropCache(store, URL_)); // deleted on the Pi
+	await settle();
+	assert.equal(changes, 2);
+});
+
+test('a body that no longer fits drops the old copy instead of pinning it', () => {
+	const store = memoryStore(5);
+	writeCache(store, 'u', 1);
+	writeCache(store, 'u', 'far too long for the store');
+	assert.equal(readCache(store, 'u'), undefined);
 });

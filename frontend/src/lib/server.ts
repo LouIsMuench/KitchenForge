@@ -3,13 +3,19 @@
  *
  * In the browser the Pi serves app and API from one origin, so every request
  * stays a relative path. Inside the Android APK (apk/, SPEC.md section 2) the
- * app is bundled and runs at http://localhost; the Pi is reached at the
- * home-network address the user enters in the settings and keeps in
+ * app is bundled and runs at http://localhost; the Pi is reached at one of two
+ * addresses the user enters in the settings (home network, Tailscale), kept in
  * localStorage. Kept free of Svelte/browser-only imports so Node tests can
  * load it.
  */
 
-const STORAGE_KEY = 'kitchenforge.server';
+export type ServerSlot = 'home' | 'tailscale';
+
+const STORAGE_KEYS: Record<ServerSlot, string> = {
+	home: 'kitchenforge.server',
+	tailscale: 'kitchenforge.server.tailscale'
+};
+const ACTIVE_KEY = 'kitchenforge.server.active';
 const DEFAULT_PORT = 8000;
 
 /** True inside the Capacitor shell (the bridge injects `window.Capacitor`). */
@@ -42,18 +48,35 @@ export function normalizeServer(input: string): string | null {
 	return `${url.protocol}//${url.hostname}${port ? `:${port}` : ''}`;
 }
 
-/** The configured server origin, or null (web build: always null). */
-export function getServer(): string | null {
+/** The address stored in a slot, or null (web build: always null). */
+export function getAddress(slot: ServerSlot): string | null {
 	if (!isNativeApp()) return null;
 	try {
-		return localStorage.getItem(STORAGE_KEY);
+		return localStorage.getItem(STORAGE_KEYS[slot]);
 	} catch {
 		return null;
 	}
 }
 
-export function setServer(origin: string): void {
-	localStorage.setItem(STORAGE_KEY, origin);
+/** The slot in use; a slot without an address gives way to the other one. */
+export function getActiveSlot(): ServerSlot {
+	if (!getAddress('tailscale')) return 'home';
+	if (!getAddress('home')) return 'tailscale';
+	return localStorage.getItem(ACTIVE_KEY) === 'tailscale' ? 'tailscale' : 'home';
+}
+
+/** The server origin in use, or null (web build: always null). */
+export function getServer(): string | null {
+	return getAddress(getActiveSlot());
+}
+
+export function setAddress(slot: ServerSlot, origin: string | null): void {
+	if (origin) localStorage.setItem(STORAGE_KEYS[slot], origin);
+	else localStorage.removeItem(STORAGE_KEYS[slot]);
+}
+
+export function setActiveSlot(slot: ServerSlot): void {
+	localStorage.setItem(ACTIVE_KEY, slot);
 }
 
 /** True when the APK still needs a server address before anything works. */

@@ -485,6 +485,15 @@ Layout fixed by SPEC §3. What exists today:
   URL, 5 s timeout when a copy exists); `request()` now owns the `online`
   store, so pages must not set `$online = true` themselves. The overview
   pre-fetches every recipe in the APK; images fall back to the initials tile.
+  **Cache first, two addresses (by user request):** `request()` answers a
+  cached GET at once (`offlineCache.cachedFirst`) and asks the Pi behind it; a
+  changed copy fires `onFreshData`, on which every page re-runs its `load()`
+  (so a `load()` shows the skeleton only while nothing is on screen, and must
+  not overwrite typed input). After any write (`invalidateReads`) the next read
+  of each URL is network-first, or a page would show its pre-write list.
+  `server.ts` has the slots `home`/`tailscale`; `switchServer()` changes the
+  active one. Cache keys always use the home address (`cacheUrl`), never
+  `apiUrl()`, so both share one cache. APK only: the PWA keeps NetworkFirst.
   **Stage B, rest (next, agreed with the user):** offline edits for
   pantry, mealprep inventory, recipes and ingredients, synced in the home
   network — GET cache, ordered outbox with client op-IDs deduped server-side,

@@ -49,7 +49,7 @@ test('temp IDs resolve in paths and *_id fields only', () => {
 
 test('state survives a reload and temp IDs never repeat', () => {
 	const data = new Map<string, string>();
-	const store = { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => void data.set(k, v) };
+	const store = { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => void data.set(k, v), removeItem: (k: string) => void data.delete(k) };
 	const state = emptyState();
 	assert.equal(newTempId(state), -1);
 	assert.equal(newTempId(state), -2);

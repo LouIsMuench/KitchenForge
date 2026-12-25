@@ -3,6 +3,7 @@
  */
 
 import { writable } from 'svelte/store';
+import { getActiveSlot, type ServerSlot } from '$lib/server';
 
 /* -------------------------------------------------------------- snackbar */
 
@@ -53,6 +54,9 @@ export function dismissToast(id: number): void {
 
 /** False while the API is unreachable (SPEC.md section 9.0 offline banner). */
 export const online = writable(true);
+
+/** The Pi address in use (APK); changed through `switchServer` in api.ts. */
+export const activeServer = writable<ServerSlot>(getActiveSlot());
 
 /* ------------------------------------------------------------------ theme */
 

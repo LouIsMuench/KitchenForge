@@ -6,14 +6,14 @@
 	import SnackbarHost from '$lib/components/SnackbarHost.svelte';
 	import TimerBar from '$lib/components/TimerBar.svelte';
 	import BottomStack from '$lib/components/ui/BottomStack.svelte';
-	import { fetchAuthStatus, fetchHealth, resolveTempPath, syncOutbox } from '$lib/api';
+	import { fetchAuthStatus, fetchHealth, resolveTempPath, switchServer, syncOutbox } from '$lib/api';
 	import { pendingCount } from '$lib/stores/outbox';
 	import Button from '$lib/components/ui/Button.svelte';
 	import { isMainPage } from '$lib/back';
-	import { isNativeApp, needsServerSetup } from '$lib/server';
+	import { getAddress, isNativeApp, needsServerSetup } from '$lib/server';
 	import { actionBar, handleNativeBack, trackNavigation } from '$lib/stores/shell';
 	import { activeTimers } from '$lib/stores/timer';
-	import { applyTheme, loadTheme, online, pushToast } from '$lib/stores/ui';
+	import { activeServer, applyTheme, loadTheme, online, pushToast } from '$lib/stores/ui';
 	import { initTimerStore } from '$lib/stores/timer';
 	import Icon from '$lib/components/ui/Icon.svelte';
 
@@ -108,6 +108,16 @@
 		};
 	});
 
+	// The APK's quick way to the Pi's other address, right in the offline banner.
+	const otherSlot = $derived($activeServer === 'home' ? 'tailscale' : 'home');
+	let switching = $state(false);
+	async function switchOver() {
+		switching = true;
+		const problem = await switchServer(otherSlot);
+		switching = false;
+		pushToast(problem ?? 'Verbunden.', problem ? 'error' : 'success');
+	}
+
 	// Decision 7: on a phone the bottom nav shows on the main pages only.
 	const showNav = $derived(isMainPage(page.url.pathname));
 	const timerLast = $derived(!showNav && !$actionBar && $activeTimers.length > 0);
@@ -122,12 +132,12 @@
 <div class="pt-[env(safe-area-inset-top)] md:pl-56">
 	{#if !$online}
 		<!-- Neutral (G1): offline is a state, not an alarm; writes are read-only. -->
-		<div class="flex items-center gap-2 bg-surface-2 py-1 pr-1 pl-4 text-text" role="status">
+		<div class="flex flex-wrap items-center justify-end gap-2 bg-surface-2 py-1 pr-1 pl-4 text-text" role="status">
 			<Icon name="cloud_off" size={20} class="shrink-0" />
-			<p id="offline-reason" class="min-w-0 flex-1 type-label-m">
+			<p id="offline-reason" class="min-w-48 flex-1 pr-3 type-label-m">
 				{#if isNativeApp()}
 					<!-- Stage B: the APK keeps pantry, inventory, ingredient and recipe edits. -->
-					Offline – Änderungen werden im Heimnetz abgeglichen.{#if $pendingCount > 0}
+					Offline – Änderungen werden abgeglichen, sobald der Pi erreichbar ist.{#if $pendingCount > 0}
 						{' '}{$pendingCount === 1 ? '1 wartet.' : `${$pendingCount} warten.`}{/if}
 					Anderes geht erst wieder mit Verbindung.
 				{:else}
@@ -137,6 +147,11 @@
 			<!-- `online` only flips back on a request that gets through. Tonal, since
 			     primary text on surface-2 stays below 4.5:1. -->
 			<Button variant="tonal" onclick={() => void fetchHealth().catch(() => undefined)}>Erneut prüfen</Button>
+			{#if getAddress(otherSlot)}
+				<Button variant="tonal" loading={switching} onclick={switchOver}>
+					{otherSlot === 'tailscale' ? 'Tailscale nutzen' : 'Heimnetz nutzen'}
+				</Button>
+			{/if}
 		</div>
 	{/if}
 	<main class="mx-auto w-full max-w-2xl px-4 pt-4 pb-[calc(var(--bottom-stack,0px)+1.5rem)]">

@@ -43,6 +43,7 @@
 		deleteRecipeImage,
 		getRecipe,
 		listIngredients,
+		onFreshData,
 		updateRecipe,
 		uploadRecipeImageWithProgress
 	} from '$lib/api';
@@ -187,7 +188,24 @@
 		}
 	}
 
-	onMount(load);
+	/** Newer data than the cache showed: never over something already typed. */
+	async function refresh() {
+		try {
+			catalog = await listIngredients();
+			if (recipeId === undefined) return;
+			const fresh = await getRecipe(recipeId);
+			if (dirty || saving || loading || pickerRowKey !== null || modalRowKey !== null) return;
+			applyRecipe(fresh);
+			baseline = snapshot;
+		} catch {
+			// The form keeps what it has.
+		}
+	}
+
+	onMount(() => {
+		void load();
+		return onFreshData(() => void refresh());
+	});
 
 	function applyRecipe(recipe: RecipeDetail) {
 		title = recipe.title;

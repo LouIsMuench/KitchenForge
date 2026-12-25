@@ -23,7 +23,7 @@
 	import TopAppBar from '$lib/components/ui/TopAppBar.svelte';
 	import IngredientModal from '$lib/components/IngredientModal.svelte';
 	import OffSearchResults from '$lib/components/OffSearchResults.svelte';
-	import { ApiError, deleteIngredient, getAiSettings, listIngredients, listRecipes } from '$lib/api';
+	import { ApiError, deleteIngredient, getAiSettings, listIngredients, listRecipes, onFreshData } from '$lib/api';
 	import { blockingRecipes, shelfLine, suitabilityLook } from '$lib/catalogView';
 	import { scanBlocker } from '$lib/barcode';
 	import { productDraft } from '$lib/foodSearch';
@@ -61,15 +61,16 @@
 	/** Open the label photo together with the form (scanner miss). */
 	let startWithPhoto = $state(false);
 
-	onMount(async () => {
+	onMount(() => {
 		void getAiSettings()
 			.then((settings) => (aiReady = settings.key_set && !!settings.model))
 			.catch(() => undefined);
-		await load();
+		void load();
+		return onFreshData(() => void load());
 	});
 
 	async function load() {
-		loading = true;
+		loading = ingredients.length === 0; // a refresh keeps the list on screen
 		try {
 			ingredients = await listIngredients();
 			failed = false;

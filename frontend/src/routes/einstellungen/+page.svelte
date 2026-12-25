@@ -10,7 +10,7 @@
 	 * (Tara-Profile in a Sheet, Zutaten) · KI · Daten · Info.
 	 */
 
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import Icon from '$lib/components/ui/Icon.svelte';
 	import AiSettingsSection from '$lib/components/AiSettingsSection.svelte';
 	import Button from '$lib/components/ui/Button.svelte';
@@ -19,6 +19,7 @@
 	import Field from '$lib/components/ui/Field.svelte';
 	import ListItem from '$lib/components/ui/ListItem.svelte';
 	import NumberField from '$lib/components/ui/NumberField.svelte';
+	import Segmented from '$lib/components/ui/Segmented.svelte';
 	import Select from '$lib/components/ui/Select.svelte';
 	import type { IconName } from '$lib/icons';
 	import Sheet from '$lib/components/ui/Sheet.svelte';
@@ -33,15 +34,17 @@
 		discardOp,
 		fetchHealth,
 		importBackup,
+		onFreshData,
 		retryOp,
+		switchServer,
 		syncOutbox,
 		listContainerProfiles,
 		updateContainerProfile
 	} from '$lib/api';
-	import { applyTheme, loadTheme, pushToast, storeTheme, type ThemePreference } from '$lib/stores/ui';
+	import { activeServer, applyTheme, loadTheme, online, pushToast, storeTheme, type ThemePreference } from '$lib/stores/ui';
 	import { failedList, pendingCount } from '$lib/stores/outbox';
 	import type { ContainerKind, ContainerProfile } from '$lib/types';
-	import { getServer, isNativeApp, needsServerSetup, normalizeServer, setServer } from '$lib/server';
+	import { getAddress, getServer, isNativeApp, needsServerSetup, normalizeServer, setAddress, type ServerSlot } from '$lib/server';
 
 	// --- Offline changes (APK only, stage B) ---------------------------------
 	let syncing = $state(false);
@@ -54,24 +57,44 @@
 
 	// --- Server address (APK only, SPEC.md section 2) ----------------------
 	const native = isNativeApp();
-	let serverInput = $state(getServer()?.replace(/^http:\/\//, '') ?? '');
+	const shown = (slot: ServerSlot) => getAddress(slot)?.replace(/^http:\/\//, '') ?? '';
+	const serverInputs = $state({ home: shown('home'), tailscale: shown('tailscale') });
+	const serverErrors = $state<Record<ServerSlot, string | null>>({ home: null, tailscale: null });
 	let serverSaving = $state(false);
-	let serverError = $state<string | null>(null);
+	const bothServers = getAddress('home') !== null && getAddress('tailscale') !== null;
+	let slot = $state<ServerSlot>($activeServer);
 
-	/** Probe the typed address and keep it only if KitchenForge answers there. */
+	async function useSlot(next: ServerSlot) {
+		const problem = await switchServer(next);
+		pushToast(problem ?? 'Verbunden.', problem ? 'error' : 'success');
+	}
+	$effect(() => {
+		if (slot !== untrack(() => $activeServer)) void useSlot(slot);
+	});
+	// The offline banner switches too.
+	$effect(() => {
+		slot = $activeServer;
+	});
+
+	/** Probe each changed address and keep it only if KitchenForge answers there. */
 	async function saveServer(event: SubmitEvent) {
 		event.preventDefault();
-		const origin = normalizeServer(serverInput);
-		if (!origin) {
-			serverError = 'Bitte eine IP angeben, z. B. 192.168.1.20 oder 192.168.1.20:8000.';
+		const first = getServer() === null;
+		if (!serverInputs.home.trim() && !serverInputs.tailscale.trim()) {
+			serverErrors.home = 'Bitte mindestens eine IP angeben, z. B. 192.168.1.20.';
 			return;
 		}
 		serverSaving = true;
-		serverError = await checkServer(origin);
+		for (const key of ['home', 'tailscale'] as const) {
+			const empty = !serverInputs[key].trim();
+			const origin = normalizeServer(serverInputs[key]);
+			serverErrors[key] = null;
+			if (!empty && !origin) serverErrors[key] = 'Bitte eine IP angeben, z. B. 192.168.1.20 oder 192.168.1.20:8000.';
+			else if (origin && origin !== getAddress(key)) serverErrors[key] = await checkServer(origin);
+			if (!serverErrors[key]) setAddress(key, origin);
+		}
 		serverSaving = false;
-		if (serverError) return;
-		const first = getServer() === null;
-		setServer(origin);
+		if (serverErrors.home || serverErrors.tailscale) return;
 		pushToast('Server gespeichert.', 'success');
 		// Everything on screen came from the old (or no) server: start fresh.
 		if (first) window.location.href = '/';
@@ -114,14 +137,23 @@
 			profilesLoading = false;
 			return;
 		}
+		void loadProfiles(); // cached: must not wait for the ping
+		await ping();
+	});
+	onMount(() => onFreshData(() => void loadProfiles()));
+	// Reachable again, e.g. after switching the address.
+	$effect(() => {
+		if ($online && untrack(() => pingFailed)) void ping();
+	});
+
+	async function ping() {
 		try {
-			const status = await fetchHealth();
-			health = status;
+			health = await fetchHealth();
+			pingFailed = false;
 		} catch {
 			pingFailed = true;
 		}
-		await loadProfiles();
-	});
+	}
 
 	async function loadProfiles() {
 		try {
@@ -278,12 +310,36 @@
 				autocapitalize="off"
 				spellcheck="false"
 				placeholder="192.168.1.20"
-				bind:value={serverInput}
-				error={serverError}
+				bind:value={serverInputs.home}
+				error={serverErrors.home}
 				hint={getServer() ? 'IP-Adresse des Pi im WLAN. Ohne Port wird 8000 verwendet.' : 'Noch kein Server eingestellt – ohne ihn zeigt die App keine Daten.'}
 			/>
-			<Button type="submit" variant="tonal" icon="home" loading={serverSaving}>Verbinden</Button>
+			<Field
+				label="Server über Tailscale"
+				inputmode="url"
+				autocomplete="off"
+				autocapitalize="off"
+				spellcheck="false"
+				placeholder="100.64.0.20"
+				bind:value={serverInputs.tailscale}
+				error={serverErrors.tailscale}
+				hint="Optional, für unterwegs. Zum Speichern muss Tailscale auf dem Handy an sein."
+			/>
+			<Button type="submit" variant="tonal" icon="home" loading={serverSaving}>Speichern</Button>
 		</form>
+		{#if bothServers}
+			<div class="mt-4">
+				<p class="mb-2 type-label-m text-text-2">Verbinden über</p>
+				<Segmented
+					label="Verbinden über"
+					bind:value={slot}
+					options={[
+						{ value: 'home', label: 'Heimnetz' },
+						{ value: 'tailscale', label: 'Tailscale' }
+					]}
+				/>
+			</div>
+		{/if}
 	</Card>
 
 	<!-- Stage B: what the outbox still holds; failed changes can be retried or dropped. -->
@@ -294,7 +350,7 @@
 		{/if}
 		{#if $pendingCount > 0}
 			<p class="type-body-m text-text">
-				{$pendingCount === 1 ? '1 Änderung wartet' : `${$pendingCount} Änderungen warten`} auf den Abgleich im Heimnetz.
+				{$pendingCount === 1 ? '1 Änderung wartet' : `${$pendingCount} Änderungen warten`} auf den Abgleich mit dem Pi.
 			</p>
 			<Button variant="tonal" icon="refresh" loading={syncing} onclick={syncNow}>Jetzt abgleichen</Button>
 		{/if}

@@ -3,14 +3,16 @@
  *
  * The browser build gets this from the service worker (NetworkFirst on GET
  * /api); the APK has no service worker, so `request()` keeps the last good
- * answer of each data read in localStorage and falls back to it when the Pi is
- * unreachable. Kept free of browser globals so Node tests can load it.
+ * answer of each data read in localStorage, shows it at once (`cachedFirst`)
+ * and asks the Pi behind it. Kept free of browser globals so Node tests can
+ * load it.
  */
 
 /** The part of localStorage the cache needs (injected for tests). */
 export interface KeyValueStore {
 	getItem(key: string): string | null;
 	setItem(key: string, value: string): void;
+	removeItem(key: string): void;
 }
 
 const PREFIX = 'kitchenforge.cache:';
@@ -39,8 +41,35 @@ export function writeCache(store: KeyValueStore, url: string, body: unknown): vo
 		store.setItem(PREFIX + url, JSON.stringify(body));
 	} catch {
 		// shortcut: a full localStorage (~5 MB) just stops caching new reads;
-		// move to IndexedDB if a household ever outgrows it.
+		// move to IndexedDB if a household ever outgrows it. The old copy goes,
+		// or `cachedFirst` would keep showing it.
+		dropCache(store, url);
 	}
+}
+
+export function dropCache(store: KeyValueStore, url: string): void {
+	store.removeItem(PREFIX + url);
+}
+
+/**
+ * The cached body right away (undefined without one), with `refresh` running
+ * behind it; `onChange` fires when that left a different copy, or none.
+ */
+export function cachedFirst(
+	store: KeyValueStore,
+	url: string,
+	refresh: () => Promise<unknown>,
+	onChange: () => void
+): unknown {
+	const cached = readCache(store, url);
+	if (cached === undefined) return undefined;
+	const before = store.getItem(PREFIX + url);
+	void refresh()
+		.catch(() => undefined) // offline or refused: the banner says so
+		.then(() => {
+			if (store.getItem(PREFIX + url) !== before) onChange();
+		});
+	return cached;
 }
 
 /**
