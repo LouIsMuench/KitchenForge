@@ -12,7 +12,7 @@
 	 * recipe; the photo is retried on its own.
 	 */
 
-	import { onMount, untrack } from 'svelte';
+	import { onDestroy, onMount, untrack } from 'svelte';
 	import { replaceState } from '$app/navigation';
 	import { page } from '$app/state';
 	import { canGoBack, replaceTo } from '$lib/stores/shell';
@@ -46,9 +46,9 @@
 		updateRecipe,
 		uploadRecipeImageWithProgress
 	} from '$lib/api';
-	import { productDraft } from '$lib/foodSearch';
+	import { bestHit, nameWithBrand, OffBusyError, productDraft, searchOff, withRetry } from '$lib/foodSearch';
 	import { computeMacros, contribution, type MacroLine } from '$lib/macros';
-	import { pushToast } from '$lib/stores/ui';
+	import { online, pushToast } from '$lib/stores/ui';
 	import { blocksSave, draftRow, type DraftRowFields } from '$lib/recipeImport';
 	import { saveImage, saveRecipe, type SaveApi } from '$lib/recipeSave';
 	import { firstDuration, findDurations } from '$lib/time';
@@ -132,6 +132,15 @@
 	let modalFlags = $state<LabelField[]>([]);
 	/** Model notes from an AI import draft (SPEC.md section 6.8). */
 	let importNotes = $state<string[]>([]);
+	/** Open Food Facts product suggested for an unknown import row, by row key. */
+	let suggestions = $state<Record<number, BarcodeProduct>>({});
+	/** Row a suggestion is being searched for right now. */
+	let suggestingKey = $state<number | null>(null);
+	/** Row whose suggestion is being created. */
+	let addingKey = $state<number | null>(null);
+	/** Bumped per import and on leaving; an older search run then stops. */
+	let suggestRun = 0;
+	onDestroy(() => suggestRun++);
 	/** Rows whose amount field was edited: only then "Menge fehlt" shows. */
 	let touched = $state<number[]>([]);
 
@@ -231,6 +240,43 @@
 				: [newRow()];
 		steps =
 			draft.steps.length > 0 ? draft.steps.map((text) => ({ key: nextKey(), text, minutes: null })) : [newStep()];
+		void suggestProducts();
+	}
+
+	/**
+	 * Suggest an Open Food Facts product for each unknown row, one after the
+	 * other. Nothing is taken over without "Übernehmen".
+	 * shortcut: 5 rows with one retry each, so at most OFF's ~10 searches per
+	 * minute; later rows use "Zutat suchen". Raise it with a real rate limiter.
+	 */
+	async function suggestProducts() {
+		const run = ++suggestRun;
+		suggestions = {};
+		suggestingKey = null;
+		const unknown = rows.filter((row) => row.mark === 'unknown').slice(0, 5);
+		for (const { key, importName } of unknown) {
+			if (!$online) break;
+			if (rows.find((row) => row.key === key)?.mark !== 'unknown') continue; // resolved meanwhile
+			suggestingKey = key;
+			try {
+				const { products } = await withRetry(() => searchOff(importName), (e) => e instanceof OffBusyError, {
+					delays: [3200]
+				});
+				if (run !== suggestRun) return;
+				const hit = bestHit(importName, products);
+				if (hit) suggestions[key] = hit;
+			} catch {
+				// OFF is busy (often for one request only): "Zutat suchen" on the row still works.
+				if (run !== suggestRun) return;
+			}
+		}
+		suggestingKey = null;
+	}
+
+	async function acceptSuggestion(key: number) {
+		addingKey = key;
+		await addProduct(key, suggestions[key]);
+		addingKey = null;
 	}
 
 	function round1(value: number): number {
@@ -395,7 +441,9 @@
 	async function addProduct(key: number, product: BarcodeProduct) {
 		const { values, missing } = productDraft(product);
 		const name = values.name ?? product.product_name;
-		const same = catalog.find((item) => item.name.toLowerCase() === name.toLowerCase());
+		const same = catalog.find(
+			(item) => item.barcode === product.barcode || item.name.toLowerCase() === name.toLowerCase()
+		);
 		if (same) return selectIngredient(key, same);
 		if (missing.length === 0) {
 			try {
@@ -737,18 +785,37 @@
 								: ''}"
 					>
 						{#if row.mark === 'unknown'}
+							{@const suggestion = suggestions[row.key]}
 							<div class="flex flex-wrap items-center gap-2 px-2">
 								<StatusBadge status="bad" label="Unbekannt" />
 								<span class="min-w-0 flex-[1_1_8rem] type-body-m text-text">„{row.importName}“</span>
-								<Button variant="tonal" icon="search" onclick={() => (pickerRowKey = row.key)}>Zutat suchen</Button>
-								<Button
-									variant="outlined"
-									icon="add"
-									onclick={() => {
-										modalName = row.importName;
-										modalRowKey = row.key;
-									}}>Neue Zutat anlegen</Button
-								>
+								{#if suggestion}
+									<p class="w-full type-body-m text-text">
+										Vorschlag: {nameWithBrand(suggestion.product_name, suggestion.brand)}
+										<span class="block type-caption text-text-2">{suggestion.kcal_per_100g} kcal/100 g · Open Food Facts</span>
+									</p>
+									<Button
+										variant="tonal"
+										icon="check"
+										loading={addingKey === row.key}
+										disabled={addingKey !== null}
+										onclick={() => acceptSuggestion(row.key)}>Übernehmen</Button
+									>
+									<Button variant="outlined" icon="search" onclick={() => (pickerRowKey = row.key)}>Anderes</Button>
+								{:else}
+									{#if suggestingKey === row.key}
+										<p role="status" class="w-full type-caption text-text-2">Suche Vorschlag bei Open Food Facts …</p>
+									{/if}
+									<Button variant="tonal" icon="search" onclick={() => (pickerRowKey = row.key)}>Zutat suchen</Button>
+									<Button
+										variant="outlined"
+										icon="add"
+										onclick={() => {
+											modalName = row.importName;
+											modalRowKey = row.key;
+										}}>Neue Zutat anlegen</Button
+									>
+								{/if}
 							</div>
 						{:else if row.mark === 'uncertain' && row.ingredient}
 							<div class="flex flex-wrap items-center gap-2 px-2">
@@ -886,6 +953,7 @@
 	ingredients={catalog}
 	selected={rows.find((row) => row.key === pickerRowKey)?.ingredient ?? null}
 	initialQuery={rows.find((row) => row.key === pickerRowKey)?.importName ?? ''}
+	autoSearch={(rows.find((row) => row.key === pickerRowKey)?.mark ?? null) !== null}
 	onselect={(ingredient) => {
 		if (pickerRowKey !== null) selectIngredient(pickerRowKey, ingredient);
 		pickerRowKey = null;

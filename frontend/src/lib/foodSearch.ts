@@ -87,6 +87,60 @@ export function labelDraft(reading: LabelReading): Partial<IngredientWrite> {
 	return draft;
 }
 
+/** Preparation words say nothing about which food it is. */
+const PREPARATION = /^(frisch|gekocht|getrocknet|gemischt|gehackt|gerieben|gewürfelt|geschnitten|tiefgekühlt|roh)(e|er|es|en)?$/;
+
+function foodWords(text: string): string[] {
+	const words = text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+	return words.filter((word) => !PREPARATION.test(word));
+}
+
+/** Same word, give or take a German plural ending: "Zwiebel"/"Zwiebeln", not "Zwiebelsuppe". */
+function sameWord(a: string, b: string): boolean {
+	const [short, long] = a.length <= b.length ? [a, b] : [b, a];
+	return short === long || (short.length >= 3 && long.length - short.length <= 2 && long.startsWith(short));
+}
+
+/**
+ * The hit to suggest for an imported name: complete nutrients, every word of
+ * the name in the product name, and as few other words as possible. Null
+ * rather than a poor guess.
+ */
+export function bestHit(name: string, products: BarcodeProduct[]): BarcodeProduct | null {
+	const wanted = foodWords(name);
+	if (wanted.length === 0) return null;
+	let best: BarcodeProduct | null = null;
+	let fewest = Infinity;
+	for (const product of products) {
+		const words = foodWords(product.product_name);
+		if (words.length >= fewest || productDraft(product).missing.length > 0) continue;
+		if (!wanted.every((word) => words.some((other) => sameWord(word, other)))) continue;
+		best = product;
+		fewest = words.length;
+	}
+	return best;
+}
+
+/**
+ * Catalogue entries sharing a word (or a part of a compound) with the query,
+ * longest overlap first: "Hähnchenbrustfilet frisch" finds "Hähnchenbrust, roh".
+ */
+export function similarIngredients<T extends { name: string }>(query: string, items: T[]): T[] {
+	const long = (text: string) => foodWords(text).filter((word) => word.length >= 4);
+	const wanted = long(query);
+	return items
+		.map((item) => {
+			const overlaps = long(item.name).flatMap((word) =>
+				wanted.filter((w) => w.includes(word) || word.includes(w)).map((w) => Math.min(w.length, word.length))
+			);
+			return { item, score: Math.max(0, ...overlaps) };
+		})
+		.filter(({ score }) => score > 0)
+		.sort((a, b) => b.score - a.score)
+		.slice(0, 5)
+		.map(({ item }) => item);
+}
+
 /** Format one decimal the German way (search rows). */
 export function fmt1(value: number | null | undefined): string {
 	return (value ?? 0).toLocaleString('de-DE', { maximumFractionDigits: 1 });

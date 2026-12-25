@@ -1,8 +1,8 @@
 <script lang="ts">
 	/**
 	 * SPEC.md sections 6.7/9.8: the "Online · Open Food Facts" block, ported from
-	 * openMacro's CatalogSearch. Searches only on an explicit tap (OFF allows
-	 * ~10 searches per minute); a busy OFF (503) is retried after 0.8 s and
+	 * openMacro's CatalogSearch. Searches on an explicit tap, or once by itself
+	 * with `auto` (OFF allows ~10 searches per minute); a busy OFF (503) is retried after 0.8 s and
 	 * 3.2 s. A hit whose barcode is already in the catalog opens that ingredient.
 	 */
 	import Icon from '$lib/components/ui/Icon.svelte';
@@ -15,7 +15,7 @@
 		query: string;
 		/** The local catalog, to spot products that are already there. */
 		ingredients: Ingredient[];
-		/** Search once without a tap (the picker opened with an AI import name). */
+		/** Search once without a tap (the picker opened for an unresolved import row). */
 		auto?: boolean;
 		onpick: (product: BarcodeProduct) => void;
 		onexisting: (ingredient: Ingredient) => void;
@@ -48,7 +48,7 @@
 		}
 	});
 
-	// The picker prefilled the field: search straight away, one request, no tap.
+	// The picker prefilled the field: search straight away, no tap.
 	$effect(() => {
 		if (auto && term.length >= 2 && view.phase === 'idle' && searchedFor !== term) void search();
 	});

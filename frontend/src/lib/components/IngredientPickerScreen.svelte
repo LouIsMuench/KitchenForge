@@ -12,6 +12,7 @@
 	import Dialog from '$lib/components/ui/Dialog.svelte';
 	import Icon from '$lib/components/ui/Icon.svelte';
 	import OffSearchResults from '$lib/components/OffSearchResults.svelte';
+	import { similarIngredients } from '$lib/foodSearch';
 	import type { BarcodeProduct, Ingredient } from '$lib/types';
 
 	interface Props {
@@ -19,9 +20,10 @@
 		ingredients: Ingredient[];
 		selected?: Ingredient | null;
 		onselect: (ingredient: Ingredient) => void;
-		/** Prefills the search field on opening (the import row's name), so the
-		 * Open Food Facts block is one tap away instead of a retype. */
+		/** Prefills the search field on opening (the import row's name). */
 		initialQuery?: string;
+		/** Search Open Food Facts for the prefill at once (unresolved import rows only). */
+		autoSearch?: boolean;
 		/** "Neue Zutat anlegen" with the text typed so far. */
 		oncreate?: (typed: string) => void;
 		/** An Open Food Facts hit that is not in the catalogue yet. */
@@ -35,6 +37,7 @@
 		ingredients,
 		selected = null,
 		initialQuery = '',
+		autoSearch = false,
 		onselect,
 		oncreate,
 		onproduct,
@@ -43,7 +46,7 @@
 
 	let query = $state('');
 	let field = $state<HTMLInputElement>();
-	/** Opened with a prefill and not typed in since: search Open Food Facts at once. */
+	/** Opened with `autoSearch` and not typed in since. */
 	let prefilled = $state(false);
 
 	// Each opening starts with the prefill (usually empty) and the cursor in the field.
@@ -51,7 +54,7 @@
 		if (!open) return;
 		const seed = untrack(() => initialQuery);
 		query = seed;
-		prefilled = seed.trim().length >= 2;
+		prefilled = untrack(() => autoSearch);
 		// select(), so typing replaces the prefill instead of backspacing it.
 		queueMicrotask(() => {
 			field?.focus();
@@ -64,6 +67,9 @@
 		const pool = needle ? ingredients.filter((item) => item.name.toLowerCase().includes(needle)) : ingredients;
 		return pool.slice(0, 50);
 	});
+
+	/** Only without a real match; Enter never picks one of these. */
+	const similar = $derived(matches.length === 0 ? similarIngredients(query, ingredients) : []);
 
 	function choose(ingredient: Ingredient) {
 		open = false;
@@ -105,25 +111,16 @@
 
 	{#if matches.length > 0}
 		<ul aria-label="Treffer im Katalog">
-			{#each matches as ingredient (ingredient.id)}
-				<li>
-					<button
-						type="button"
-						class="flex min-h-14 w-full items-center gap-3 rounded-xl px-2 text-left active:bg-surface-2"
-						aria-current={selected?.id === ingredient.id ? 'true' : undefined}
-						onclick={() => choose(ingredient)}
-					>
-						<span class="flex min-w-0 flex-1 flex-col">
-							<span class="type-body-l text-text">{ingredient.name}</span>
-							<span class="font-num type-caption text-text-2">{ingredient.kcal_per_100g.toLocaleString('de-DE')} kcal/100 g</span>
-						</span>
-						{#if selected?.id === ingredient.id}<Icon name="check" class="text-primary" />{/if}
-					</button>
-				</li>
-			{/each}
+			{#each matches as ingredient (ingredient.id)}{@render hit(ingredient)}{/each}
 		</ul>
 	{:else}
 		<p class="px-2 py-4 type-body-m text-text-2">Keine Zutat im Katalog passt zu „{query.trim()}“.</p>
+		{#if similar.length > 0}
+			<h3 class="px-1 pb-1 type-label-m text-text-2">Ähnlich im Katalog</h3>
+			<ul aria-label="Ähnlich im Katalog">
+				{#each similar as ingredient (ingredient.id)}{@render hit(ingredient)}{/each}
+			</ul>
+		{/if}
 	{/if}
 
 	{#if oncreate}
@@ -155,3 +152,20 @@
 		/>
 	{/if}
 </Dialog>
+
+{#snippet hit(ingredient: Ingredient)}
+	<li>
+		<button
+			type="button"
+			class="flex min-h-14 w-full items-center gap-3 rounded-xl px-2 text-left active:bg-surface-2"
+			aria-current={selected?.id === ingredient.id ? 'true' : undefined}
+			onclick={() => choose(ingredient)}
+		>
+			<span class="flex min-w-0 flex-1 flex-col">
+				<span class="type-body-l text-text">{ingredient.name}</span>
+				<span class="font-num type-caption text-text-2">{ingredient.kcal_per_100g.toLocaleString('de-DE')} kcal/100 g</span>
+			</span>
+			{#if selected?.id === ingredient.id}<Icon name="check" class="text-primary" />{/if}
+		</button>
+	</li>
+{/snippet}

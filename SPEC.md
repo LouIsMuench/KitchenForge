@@ -336,7 +336,7 @@ P/C/F gesamt (farbcodiert).
   openMacros `cgi/search.pl`: das antwortete im Dezember 2026 auf etwa jede
   zweite Anfrage mit 503. Nur auf
   ausdrücklichen Tipp ("„…“ online suchen"), weil OFF etwa 10 Suchen/Minute
-  erlaubt. Treffer ohne plausible Energie werden verworfen (kcal 0–905; fehlt
+  erlaubt; Ausnahme sind ungeklärte Zeilen des KI-Imports (Abschnitt 9.3). Treffer ohne plausible Energie werden verworfen (kcal 0–905; fehlt
   kcal oder ist sie unplausibel, gilt kJ/4,184; Gramm-Werte > 101 gelten als
   fehlend, 100–101 werden auf 100 gekappt). Deutscher Name bevorzugt und
   zuerst. Die Suchwörter werden auf Buchstaben, Ziffern und Binnen-`-.,`
@@ -651,7 +651,14 @@ Pfad (Abschnitt 6.1, Backend bleibt Autorität für Makros).
   meintest du {Zutat}?" mit Button „Ja“;
   `estimated` → „Menge geschätzt“ (Info-Icon) in der Unterzeile;
   `unknown` → Randmarkierung in `danger` + Status „Unbekannt“, Originalname,
-  Button "Neue Zutat anlegen" (Sheet, Name vorbefüllt, Makros leer).
+  Buttons "Zutat suchen" (Auswahl, Originalname vorbefüllt) und "Neue Zutat
+  anlegen" (Sheet, Name vorbefüllt, Makros leer). Für die ersten 5
+  `unknown`-Zeilen sucht der Editor nach dem Import nacheinander bei Open Food
+  Facts; passt ein Treffer mit vollständigen Nährwerten, steht „Vorschlag:
+  {Produkt}“ mit "Übernehmen" und "Anderes" (Auswahl) statt der zwei Buttons.
+  Übernommen wird nur per Tipp. Die Auswahl sucht nur bei `unknown` und
+  `uncertain` von selbst online; ohne Katalogtreffer zeigt sie „Ähnlich im
+  Katalog“ vor den Online-Treffern.
   `notes` erscheinen als Hinweisbox „Hinweise zum Import“ über dem Foto. Speichern bleibt
   blockiert, solange eine Zeile `unknown` ist oder `amount_g` fehlt.
 - Phase 8: im selben Modal zusätzlich "Video (Bildschirmaufnahme)"; zeigt

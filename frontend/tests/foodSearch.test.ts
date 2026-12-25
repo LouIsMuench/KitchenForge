@@ -5,7 +5,16 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { labelDraft, nameWithBrand, OffBusyError, productDraft, searchOff, withRetry } from '../src/lib/foodSearch.ts';
+import {
+	bestHit,
+	labelDraft,
+	nameWithBrand,
+	OffBusyError,
+	productDraft,
+	searchOff,
+	similarIngredients,
+	withRetry
+} from '../src/lib/foodSearch.ts';
 
 const busy = Object.assign(new Error('busy'), { status: 503 });
 const retryable = (error: unknown) => (error as { status?: number }).status === 503;
@@ -103,4 +112,29 @@ test('a busy or unreachable search.pl is retryable', async () => {
 		throw new TypeError('Failed to fetch');
 	}) as unknown as typeof fetch;
 	await assert.rejects(searchOff('x', 1, cors), OffBusyError);
+});
+
+test('bestHit suggests the plainest complete product, or nothing', () => {
+	const hit = (product_name: string, fat: number | null = 1) => ({
+		barcode: product_name,
+		product_name,
+		kcal_per_100g: 60,
+		protein_per_100g: 1,
+		carbs_per_100g: 1,
+		fat_per_100g: fat,
+		source: 'off' as const
+	});
+	const skyr = [hit('Skyr Vanille'), hit('Bio-Skyr Natur'), hit('Skyr Natur', null), hit('Skyr natur')];
+	assert.equal(bestHit('Skyr Natur', skyr)?.product_name, 'Skyr natur');
+	assert.equal(bestHit('Zwiebel, gehackt', [hit('Zwiebelsuppe'), hit('Zwiebeln')])?.product_name, 'Zwiebeln');
+	assert.equal(bestHit('Zwiebel', [hit('Zwiebelsuppe')]), null);
+	assert.equal(bestHit('frisch', [hit('Frischkäse')]), null);
+});
+
+test('similarIngredients finds compounds and ignores preparation words', () => {
+	const items = ['Reis, gekocht', 'Hähnchenbrust, roh', 'Frischkäse', 'Ei (M)'].map((name) => ({ name }));
+	const names = (query: string) => similarIngredients(query, items).map((item) => item.name);
+	assert.deepEqual(names('Hähnchenbrustfilet frisch'), ['Hähnchenbrust, roh']);
+	assert.deepEqual(names('Linsen gekocht'), []);
+	assert.deepEqual(names(''), []);
 });
